@@ -700,11 +700,17 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 편집 화면에서 함수 실행
     private var execSeq = 0
+    private val PAGE_GONE = "__SILO_PAGE_GONE__"
 
     /**
      * 사이트 쪽에서 app/lib/page.js 의 함수를 실행한다. 바로 끝나는 함수(넣기, 저장)는 곧바로 답하고,
      * 기다려야 하는 함수(이미지 가져오기, 올리기)는 결과를 그 페이지에 적어 두게 하고 0.1초마다 확인한다
      * (안드로이드 웹뷰는 Promise를 기다려 주지 않음).
+     *
+     * 기다리는 동안 그 페이지가 다른 주소로 넘어가면(저장하고 다음 쪽 등) 결과는 사라진 옛 페이지에 적히므로
+     * 끝내 읽을 수 없다. 그래서 기다린다는 표시(__siloWait)를 페이지에 남겨 두고, 그 표시가 없어지면
+     * 페이지가 바뀐 것으로 보고 바로 오류로 답한다 (데스크톱처럼: 앱의 save()는 이걸 "쪽이 넘어감"으로 받음).
+     * 예전에는 3분 동안 기다려서 자동 모드가 "편집기에 넣는 중"에서 멈춘 것처럼 보였다.
      */
     private fun runInSite(owner: WebView, id: String, tabId: Int, src: String, args: JSONArray) {
         val web = tabs[tabId] ?: return reject(owner, id, "No tab with id: $tabId.")
@@ -712,7 +718,8 @@ class MainActivity : Activity() {
         val js = "(function(){var T=$token;window.__siloRes=window.__siloRes||{};" +
             "function done(o){window.__siloRes[T]=JSON.stringify(o);}" +
             "try{var r=($src).apply(null,$args);" +
-            "if(r&&typeof r.then==='function'){r.then(function(v){done({ok:true,result:v===undefined?null:v});}," +
+            "if(r&&typeof r.then==='function'){window.__siloWait=window.__siloWait||{};window.__siloWait[T]=1;" +
+            "r.then(function(v){done({ok:true,result:v===undefined?null:v});}," +
             "function(e){done({ok:false,error:String(e&&e.message||e)});});return 'PENDING';}" +
             "return JSON.stringify({ok:true,result:r===undefined?null:r});" +
             "}catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e)});}})()"
@@ -721,6 +728,7 @@ class MainActivity : Activity() {
 
     private fun takeResult(owner: WebView, id: String, web: WebView, token: String, raw: String?, started: Long) {
         val s = try { JSONTokener(raw ?: "null").nextValue() } catch (_: Exception) { null }
+        if (s == PAGE_GONE) return reject(owner, id, "편집 화면이 다른 쪽으로 넘어갔어요.")
         if (s is String && s != "PENDING") {
             val o = try { JSONObject(s) } catch (e: Exception) { return reject(owner, id, "편집 화면의 답을 읽지 못했어요.") }
             if (!o.optBoolean("ok")) return reject(owner, id, o.optString("error", "편집 화면에서 오류가 났어요."))
@@ -736,7 +744,9 @@ class MainActivity : Activity() {
         if (System.currentTimeMillis() - started > 180_000 || idOf(web) == null) return reject(owner, id, "편집 화면에서 답이 없어요.")
         main.postDelayed({
             if (idOf(web) == null) return@postDelayed reject(owner, id, "편집 화면이 닫혔어요.")
-            web.evaluateJavascript("(function(){var m=window.__siloRes||{};var r=m[$token];if(r!==undefined){delete m[$token];return r;}return null;})()") {
+            web.evaluateJavascript("(function(){var m=window.__siloRes||{},w=window.__siloWait||{};var r=m[$token];" +
+                "if(r!==undefined){delete m[$token];delete w[$token];return r;}" +
+                "return w[$token]?null:'$PAGE_GONE';})()") {
                 takeResult(owner, id, web, token, it, started)
             }
         }, 100)
