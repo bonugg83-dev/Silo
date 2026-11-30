@@ -48,7 +48,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
-import org.json.JSONTokener
 
 /**
  * Silo 태블릿 앱 (가로 고정)
@@ -693,63 +692,28 @@ class MainActivity : Activity() {
                 for (w in targets) w.evaluateJavascript(js, null)
                 main.postDelayed({ pendingMsgs.remove(reqId)?.let { resolve(it.owner, it.callId, "null") } }, 120_000)
             }
-            "scripting.exec" -> runInSite(owner, id, a.optInt(0), a.getString(1), a.optJSONArray(2) ?: JSONArray())
+            "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }
     }
 
-    // ---------------------------------------------------------------- 편집 화면에서 함수 실행
-    private var execSeq = 0
-    private val PAGE_GONE = "__SILO_PAGE_GONE__"
-
+    // ---------------------------------------------------------------- 편집 화면에서 스크립트 실행
     /**
-     * 사이트 쪽에서 app/lib/page.js 의 함수를 실행한다. 바로 끝나는 함수(넣기, 저장)는 곧바로 답하고,
-     * 기다려야 하는 함수(이미지 가져오기, 올리기)는 결과를 그 페이지에 적어 두게 하고 0.1초마다 확인한다
-     * (안드로이드 웹뷰는 Promise를 기다려 주지 않음).
-     *
-     * 기다리는 동안 그 페이지가 다른 주소로 넘어가면(저장하고 다음 쪽 등) 결과는 사라진 옛 페이지에 적히므로
-     * 끝내 읽을 수 없다. 그래서 기다린다는 표시(__siloWait)를 페이지에 남겨 두고, 그 표시가 없어지면
-     * 페이지가 바뀐 것으로 보고 바로 오류로 답한다 (데스크톱처럼: 앱의 save()는 이걸 "쪽이 넘어감"으로 받음).
-     * 예전에는 3분 동안 기다려서 자동 모드가 "편집기에 넣는 중"에서 멈춘 것처럼 보였다.
+     * 사이트 탭에서 스크립트를 delayMs 뒤에 한 번 실행하고, 그 값을 그대로 답한다: {"v": 값}.
+     * 웹뷰는 쪽이 넘어가는 순간(쪽마다 페이지 틀 RenderFrameHost 를 새로 만듦: RenderDocument)에 보낸 실행의
+     * 답(콜백)을 말없이 버린다. 그래서 waitMs 안에 답이 없으면 {"lost": true}로 답하고, 늦게 온 답은 버린다.
+     * app/lib/page.js 함수 실행(결과를 페이지에 적어 두고 0.1초마다 읽기, 다시 묻기, 쪽 넘어감 판단)은
+     * 창구(res/raw/silo_platform.js)가 이걸로 한다. 예전에는 여기서 0.1초마다 물었는데, 답을 한 번 잃어버리면
+     * 다음 물음이 끊겨 자동 모드가 "편집기에 넣는 중"에서 영영 멈췄다.
      */
-    private fun runInSite(owner: WebView, id: String, tabId: Int, src: String, args: JSONArray) {
-        val web = tabs[tabId] ?: return reject(owner, id, "No tab with id: $tabId.")
-        val token = JSONObject.quote("silo${++execSeq}")
-        val js = "(function(){var T=$token;window.__siloRes=window.__siloRes||{};" +
-            "function done(o){window.__siloRes[T]=JSON.stringify(o);}" +
-            "try{var r=($src).apply(null,$args);" +
-            "if(r&&typeof r.then==='function'){window.__siloWait=window.__siloWait||{};window.__siloWait[T]=1;" +
-            "r.then(function(v){done({ok:true,result:v===undefined?null:v});}," +
-            "function(e){done({ok:false,error:String(e&&e.message||e)});});return 'PENDING';}" +
-            "return JSON.stringify({ok:true,result:r===undefined?null:r});" +
-            "}catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e)});}})()"
-        web.evaluateJavascript(js) { raw -> takeResult(owner, id, web, token, raw, System.currentTimeMillis()) }
-    }
-
-    private fun takeResult(owner: WebView, id: String, web: WebView, token: String, raw: String?, started: Long) {
-        val s = try { JSONTokener(raw ?: "null").nextValue() } catch (_: Exception) { null }
-        if (s == PAGE_GONE) return reject(owner, id, "편집 화면이 다른 쪽으로 넘어갔어요.")
-        if (s is String && s != "PENDING") {
-            val o = try { JSONObject(s) } catch (e: Exception) { return reject(owner, id, "편집 화면의 답을 읽지 못했어요.") }
-            if (!o.optBoolean("ok")) return reject(owner, id, o.optString("error", "편집 화면에서 오류가 났어요."))
-            val v = o.opt("result")
-            val text = when (v) {
-                null, JSONObject.NULL -> "null"
-                is JSONObject, is JSONArray -> v.toString()
-                is String -> JSONObject.quote(v)
-                else -> v.toString()
-            }
-            return resolve(owner, id, text)
-        }
-        if (System.currentTimeMillis() - started > 180_000 || idOf(web) == null) return reject(owner, id, "편집 화면에서 답이 없어요.")
+    private fun evalInSite(tabId: Int, script: String, delayMs: Long, waitMs: Long, ok: (String) -> Unit, fail: (String) -> Unit) {
         main.postDelayed({
-            if (idOf(web) == null) return@postDelayed reject(owner, id, "편집 화면이 닫혔어요.")
-            web.evaluateJavascript("(function(){var m=window.__siloRes||{},w=window.__siloWait||{};var r=m[$token];" +
-                "if(r!==undefined){delete m[$token];delete w[$token];return r;}" +
-                "return w[$token]?null:'$PAGE_GONE';})()") {
-                takeResult(owner, id, web, token, it, started)
-            }
-        }, 100)
+            val web = tabs[tabId] ?: return@postDelayed fail("No tab with id: $tabId.")
+            var answered = false
+            val answer = { json: String -> if (!answered) { answered = true; ok(json) } }
+            web.evaluateJavascript(script) { raw -> answer("{\"v\":${raw ?: "null"}}") }
+            main.postDelayed({ answer("{\"lost\":true}") }, waitMs.coerceIn(200L, 60_000L))
+        }, delayMs.coerceIn(0L, 60_000L))
     }
 
     // ---------------------------------------------------------------- 수명

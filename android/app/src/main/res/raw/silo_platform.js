@@ -22,11 +22,61 @@
       }
     },
   };
-  const call = (method, ...args) => new Promise((res, rej) => {
+  // ms 가 있으면 그 안에 안드로이드 쪽 답이 없을 때 late() 값으로 끝낸다 (답이 끝내 오지 않는 일을 막는 마지막 안전장치)
+  const ask = (method, args, ms = 0, late = null) => new Promise((res, rej) => {
     const id = String(++seq);
-    waiting.set(id, { res, rej });
+    let timer = 0;
+    const settle = (f) => (v) => { clearTimeout(timer); f(v); };
+    waiting.set(id, { res: settle(res), rej: settle(rej) });
+    if (ms) timer = setTimeout(() => { if (waiting.delete(id)) res(late()); }, ms);
     SiloNative.call(id, method, JSON.stringify(args));
   });
+  const call = (method, ...args) => ask(method, args);
+
+  // ---- 편집 화면(사이트 탭)에서 함수 실행 ----
+  // 웹뷰의 evaluateJavascript 는 페이지의 Promise를 기다려 주지 않고, 쪽이 넘어가는 순간에 보낸 실행은
+  // 답(콜백)을 말없이 버린다 (웹뷰가 쪽마다 페이지 틀(RenderFrameHost)을 새로 만듦: RenderDocument, 2026년부터 기본).
+  // 그래서 함수 결과는 그 페이지에 적어 두게 하고(__siloRes) 0.1초마다 읽는다. 한 번 묻고 2초 안에 답이 없으면
+  // 답을 잃어버린 것으로 보고 다시 묻는다 (결과는 페이지에 남아 있어서 다시 읽힘. 페이지가 바빠 늦는 것이면
+  // 기다리는 시간을 4·8·16·32초로 늘려 감). 기다린다는 표시(__siloWait)가 페이지에서 사라졌으면 쪽이 넘어간 것이라
+  // 오류로 끝낸다 (앱의 save()는 이걸 "쪽이 넘어감"으로 받음). 3분이 지나도 결과가 없으면 오류로 끝낸다.
+  // 예전에는 답을 한 번 잃어버리면 끝없이 기다려서 자동 모드가 "편집기에 넣는 중"에서 멈췄다.
+  const EXEC = { pollMs: 100, lostMs: 2000, limitMs: 180000, spareMs: 5000 };
+  const GONE = '__SILO_PAGE_GONE__';
+  const runId = Math.random().toString(36).slice(2, 8); // 패널을 다시 열어도 예전 실행 번호와 겹치지 않게
+  let execSeq = 0;
+  /** 사이트 탭에서 스크립트를 한 번 실행: {v: 값} 또는 {lost: true} (waitMs 안에 답이 없음) */
+  const evalInSite = (tabId, script, delayMs, waitMs) =>
+    ask('site.eval', [tabId, script, delayMs, waitMs], delayMs + waitMs + EXEC.spareMs, () => ({ lost: true }));
+  async function execInSite(tabId, src, args) {
+    const T = JSON.stringify(`silo_${runId}_${++execSeq}`);
+    const run = `(function(){var T=${T},R=window.__siloRes=window.__siloRes||{},W=window.__siloWait=window.__siloWait||{};W[T]=1;` +
+      'function done(o){try{R[T]=JSON.stringify(o);}catch(e){R[T]=JSON.stringify({ok:false,error:String(e&&e.message||e)});}return R[T];}' +
+      `try{var r=(${src}).apply(null,${JSON.stringify(args)});` +
+      "if(r&&typeof r.then==='function'){r.then(function(v){done({ok:true,result:v===undefined?null:v});}," +
+      "function(e){done({ok:false,error:String(e&&e.message||e)});});return 'PENDING';}" +
+      'return done({ok:true,result:r===undefined?null:r});' +
+      '}catch(e){return done({ok:false,error:String(e&&e.message||e)});}})()';
+    const poll = `(function(){var R=window.__siloRes||{},W=window.__siloWait||{},r=R[${T}];return r!==undefined?r:W[${T}]?null:${JSON.stringify(GONE)};})()`;
+    const forget = `(function(){var R=window.__siloRes,W=window.__siloWait;if(R)delete R[${T}];if(W)delete W[${T}];})()`;
+    const started = Date.now();
+    let lost = 0; // 잇달아 답을 잃어버린 횟수
+    try {
+      let a = await evalInSite(tabId, run, 0, EXEC.lostMs);
+      for (;;) {
+        if (a.lost) lost++;
+        else {
+          lost = 0;
+          if (a.v === GONE) throw new Error('편집 화면이 다른 쪽으로 넘어갔어요.');
+          if (typeof a.v === 'string' && a.v !== 'PENDING') return JSON.parse(a.v);
+        }
+        if (Date.now() - started > EXEC.limitMs) throw new Error('편집 화면에서 답이 없어요.');
+        a = await evalInSite(tabId, poll, lost ? 0 : EXEC.pollMs, EXEC.lostMs * 2 ** Math.min(lost, 4));
+      }
+    } finally {
+      evalInSite(tabId, forget, 0, EXEC.lostMs).catch(() => {}); // 페이지에 적어 둔 결과 지우기 (쪽이 넘어갔으면 할 일 없음)
+    }
+  }
   // 다른 앱 페이지가 보낸 메시지(패널 ↔ 테스트 화면). 답은 한 번만, 아무도 답하지 않으면 빈 답
   function onMessage(msg, sender, reqId) {
     let done = false;
@@ -66,7 +116,10 @@
     scripting: {
       // func 는 바깥 변수를 쓰지 않는 독립 함수(app/lib/page.js)라서 소스 문자열로 넘겨도 된다
       executeScript: ({ target, func, args }, done) =>
-        cb(call('scripting.exec', target.tabId, func.toString(), args || []).then((result) => [{ result, frameId: 0 }]), done),
+        cb(execInSite(target.tabId, func.toString(), args || []).then((o) => {
+          if (!o.ok) throw new Error(o.error || '편집 화면에서 오류가 났어요.');
+          return [{ result: o.result === undefined ? null : o.result, frameId: 0 }];
+        }), done),
     },
     runtime: {
       getURL: (p) => `${location.origin}/assets/${String(p).replace(/^\//, '')}`,
@@ -74,7 +127,7 @@
       onMessage: event('message'),
     },
   };
-  window.siloTablet = { version: 1 };
+  window.siloTablet = { version: 1, exec: EXEC }; // exec: 기다리는 시간 (테스트에서 줄여 씀)
 
   // ---- 시작 모션과 화면 배치 (패널에서만) ----
   if (!/\/sidepanel\.html$/.test(location.pathname)) return;

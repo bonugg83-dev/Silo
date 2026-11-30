@@ -926,7 +926,24 @@ function paintFeedback(fb) {
     : '아직 가져오지 않았어요';
 }
 
+// 편집 화면에서 바로 끝나는 함수(읽기, 넣기, 저장, 쪽 이동)를 기다리는 최대 시간. 지나면 오류로 끝낸다.
+// 플랫폼 쪽 답이 끝내 오지 않아도 자동 모드가 한 단계(예: "편집기에 넣는 중")에서 멈춰 있지 않게 하는 안전장치.
+// 사이트에서 이미지·목차를 받아 오는 함수는 인터넷 사정에 따라 오래 걸릴 수 있어 여기서 끊지 않는다.
+const PAGE_LIMIT_MS = { pageRead: 15000, pageGoto: 15000, pageApply: 20000, pageSave: 30000 };
 async function runInPage(tabId, func, args = []) {
+  const ms = PAGE_LIMIT_MS[func.name];
+  if (!ms) return runInPageNow(tabId, func, args);
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`편집 화면이 ${ms / 1000}초 동안 답하지 않았어요.`)), ms);
+  });
+  try {
+    return await Promise.race([runInPageNow(tabId, func, args), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function runInPageNow(tabId, func, args) {
   const tab = await platform.tabs.get(tabId);
   if (isPracticeUrl(tab.url)) {
     // 연습 페이지는 확장 프로그램 안의 페이지라 같은 함수를 그 페이지가 직접 실행한다
@@ -1674,14 +1691,15 @@ function waitForPageLoad(tabId, expectedPage, timeoutMs = 30000) {
     platform.tabs.onUpdated.addListener(listener);
   });
 }
-async function waitForEditor(tabId, expectedPage) {
-  for (let i = 0; i < 40; i++) {
+async function waitForEditor(tabId, expectedPage, timeoutMs = 30000) {
+  const until = Date.now() + timeoutMs; // 읽기 한 번이 오래 걸려도 전체는 이 시간 안에 끝냄
+  do {
     try {
       const info = await runInPage(tabId, pageRead);
       if (info.editorFound && info.currPage === expectedPage && info.imgSrc) return info;
     } catch { /* 로딩 중 */ }
     await new Promise((r) => setTimeout(r, 500));
-  }
+  } while (Date.now() < until);
   throw new Error('다음 쪽 편집기가 준비되지 않았어요.');
 }
 
@@ -1695,6 +1713,7 @@ async function save(mode, { reviewed = true } = {}) {
   }
   const expected = info.currPage + 1;
   const loaded = waitForPageLoad(tab.id, expected);
+  loaded.catch(() => {}); // 저장이 거부돼 여기서 끝나도, 남은 기다림이 나중에 처리 안 된 오류로 남지 않게
   let r;
   try {
     r = await runInPage(tab.id, pageSave, ['next']);
