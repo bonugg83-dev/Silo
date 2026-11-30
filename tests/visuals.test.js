@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVisualBlocks, buildEditorData, existingFigureSrcs } from '../app/lib/visuals.js';
+import {
+  parseVisualBlocks, buildEditorData, existingFigureSrcs, existingFigures, figureFileKey, sharedFileGroups, overwrittenFigures,
+} from '../app/lib/visuals.js';
 import { applyFixes } from '../app/lib/fixes.js';
 import { editorHtmlToText } from '../app/lib/convert.js';
 
@@ -20,6 +22,26 @@ test('편집기 데이터: 그림이 준비된 블록만 figure로, 나머지는
   assert.deepEqual(existingFigureSrcs(d), ['/upload/a.png']);
   // 다시 읽으면 같은 줄들로 돌아옴
   assert.equal(editorHtmlToText(d), t.replace('<A&B>', '<A&B>'));
+});
+
+test('같은 파일 그림: 사이트 안 주소는 앞부분이 달라도 같은 파일, ?뒤가 다르면 다른 파일, data: 주소는 파일 아님', () => {
+  assert.equal(figureFileKey('/upload/crop/a.png'), figureFileKey('https://www.mypickebook.org/upload/crop/a.png'));
+  assert.equal(figureFileKey('/upload/x.php?f=1&amp;t=2'), 'https://www.mypickebook.org/upload/x.php?f=1&t=2');
+  assert.notEqual(figureFileKey('/upload/x.php?f=1'), figureFileKey('/upload/x.php?f=2'));
+  assert.equal(figureFileKey('data:image/png;base64,AAAA'), '');
+  assert.equal(figureFileKey(''), '');
+  assert.deepEqual(sharedFileGroups([{ src: '/u/1.png' }, null, { src: '/u/2.png' }, { src: 'https://www.mypickebook.org/u/1.png' }, { src: '' }]), [[0, 3]]);
+  // 테스트 화면: 잘린 그림이 곧 주소라 같아도 덮어쓴 게 아님
+  assert.deepEqual(sharedFileGroups([{ src: 'data:image/png;base64,AA' }, { src: 'data:image/png;base64,AA' }]), []);
+});
+
+test('한 쪽 두 그림이 같은 파일(예전 버전: 뒤 그림이 앞 그림 파일을 덮어씀): 마지막 것 말고는 틀린 사진', () => {
+  const html = '<p>[그림] 가</p><p>@@i</p><figure class="image"><img src="/upload/crop/23584_45_103512.png"><figcaption>가 설명</figcaption></figure><p>[그림 끝]</p>\n'
+    + '<p>[사진] 나</p><p>@@i</p><figure class="image"><img src="/upload/crop/23584_45_103512.png"><figcaption>나 설명</figcaption></figure><p>[사진 끝]</p>\n'
+    + '<p>[그림] 다</p><p>@@i</p><figure class="image"><img src="/upload/crop/23584_45_103520.png"></figure><p>[그림 끝]</p>';
+  assert.deepEqual(overwrittenFigures(existingFigures(html)), [0]);
+  assert.deepEqual(overwrittenFigures([{ src: '/a.png' }, { src: '/a.png' }, { src: '/a.png' }, { src: '/b.png' }]), [0, 1]);
+  assert.deepEqual(overwrittenFigures([{ src: '/a.png' }, { src: '/b.png' }]), [], '다른 파일이면 그대로');
 });
 
 test('2차 검증 수정: 한 곳에만 있는 구절만 고침', () => {

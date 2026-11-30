@@ -85,6 +85,50 @@ export function existingFigureSrcs(html) {
 }
 
 /**
+ * 그림 주소가 가리키는 파일 (두 그림이 같은 파일인지 비교용).
+ * 사이트 안 주소는 앞부분을 붙여 맞춘다(/upload/a.png 와 https://www.mypickebook.org/upload/a.png 는 같은 파일).
+ * data: 주소(테스트 화면은 잘린 그림 자체를 주소로 씀)는 덮어쓸 파일이 없으므로 ''.
+ */
+export function figureFileKey(src) {
+  const s = String(src ?? '').replace(/&amp;/g, '&').trim();
+  if (!s || /^data:/i.test(s)) return '';
+  try {
+    return new URL(s, 'https://www.mypickebook.org/').href;
+  } catch {
+    return s;
+  }
+}
+
+/**
+ * 한 쪽에서 둘 이상이 같은 파일을 가리키는 그림 무리들 (무리마다 블록 순서대로 그림 번호).
+ * 사이트는 같은 이름으로 다시 올린 그림이 앞 그림 파일을 덮어쓰므로, 무리에서 마지막으로 올린 그림 말고는
+ * 모두 그 그림의 사진을 대신 보여 준다.
+ * @param {(null|{src: string})[]} figures 블록 순서대로
+ * @returns {number[][]}
+ */
+export function sharedFileGroups(figures) {
+  const byFile = new Map();
+  (figures || []).forEach((f, i) => {
+    const key = figureFileKey(f?.src);
+    if (!key) return;
+    if (!byFile.has(key)) byFile.set(key, []);
+    byFile.get(key).push(i);
+  });
+  return [...byFile.values()].filter((g) => g.length > 1);
+}
+
+/**
+ * 편집기에 있던 그림 가운데 뒤 그림과 같은 파일을 가리키는 것 (그 파일엔 뒤 그림이 남아 있어 틀린 사진이 보임).
+ * 예전 버전은 한 쪽 그림들을 블록 순서대로 잇달아 올렸고, 사이트는 같은 순간에 받은 같은 쪽 그림을 한 파일에 덮어써서
+ * 무리의 마지막 그림만 맞다.
+ * @param {(null|{src: string})[]} figures 블록 순서대로
+ * @returns {number[]} 틀린 사진이 보이는 그림 번호
+ */
+export function overwrittenFigures(figures) {
+  return sharedFileGroups(figures).flatMap((g) => g.slice(0, -1)).sort((a, b) => a - b);
+}
+
+/**
  * 원본 이미지에서 영역을 잘라 PNG data URL로 만든다.
  * @param {string} dataUrl 원본 이미지
  * @param {{x:number,y:number,w:number,h:number}} box 0~1 비율

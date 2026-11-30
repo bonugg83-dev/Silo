@@ -103,7 +103,7 @@ tests/
 
 새 플랫폼을 붙일 때는 `app/lib/platform.js` 맨 위에 적힌 기능만 `window.siloPlatform` 으로 만들어 주면 됩니다.
 
-편집 화면 연결: 편집기는 CKEditor 4 `CKEDITOR.instances.content`, 내용은 줄마다 `<br>`. 원본 이미지 `#book_img`, 쪽 번호 `#page_num`, 번호 없음 `#none_page`, 작업 쪽 `#curr_page`, 제작 Tip `.makeTip`, 남은 시간 `.time`. 시각자료는 사이트의 이미지 자르기 창과 같은 방식으로 `/module/book/cropbox_upload_proc.php`에 올리고 `<figure class="image">`로 넣습니다. 저장은 사이트의 `saveGo('temp')`, `saveGo('next')`만 호출하며 `saveGo('complete')`(최종 제출)는 호출하지 않습니다. 사이트는 내용에 `&lt;`, `&gt;`, `chrome-extension`, `<script>` 가 있으면 저장을 거부하므로 넣기 전에 검사합니다.
+편집 화면 연결: 편집기는 CKEditor 4 `CKEDITOR.instances.content`, 내용은 줄마다 `<br>`. 원본 이미지 `#book_img`, 쪽 번호 `#page_num`, 번호 없음 `#none_page`, 작업 쪽 `#curr_page`, 제작 Tip `.makeTip`, 남은 시간 `.time`. 시각자료는 사이트의 이미지 자르기 창과 같은 방식으로 `/module/book/cropbox_upload_proc.php`에 올리고 `<figure class="image">`로 넣습니다. 사이트는 같은 쪽 그림을 1초 안에 또 받으면 앞 그림 파일을 덮어쓰는 것으로 보여서(0.4.12까지 한 쪽 두 그림이 둘 다 뒤 그림으로 들어감), 그림이 여럿이면 1.2초 간격으로 올리고, 그래도 두 그림이 한 파일을 가리키면 덮어써진 그림은 넣지 않고 빨간 표시로 남깁니다. 저장은 사이트의 `saveGo('temp')`, `saveGo('next')`만 호출하며 `saveGo('complete')`(최종 제출)는 호출하지 않습니다. 사이트는 내용에 `&lt;`, `&gt;`, `chrome-extension`, `<script>` 가 있으면 저장을 거부하므로 넣기 전에 검사합니다.
 
 ## 로고와 시작 모션
 
