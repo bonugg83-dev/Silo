@@ -18,7 +18,7 @@ import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './li
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import {
-  parseVisualBlocks, buildEditorData, existingFigures, cropImage, IMAGE_KINDS,
+  parseVisualBlocks, buildEditorData, existingFigures, cropImage, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
 import { optionCosts, costLabel } from './lib/costs.js';
@@ -1280,12 +1280,17 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
   const blocks = parseVisualBlocks(text);
   if (!blocks.length) return [];
   const existing = existingFigures(info.ocrHtml);
+  const aligned = existing.length === blocks.length;
+  // 편집기에 있던 그림이 뒤 그림과 같은 파일이면(예전 버전이 한 쪽 그림을 잇달아 올려 덮어써진 것) 틀린 사진이라,
+  // 그림 자동 넣기가 켜져 있으면 다시 잘라 올리고, 꺼져 있으면 그대로 두고 빨간 표시
+  const stale = new Set(aligned ? overwrittenFigures(existing) : []);
   let original = null;
   const list = [];
   for (let i = 0; i < blocks.length; i++) {
     const v = aiVisuals[i];
-    const ex = existing.length === blocks.length ? existing[i] : null;
-    const item = { kind: blocks[i].kind, include: settings.autoVisuals || !!ex, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null, error: '' };
+    const ex = aligned && !(settings.autoVisuals && stale.has(i)) ? existing[i] : null;
+    const item = { kind: blocks[i].kind, include: settings.autoVisuals || !!ex, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
+      error: ex && stale.has(i) ? staleFigureMsg() : '' };
     if (v?.box && sent.width) {
       item.box = {
         x: clamp01(v.box.x / sent.width), y: clamp01(v.box.y / sent.height),
@@ -1315,6 +1320,10 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
   return list;
 }
 const clamp01 = (n) => Math.max(0, Math.min(1, Number(n) || 0));
+/** 편집기에 있던 그림이 뒤 그림 파일을 가리킬 때(예전 버전) 알림 */
+function staleFigureMsg() {
+  return `뒤 그림과 같은 사진이 들어 있음 (${settings.autoVisuals ? '이 쪽을 다시 교정하면 고쳐짐' : '사이트의 이미지 자르기로 다시 넣기'})`;
+}
 
 /** 원본이 크면 위·아래 반쪽(조금 겹침) 확대본을 만든다. 작은 글씨·각주 번호·낫표 획 확인용 */
 async function zoomHalves(dataUrl) {
@@ -1621,6 +1630,29 @@ $('btnCropApply').addEventListener('click', async () => {
 });
 
 // ---------- 넣기 / 저장 ----------
+// 잘라낸 그림은 사이트의 이미지 자르기 창과 같은 곳으로 올린다. 사이트는 올린 그림의 파일 이름을 올린 시각(초 단위)으로
+// 짓는 것으로 보여서, 같은 쪽 그림 두 장을 1초 안에 잇달아 올리면 같은 이름이 되어 뒤 그림이 앞 그림 파일을 덮어쓴다
+// (한 쪽 두 그림이 둘 다 뒤 그림으로 들어갔음. 사람이 자르기 창으로 넣을 때는 1초 안에 두 번 올릴 일이 없다).
+// 그래서 앞 그림 올리기가 끝나고 UPLOAD_GAP_MS가 지난 뒤에 다음 그림을 올린다. 사이트 시계로도 1초 넘게 벌어진다
+// (앞 그림 이름을 지은 때 < 답을 받은 때 < 다음 요청을 보낸 때 < 다음 그림 이름을 짓는 때).
+const UPLOAD_GAP_MS = 1200;
+let lastUploadAt = 0;
+let uploadCount = 0;
+async function uploadVisual(tabId, v, n, info) {
+  setProgress(`시각자료 ${n}을 올리는 중…`);
+  const wait = lastUploadAt + UPLOAD_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  let up;
+  try {
+    up = await runInPage(tabId, pageUploadCrop, [v.crop.dataUrl, info.bookIdx, info.currPage]);
+  } finally {
+    lastUploadAt = Date.now();
+  }
+  if (!up?.ok) throw new Error(`시각자료 ${n} 올리기 실패: ${up?.error || ''}`);
+  v.uploadedSrc = up.src;
+  v.uploadSeq = ++uploadCount; // 올린 차례: 같은 파일을 가리키는 그림이 생기면 나중에 올린 것이 파일에 남은 것
+}
+
 async function applyToEditor({ reviewed = true } = {}) {
   if (!current) throw new Error(`먼저 “${LABEL.fix}”를 눌러 주세요.`);
   if (editing) current.text = $('output').value;
@@ -1644,13 +1676,21 @@ async function applyToEditor({ reviewed = true } = {}) {
     if (!v || !v.include) { figures.push(null); continue; }
     if (v.reused && v.src) { figures.push({ src: v.src, width: v.width || 0 }); continue; }
     if (!v.crop) { figures.push(null); continue; }
-    if (!v.uploadedSrc) {
-      setProgress(`시각자료 ${i + 1}을 올리는 중…`);
-      const up = await runInPage(tab.id, pageUploadCrop, [v.crop.dataUrl, info.bookIdx, info.currPage]);
-      if (!up?.ok) throw new Error(`시각자료 ${i + 1} 올리기 실패: ${up?.error || ''}`);
-      v.uploadedSrc = up.src;
-    }
+    if (!v.uploadedSrc) await uploadVisual(tab.id, v, i + 1, info);
     figures.push({ src: v.uploadedSrc, width: v.crop.width });
+  }
+  // 안전장치: 그래도 두 그림이 한 파일을 가리키면(사이트가 같은 주소를 줌) 그 파일에는 나중에 올린 그림만 남아 있다.
+  // 덮어써진 그림을 넣으면 틀린 사진이 조용히 들어가므로 넣지 않고 빨간 표시로 남긴다.
+  // 편집기에 원래 있던 그림끼리 겹친 것(예전 버전)은 불러올 때 표시했으니 그대로 둔다.
+  for (const group of sharedFileGroups(figures)) {
+    const seq = (i) => current.visuals[i].uploadSeq || 0;
+    if (!group.some(seq)) continue;
+    const kept = group.reduce((a, b) => (seq(b) >= seq(a) ? b : a));
+    for (const i of group) {
+      if (i === kept) continue;
+      figures[i] = null;
+      current.visuals[i].error = `그림 ${kept + 1}번과 같은 파일로 올라가 넣지 않음 (사이트의 이미지 자르기로 넣기)`;
+    }
   }
   const data = buildEditorData(text, figures);
   const expectFig = figures.filter(Boolean).length;
@@ -2239,10 +2279,11 @@ function showStoredPage(tab, info, book) {
   const figs = existingFigures(info.ocrHtml);
   const blocks = parseVisualBlocks(text);
   const aligned = figs.length === blocks.length;
+  const stale = new Set(aligned ? overwrittenFigures(figs) : []);
   const visuals = blocks.map((b, i) => {
     const f = aligned ? figs[i] : null;
     return { kind: b.kind, include: !!f, crop: null, src: f?.src || '', width: f?.width || 0, reused: !!f, box: null,
-      error: f ? '' : '그림이 편집기에 없음' };
+      error: !f ? '그림이 편집기에 없음' : stale.has(i) ? staleFigureMsg() : '' };
   });
   editing = false;
   current = {
