@@ -22,7 +22,9 @@
 | `app/src/main/res/raw/silo_platform.js` | 앱 페이지(패널, 테스트 화면)가 시작되기 전에 넣는 `window.siloPlatform` (모양은 `app/lib/platform.js`). 패널 ↔ 테스트 화면 메시지도 이 다리로 |
 
 - 앱 코드는 APK의 assets로 들어가 `https://appassets.androidplatform.net/assets/`에서 열립니다(테스트 예시 쪽 이미지는 뺌).
-- 편집 화면에서 함수 실행(`scripting.executeScript`): 바로 끝나는 함수는 곧바로 답하고, 기다려야 하는 함수는 결과를 그 페이지에 적어 두게 한 뒤 0.1초마다 확인합니다(안드로이드 웹뷰는 Promise를 기다려 주지 않음).
+- 편집 화면에서 함수 실행(`scripting.executeScript`): 창구가 함수 결과를 그 페이지에 적어 두게 하고 0.1초마다 읽습니다(안드로이드 웹뷰는 Promise를 기다려 주지 않음). 안드로이드 쪽은 스크립트를 한 번 실행해 값을 돌려주는 일(`site.eval`)만 합니다.
+  - 2026년 웹뷰부터는 쪽마다 페이지 틀을 새로 만들어(RenderDocument), 쪽이 넘어가는 순간에 보낸 실행의 답(콜백)이 말없이 버려집니다. 그래서 2초 안에 답이 없으면 잃어버린 것으로 보고 다시 읽습니다(결과는 페이지에 남아 있어 함수는 다시 돌지 않음. 페이지가 바쁜 것이면 4·8·16·32초로 늘려 기다림). 기다린다는 표시가 페이지에서 사라졌으면 쪽이 넘어간 것으로 보고 곧바로 알리고, 3분이 지나면 오류로 끝냅니다.
+  - 0.4.11까지는 답을 한 번 잃으면 끝없이 기다려서, 자동 모드가 쪽을 넘길 때 가끔 "편집기에 넣는 중"에서 멈췄습니다(멈추기도 안 돼 앱을 껐다 켜야 했음). 앱 쪽(`app/sidepanel.js`)도 읽기·넣기·저장·쪽 이동은 15~30초 안에 답이 없으면 오류로 끝냅니다.
 - 사이트 페이지에는 다리(`SiloNative`)도 창구도 들어가지 않습니다.
 
 ## 자동 업데이트 (0.4.2부터)
@@ -49,4 +51,4 @@ echo "sdk.dir=/경로/android-sdk" > local.properties
 
 서명 키는 저장소에 두지 않습니다. GitHub Actions는 저장소 Secrets(`SILO_KEYSTORE_B64` 등)로 서명하고, 비밀 값이 없으면 시험용 키로 만들어 Releases에는 올리지 않습니다. **키를 잃으면 이후 업데이트를 덮어 설치할 수 없으니 따로 보관하세요.**
 
-창구 다리(`silo_platform.js`)는 `npm test`의 `tests/android-platform.test.js`가 가짜 안드로이드 쪽으로 시험합니다.
+창구 다리(`silo_platform.js`)는 `npm test`의 `tests/android-platform.test.js`가 가짜 안드로이드 쪽으로 시험합니다. `npm run e2e`의 `tests/e2e-tablet.mjs`는 진짜 패널을 이 창구로 열고(안드로이드 쪽은 흉내), 쪽이 넘어갈 때 답을 잃는 웹뷰에서 자동 모드가 끝까지 가는지 봅니다.
