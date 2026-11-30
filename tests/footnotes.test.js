@@ -52,3 +52,41 @@ test('모든 각주 모양: 숫자·기호·다른 이름, 여러 개는 차례�
   const made = findLinks(book, 11, [{ label: '각주1', note: '가' }, { label: '각주2', note: '나' }]);
   assert.deepEqual(made.map((l) => [l.label, l.toLabel]), [['각주12', '각주1'], ['각주13', '각주2']]);
 });
+
+test('설명이 다른 쪽에 있는 주석 표시는 노랑: 미주(설명이 책 뒤)·다음 쪽 각주. 앞쪽 번호를 못 찾은 설명은 빨강 그대로', async () => {
+  const { isNoteOnOtherPage, softenOtherPageNotes, markUnlinked } = await import('../app/lib/footnotes.js');
+  // 프로그램이 다는 표시
+  assert.ok(isNoteOnOtherPage('미주3 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)'));
+  assert.ok(isNoteOnOtherPage('[주석] 미주3 설명을 다음 쪽에서 찾지 못함'));
+  assert.ok(isNoteOnOtherPage('[주석] 주석12 설명이 배정 범위 밖(다음 쪽)에 있어 잇지 못함'));
+  assert.ok(!isNoteOnOtherPage('앞쪽 각주9의 설명 (자동 모드 끝에 앞쪽으로 옮김)'));
+  assert.ok(!isNoteOnOtherPage('[주석] 앞쪽에서 각주9 번호를 찾지 못함 (설명은 이 쪽 맨 위에 둠)'));
+  assert.ok(!isNoteOnOtherPage('[주석] 각주9 번호가 배정 범위 밖(앞쪽)에 있어 옮기지 못함 (설명은 이 쪽 맨 위에 둠)'));
+  // 모델이 직접 다는 표시
+  for (const m of ['다음 쪽에 미주가 보이지 않음', '앞쪽 [미주3]의 설명이 이 쪽에 없음', '미주3 설명 없음', '각주2 설명이 다음 쪽에 이어짐', '미주 설명은 책 뒤에 있음']) {
+    assert.ok(isNoteOnOtherPage(m), m);
+  }
+  for (const m of ['각주 번호와 설명의 짝 불분명', '각주 기호 † 판독 어려움', '각주3 설명 일부가 번져 읽기 어려움']) {
+    assert.ok(!isNoteOnOtherPage(m), m);
+  }
+
+  // 예전 버전이 빨강으로 저장한 검수 기록: 주석 표시만 노랑으로
+  const book = {
+    pages: {
+      5: { issues: [{ cls: 'review', text: '[주석] 미주1 설명을 다음 쪽에서 찾지 못함' }, { cls: 'review', text: '[주석] 다음 쪽에 미주가 보이지 않음' }] },
+      6: { issues: [{ cls: 'review', text: '[주석] 앞쪽에서 각주9 번호를 찾지 못함 (설명은 이 쪽 맨 위에 둠)' }] },
+      7: { issues: [{ cls: 'review', text: '[배치] 설명이 다른 쪽에 있음' }, { cls: 'review', text: '[불확실한 글자] 다음 쪽 첫 글자 흐림' }] },
+    },
+    links: [],
+  };
+  assert.equal(softenOtherPageNotes(book), 2);
+  assert.deepEqual(book.pages[5].issues.map((x) => x.cls), ['warn', 'warn']);
+  assert.equal(book.pages[6].issues[0].cls, 'review', '앞쪽 번호 못 찾음은 빨강 그대로');
+  assert.deepEqual(book.pages[7].issues.map((x) => x.cls), ['review', 'review'], '그림 설명·글자 표시는 그대로');
+  assert.equal(softenOtherPageNotes(book), 0, '두 번 해도 같음');
+
+  // 자동 모드 끝에 짝을 못 찾은 다음 쪽 설명: 문장을 바꾸며 노랑으로
+  const b2 = { pages: { 10: { issues: [{ cls: 'review', text: '[주석] 미주4 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)' }] }, 11: { issues: [] } } };
+  markUnlinked(b2);
+  assert.deepEqual(b2.pages[10].issues[0], { cls: 'warn', text: '[주석] 미주4 설명을 다음 쪽에서 찾지 못함' });
+});

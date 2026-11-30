@@ -87,9 +87,48 @@ export function removeNoteLine(text, label) {
   return { ok: true, text: lines.join('\n') };
 }
 
+// 이 프로그램이 설명 없는 번호마다 다는 "다음 쪽 주석" 표시 (자동 모드 끝에 짝을 못 찾으면 아래 두 문장으로 바뀜)
+const OWN_NEXT = /설명이 다음 쪽에 있음 \(자동 모드 끝에 이어 붙임\)|설명을 다음 쪽에서 찾지 못함|설명이 배정 범위 밖\(다음 쪽\)에 있어 잇지 못함/;
+// 이 프로그램이 다는 "앞쪽 번호의 설명" 표시: 짝을 못 찾으면 설명이 이 쪽 맨 위에 따로 남아 옮겨야 할 수 있어 빨강 그대로
+const OWN_PREV = /자동 모드 끝에 앞쪽으로 옮김|설명은 이 쪽 맨 위에 둠/;
+// 모델이 직접 다는 "설명이 다른 쪽에 있어 이 쪽에 안 보임" 류 (예: "다음 쪽에 미주가 보이지 않음", "미주3 설명 없음")
+const OTHER_PAGE = /(다음|앞|다른|뒤)\s*쪽|책\s*(뒤|끝)|이\s*쪽에(서)?\s*(없|보이지|안\s*보|찾지)|(미주|후주)[^\n]{0,30}(없|보이지|안\s*보|찾지\s*못|못\s*찾)/;
+
+/**
+ * 설명이 다른 쪽에 있는 주석 표시인지 (노랑 = 참고로 둘 것).
+ * 미주는 설명이 책 뒤에 있어서 번호마다 "다음 쪽에 설명 없음"이 되고, 다음 쪽에 이어지는 각주는 자동 모드 끝에
+ * 잇거나 검수 창에서 반영하므로 보통 문제가 없다 (빨강이면 검수할 쪽이 너무 많아짐).
+ * 앞쪽 번호를 못 찾아 설명을 이 쪽 맨 위에 둔 표시는 여기 들지 않는다.
+ * @param {string} message 주석 표시 문장 (검수 기록의 "[주석] …" 꼴도 됨)
+ */
+export function isNoteOnOtherPage(message) {
+  const m = String(message ?? '');
+  if (OWN_PREV.test(m)) return false;
+  return OWN_NEXT.test(m) || OTHER_PAGE.test(m);
+}
+
+/**
+ * 예전 버전이 빨강으로 저장한 "설명이 다른 쪽에 있는 주석" 검수 표시를 노랑으로 바꾼다 (주석 표시만).
+ * @returns {number} 바꾼 표시 수
+ */
+export function softenOtherPageNotes(book) {
+  let n = 0;
+  for (const rec of Object.values(book?.pages || {})) {
+    for (const it of rec?.issues || []) {
+      const text = String(it?.text || '');
+      if (it.cls === 'review' && /^\[주석\]/.test(text) && isNoteOnOtherPage(text)) {
+        it.cls = 'warn';
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
 /**
  * 자동 모드가 끝난 뒤 짝을 못 찾은 각주 표시 문장을 사실대로 바꾼다.
  * 다음(앞) 쪽을 처리하지 않았으면 "배정 범위 밖", 처리했는데 짝이 없으면 "짝을 찾지 못함".
+ * 다음 쪽 설명을 못 찾은 것은 노랑(미주는 설명이 책 뒤라 늘 그렇다), 앞쪽 번호를 못 찾은 것은 빨강 그대로.
  * @returns {number} 바꾼 표시 수
  */
 export function markUnlinked(book) {
@@ -106,6 +145,7 @@ export function markUnlinked(book) {
         it.text = text.replace(m[0], has(p + 1) || has(p + 2)
           ? `${m[1]} 설명을 다음 쪽에서 찾지 못함`
           : `${m[1]} 설명이 배정 범위 밖(다음 쪽)에 있어 잇지 못함`);
+        it.cls = 'warn';
         n++;
         continue;
       }
