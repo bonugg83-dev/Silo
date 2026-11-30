@@ -41,6 +41,16 @@ test('Claude에게 줄 목록: 모두의 것과 합쳐 많이 받은 순, 같은
   assert.doesNotMatch(buildBookBlock({}), /admin_feedback/);
 });
 
+test('피드백은 참고용: 원본·제작 Tip·작성 규칙이 원칙이고, 맞지 않는 피드백은 따르지 않음', () => {
+  const b = buildBookBlock({ tip: '주석은 [주석]으로 씁니다.', adminFeedback: '- [형식 3회] 각주는 미주로 쓰세요' });
+  assert.doesNotMatch(b, /피드백을 따르세요/, '예전 지시(규칙과 다르면 피드백을 따름)는 없음');
+  assert.match(b, /원칙은 책 원본 이미지\(글 내용\), 이 책의 제작 Tip, 시스템 지침의 작성 규칙/);
+  assert.match(b, /맞지 않으면 피드백을 따르지 말고 원칙대로/);
+  assert.match(b, /원본의 글을 바꾸거나 빼지 마세요/);
+  assert.ok(b.indexOf('<production_tip>') < b.indexOf('<admin_feedback>'), '제작 Tip이 피드백보다 앞');
+  assert.match(b, /<admin_feedback>[\s\S]*각주는 미주로 쓰세요\n<\/admin_feedback>/, '피드백 목록은 안내 뒤에 그대로');
+});
+
 test('모두의 피드백: 올리면 같은 내용은 횟수만 늘고, 회원만 읽음', async () => {
   const fb = fakeFirebase('CODE');
   const fetch = async (url, init = {}) => {

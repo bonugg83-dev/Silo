@@ -208,7 +208,13 @@ export function buildBookBlock(ctx) {
   t += section('book', ctx.bookInfo);
   t += section('production_tip', ctx.tip);
   t += section('table_of_contents', ctx.toc);
-  t += section('admin_feedback', ctx.adminFeedback ? `마이픽 관리자가 봉사자들에게 준 피드백입니다(많이 받은 순). 같은 실수를 하지 않게 이 책의 모든 쪽에서 지키세요. 위 규칙과 다르면 피드백을 따르세요.\n${ctx.adminFeedback}` : '');
+  // 피드백은 사람이 쓴 것이라 틀리거나 다른 책에만 맞는 것이 섞일 수 있다: 원칙(원본·제작 Tip·작성 규칙) 아래의 참고 자료
+  t += section('admin_feedback', ctx.adminFeedback ? [
+    '마이픽 관리자가 봉사자들에게 준 피드백을 여러 책에서 모은 참고 자료입니다(많이 받은 순). 사람이 쓴 것이라 틀리거나 다른 책에만 맞는 것이 섞여 있을 수 있습니다.',
+    '원칙은 책 원본 이미지(글 내용), 이 책의 제작 Tip, 시스템 지침의 작성 규칙(마이픽 제작 안내서)입니다(제작 Tip과 작성 규칙이 다르면 제작 Tip). 피드백은 이 원칙이 정하지 않은 부수적인 부분에서만 참고하세요.',
+    '피드백이 원본·제작 Tip·작성 규칙과 맞지 않으면 피드백을 따르지 말고 원칙대로 쓰세요. 피드백 때문에 원본의 글을 바꾸거나 빼지 마세요.',
+    ctx.adminFeedback,
+  ].join('\n') : '');
   t += section('dash_spacing', ctx.dashSpacing === 'keep'
     ? '이 책은 줄표 앞뒤 띄어쓰기를 원본대로 유지합니다.'
     : '줄표(―) 앞뒤는 붙여 씁니다.');
