@@ -9,7 +9,9 @@ import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback,
 } from './lib/page.js';
-import { findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes } from './lib/footnotes.js';
+import {
+  findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes,
+} from './lib/footnotes.js';
 import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/convert.js';
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
@@ -967,6 +969,7 @@ async function getBook(bookIdx) {
   const key = bookKey(pid(), bookIdx);
   const s = await platform.storage.local.get(key);
   const book = s[key] || { pages: {}, toc: null };
+  softenOtherPageNotes(book); // 예전 버전이 빨강으로 저장한 "다음 쪽에 설명 없음" 주석 표시는 노랑으로
   // 첫 버전이 저장한 엉뚱한 목차(단계 표시 없음)는 버린다
   if (book.toc && (book.tocVersion !== TOC_VERSION || !/@@/.test(book.toc))) {
     book.toc = null;
@@ -1249,8 +1252,9 @@ async function analyze() {
   const { missing: footMissing, orphans: footOrphans } = deriveFootnotes(checked.text,
     (result.footnotes_without_note || []).map((f) => f.label).filter(Boolean),
     (result.notes_without_marker || []).filter((f) => f.label));
+  // 설명 없는 번호: 다음 쪽 각주면 자동 모드 끝에 잇고, 미주면 설명이 책 뒤에 있어 늘 생기므로 노랑(참고)
   for (const l of footMissing) {
-    extraFlags.push({ kind: 'footnote', needs_review: true, quote: `[${l}]`,
+    extraFlags.push({ kind: 'footnote', needs_review: false, quote: `[${l}]`,
       message: `${l} 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)` });
   }
   for (const o of footOrphans) {
@@ -1347,6 +1351,8 @@ function sortFlag(f) {
   if (f.kind === 'visual' && !/표/.test(f.message)) return null;
   const out = { ...f, message: tidyMessage(f.message) };
   if (f.kind === 'other' && !/짧음|OCR 글자가 많음|다시 나옴/.test(f.message)) out.needs_review = false;
+  // 설명이 다른 쪽에 있는 주석(미주, 다음 쪽 각주)은 노랑: 모델이 "다음 쪽에 미주가 보이지 않음"처럼 빨강으로 달아도
+  if (f.kind === 'footnote' && isNoteOnOtherPage(f.message)) out.needs_review = false;
   return out;
 }
 

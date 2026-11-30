@@ -34,6 +34,11 @@ function resultFor(page) {
       visuals: [{ kind: '그림', title: '꽃 그림(Flower)', box: { x: 90, y: 140, width: 420, height: 320 } }],
       flags: [], notes: '' };
   }
+  if (page === 152) {
+    // 미주: 설명이 책 뒤에 있어 번호만 넣음. 모델이 "다음 쪽에 미주가 보이지 않음"을 빨강으로 달아도 검수에서는 노랑(참고)
+    return { text: '@@{152쪽 제목\n본문 152[미주1]', page_number: '152', page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [],
+      footnotes_without_note: [{ label: '미주1' }], flags: [{ kind: 'footnote', message: '다음 쪽에 미주가 보이지 않음', quote: '', needs_review: true }], notes: '' };
+  }
   return { text: `@@{${page}쪽 제목\n본문 ${page}`, page_number: String(page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [], flags: [], notes: '' };
 }
 function verifyFor(page) {
@@ -44,6 +49,8 @@ function verifyFor(page) {
     // 1차의 불확실 표시는 2차가 다시 보면 지워지고, 2차도 모르겠다고 한 것만 남는다
     ], flags: [{ kind: 'uncertain_text', message: '매력 글자가 흐려요(확대본으로도)', quote: '매력', needs_review: false }] };
   }
+  // 1차의 주석 표시는 2차가 다시 보고, 2차가 다시 단 것만 남는다
+  if (page === 152) return { fixes: [], flags: [{ kind: 'footnote', message: '다음 쪽에 미주가 보이지 않음', quote: '', needs_review: true }] };
   return { fixes: [], flags: [] };
 }
 
@@ -441,7 +448,7 @@ assert.ok(Math.abs((await panel.locator('#sheet').boundingBox()).y) < 2, '검수
 assert.equal(await panel.locator('#sheet #btnAnalyze, #sheet #btnAuto').count(), 0, '검수 창에는 교정하기·자동모드 없음');
 await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-row').length > 0);
 assert.equal(await panel.locator('#reviewPages .rv-row').first().locator('.rv-pg').textContent(), '151쪽');
-assert.match(await panel.textContent('#reviewPages .rv-sum'), /1꼭 볼 쪽/, '맨 위 요약: 남은 빨간 쪽 수');
+assert.match(await panel.textContent('#reviewPages .rv-sum'), /1꼭 볼 쪽1참고/, '맨 위 요약: 남은 빨간 쪽 수 (미주만 있는 152쪽은 노랑)');
 assert.ok(await panel.locator('#reviewPages .rv-row').first().locator('.rv-first').count() === 1, '첫 문제 한 줄');
 assert.ok(await panel.evaluate(() => document.querySelector('#reviewPages .rv-row').classList.contains('t1')), '빨간 쪽');
 assert.ok(!/확인이 필요|확인하세요/.test(await panel.textContent('#reviewPages')), '군더더기 문장 없음');
@@ -452,6 +459,9 @@ await panel.waitForSelector('#sortMenu.open');
 await panel.click('#btnShowAll');
 await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-row').length === 3);
 assert.deepEqual(await panel.$$eval('#reviewPages .rv-pg', (a) => a.map((x) => x.textContent)), ['151쪽', '152쪽', '153쪽']);
+assert.deepEqual(await panel.$$eval('#reviewPages .rv-row', (a) => a.map((r) => r.className.match(/\bt\d\b/)[0])), ['t1', 't2', 't3'], '152쪽(미주만)은 노랑');
+const book152 = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${pidA}:23584`))[`book:${pidA}:23584`].pages[152];
+assert.deepEqual(book152.issues.map((x) => [x.cls, x.text]), [['warn', '[주석] 다음 쪽에 미주가 보이지 않음'], ['warn', '[주석] 미주1 설명을 다음 쪽에서 찾지 못함']]);
 await panel.click('#sortMenu [data-order="desc"]');
 await panel.waitForFunction(() => [...document.querySelectorAll('#reviewPages .rv-pg')].pop().textContent === '151쪽');
 if (process.env.SHOTS) { await panel.screenshot({ path: process.env.SHOTS }); }
@@ -467,7 +477,9 @@ await panel.click('#btnReviewed');
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('151쪽 확인함'), null, { timeout: 20000 });
 assert.equal(saves.length, savesBefore, '고친 게 없으면 저장하지 않음');
 await panel.waitForFunction(() => document.body.classList.contains('review-open'));
-await panel.waitForSelector('#reviewPages .rv-empty');
+// 빨간 쪽을 다 보면 노란 쪽(152쪽, 미주)만 남음
+await panel.waitForFunction(() => [...document.querySelectorAll('#reviewPages .rv-pg')].map((x) => x.textContent).join() === '152쪽');
+assert.match(await panel.textContent('#reviewPages .rv-sum'), /0꼭 볼 쪽1참고/);
 // 돌아가기 → 창이 내려감
 await panel.click('#btnSheetBack');
 await panel.waitForFunction(() => !document.body.classList.contains('review-open'));
