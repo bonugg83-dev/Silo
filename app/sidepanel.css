@@ -259,6 +259,8 @@ body.review-open { overflow: hidden; }
 .opt:has(input:disabled) { opacity: .45; cursor: default; }
 .opt.static { cursor: default; }
 .danger-zone { display: flex; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+/* 앱 버전: 설정 맨 아래 작은 글씨 */
+.app-ver { margin: 4px 0 0; text-align: center; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 /* 설정 안내: 스크롤 위치와 상관없이 화면 아래에 잠깐 */
 .set-msg { position: sticky; bottom: 12px; margin-top: auto; padding: 10px 14px; border-radius: var(--r-m); background: #f1f1f1; color: #0b0b0b; font-size: var(--fs-sm); font-weight: 500; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
 .set-msg:empty { display: none; }

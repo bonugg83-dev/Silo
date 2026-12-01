@@ -16,7 +16,8 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
-import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
+import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd, findMissingGlosses, restoreKanaGlosses } from './lib/omission.js';
+import { APP_VERSION } from './lib/version.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import {
@@ -1160,23 +1161,27 @@ async function analyze() {
   // 2차 검증이 다시 보고 판단한 것 (1차의 불확실 표시, OCR에만 있는 구절)
   const checkedByVerify = new Set();
   const omissionsSeen = new Set();
+  const glossesSeen = new Set();
 
   stepper.skipStep('verify');
   const omitted0 = skipOmission ? [] : findOmissions(ocrText, checked.text);
-  // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심이 있거나, 작은 글씨(각주·미주)가 있음
+  // OCR에는 있는데 결과에 빠진 한자·일본어 병기 (이름·제목 뒤에 작은 글씨로 붙어 있어 AI가 빠뜨리기 쉬움)
+  const glosses0 = skipOmission ? [] : findMissingGlosses(ocrText, checked.text);
+  // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심(빠진 병기 포함)이 있거나, 작은 글씨(각주·미주)가 있음
   const unsure = (result.flags || []).filter((f) => ['uncertain_text', 'footnote'].includes(f.kind));
-  const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
+  const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || glosses0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
   if (settings.verify || needZoom) {
     const diffs = settings.verify ? disagreements(ocrText, checked.text) : [];
     const omitted = omitted0;
-    if (settings.verifyFull || diffs.length || omitted.length || needZoom) {
+    if (settings.verifyFull || diffs.length || omitted.length || glosses0.length || needZoom) {
       if (needZoom) zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
       stepper.reach('verify', zoomImgs.length ? '확대 이미지로 작은 글씨·불확실한 곳 다시 확인하는 중'
-        : settings.verifyFull ? '원본과 한 줄씩 다시 대조하는 중' : `OCR과 다른 ${diffs.length + omitted.length}곳 다시 확인하는 중`);
+        : settings.verifyFull ? '원본과 한 줄씩 다시 대조하는 중' : `OCR과 다른 ${diffs.length + omitted.length + glosses0.length}곳 다시 확인하는 중`);
       const r2 = await call({
         prior: r1.turn, images: zoomImgs, schema: VERIFY_SCHEMA,
         userText: buildVerifyMessage(ctx, checked.text, diffs, omitted, {
           full: !!settings.verifyFull, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
+          glosses: glosses0,
         }),
       });
       const c2 = estimateCostUsd(settings.model, r2.usage);
@@ -1186,6 +1191,7 @@ async function analyze() {
       // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
       for (const f of unsure) checkedByVerify.add(f);
       for (const o of omitted) omissionsSeen.add(o);
+      for (const g of glosses0) glossesSeen.add(g.snippet);
       const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
       for (const f of fx.failed) {
         extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
@@ -1223,6 +1229,25 @@ async function analyze() {
 
   // 누락 경보 (프로그램 검사)
   if (!skipOmission) {
+    // 빠진 한자·일본어 병기: 가나가 든 것은 안내서대로 그 한글 바로 뒤에 (□□)를 넣는다.
+    // 한자는 OCR이 작은 글씨를 틀리게 읽을 수 있어 넣지 않고 표시만 (2차가 보고도 안 넣은 것은 노랑)
+    const gm = findMissingGlosses(ocrText, checked.text);
+    if (gm.length) {
+      const cutG = (o) => (o.length > 24 ? `${o.slice(0, 24)}…` : o);
+      const rk = restoreKanaGlosses(checked.text, gm);
+      if (rk.restored.length) {
+        checked = { ...checked, text: rk.text, changes: [...(checked.changes || []), { rule: '빠진 일본어 병기를 (□□)로', count: rk.restored.length,
+          examples: rk.restored.slice(0, 4).map((g) => `${g.before} → ${g.before}(□□)`) }] };
+        for (const g of rk.restored) {
+          extraFlags.push({ kind: 'omission', needs_review: false, quote: `${g.before}(□□)`,
+            message: `빠진 일본어 병기 자리에 (□□)를 넣음 (OCR: ${cutG(g.foreign)})` });
+        }
+      }
+      for (const g of rk.left) {
+        extraFlags.push({ kind: 'omission', needs_review: !glossesSeen.has(g.snippet), quote: g.before && checked.text.includes(g.before) ? g.before : '',
+          message: `${g.kana ? '일본어' : '한자'} 병기가 결과에 없음: “${cutG(g.snippet)}”` });
+      }
+    }
     // 한 쪽의 누락 의심은 한 줄로 묶는다. 한 문장 이상(20자 이상) 빠졌을 때만 빨강, 짧으면 노랑
     // 2차가 이미 보고 "본문이 아님"으로 둔 구절은 빼고, 2차 뒤에 새로 생긴 누락만 본다
     const om = findOmissions(ocrText, checked.text).filter((o) => !omissionsSeen.has(o));
@@ -2021,6 +2046,7 @@ function setSettingsOpen(on) {
   $('work').inert = on || document.body.classList.contains('auth-open');
 }
 $('btnOpenSettings').addEventListener('click', () => { setSettingsOpen(true); loadFeedback().then(paintFeedback); });
+$('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
 $('btnChangeKey').addEventListener('click', () => toggleBox('changeKeyBox', 'btnChangeKey'));
 $('btnSetGKey').addEventListener('click', () => toggleBox('gKeyBox', 'btnSetGKey'));

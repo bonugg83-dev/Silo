@@ -76,6 +76,10 @@ assert.match(await panel.textContent('#costMonth'), /\$1\.25/);
 
 // 로그아웃 → 로그인 화면
 await panel.click('#btnOpenSettings');
+// 설정 맨 아래 작은 글씨로 앱 버전 (설치 파일 버전과 같음)
+const appVersion = JSON.parse(fs.readFileSync(path.join(here, '../desktop/package.json'), 'utf8')).version;
+assert.equal(await panel.textContent('#appVersion'), `Silo ${appVersion}`);
+assert.ok(await panel.isVisible('#appVersion'), '버전이 보임');
 await panel.fill('#monthlyLimit', '1');
 await panel.dispatchEvent('#monthlyLimit', 'change');
 await panel.waitForFunction(() => document.querySelector('#limitBar').classList.contains('over'));
