@@ -8,14 +8,17 @@ export const MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · 저렴', inPrice: 2, outPrice: 10, cacheRead: 0.1 },
   { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 · 가장 정확', inPrice: 8, outPrice: 40, cacheRead: 0.2 },
   // 구글 Gemini: 설정에서 Gemini 키를 따로 넣어야 씀 (lib/gemini.js)
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro · 구글', inPrice: 2, outPrice: 12, cacheRead: 0.2, provider: 'gemini' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 무료 키로 됨', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
+  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro · 유료 키만', inPrice: 2, outPrice: 12, cacheRead: 0.2, provider: 'gemini' },
 ];
 
 export class ClaudeError extends Error {
-  constructor(message, { status, retryable } = {}) {
+  constructor(message, { status, retryable, perDay, retryAfterMs } = {}) {
     super(message);
     this.status = status;
     this.retryable = !!retryable;
+    this.perDay = !!perDay; // 하루 한도(구글 무료 등급 등)에 걸림
+    this.retryAfterMs = retryAfterMs || 0;
   }
 }
 
@@ -119,8 +122,9 @@ export async function callClaude(params) {
       return callClaude({ ...params, useFallbacks: false });
     }
     if (res.status === 401) throw new ClaudeError('API 키가 올바르지 않아요. 설정을 확인해 주세요.', { status: 401 });
-    if (res.status === 402 || /credit|billing/i.test(msg)) throw new ClaudeError('API 크레딧이 부족해요: ' + msg, { status: res.status });
-    throw new ClaudeError(`Claude 오류(${res.status}): ${msg}`, { status: res.status, retryable: res.status >= 500 || res.status === 429 });
+    if (res.status === 402 || /credit|billing/i.test(msg)) throw new ClaudeError('API 크레딧이 부족해요: ' + msg, { status: res.status === 400 ? 402 : res.status });
+    const retryAfterMs = Number(res.headers?.get?.('retry-after')) * 1000 || 0;
+    throw new ClaudeError(`Claude 오류(${res.status}): ${msg}`, { status: res.status, retryable: res.status >= 500 || res.status === 429, retryAfterMs });
   }
   if (json.stop_reason === 'refusal') {
     throw new ClaudeError('Claude가 이 쪽 처리를 거절했어요. 이 쪽은 직접 교정해 주세요.');

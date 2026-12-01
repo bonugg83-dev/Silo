@@ -538,6 +538,48 @@ await panel.waitForFunction(() => /새 피드백이 없어요/.test(document.que
 assert.ok(!feedbackFetches.slice(fetchedBefore).some((q) => q.includes('idx=')), '건수가 그대로인 책은 팝업을 다시 안 읽음');
 await panel.click('#btnCloseSettings');
 
+// 11. 먼저 쓸 AI = Gemini: 하루 한도(429)에 걸리면 그 쪽을 Claude로 처음부터 다시, 다음 쪽부터는 바로 Claude
+await panel.click('#btnAuto'); // 이 쪽만
+const GKEY = 'AIzaSyTESTGEMINIKEY_abcdefghijklmnop123';
+const geminiCalls = [];
+await context.route(/generativelanguage\.googleapis\.com/, (route) => {
+  geminiCalls.push({ url: route.request().url(), key: route.request().headers()['x-goog-api-key'] });
+  return route.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify({ error: { code: 429, message: 'You exceeded your current quota, please check your plan and billing details.', status: 'RESOURCE_EXHAUSTED',
+      details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] },
+        { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '3600s' }] } }) });
+});
+await panel.click('#btnOpenSettings');
+await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+assert.equal(await panel.inputValue('#aiPriority'), 'claude', '예전 설정(Claude 모델)은 Claude 먼저');
+assert.equal(await panel.inputValue('#geminiModel'), 'gemini-3-flash-preview', 'Gemini 기본은 무료 키로 되는 3 Flash');
+await panel.selectOption('#aiPriority', 'gemini');
+await panel.waitForFunction(() => /Gemini 키가 없어서 지금은 Claude/.test(document.querySelector('#settingsMsg').textContent));
+let st11 = await panel.evaluate(() => chrome.storage.local.get('settings'));
+assert.equal(st11.settings.priority, 'gemini');
+assert.equal(st11.settings.model, 'gemini-3-flash-preview', '비용 표시는 먼저 쓸 AI 모델로');
+await panel.evaluate(async (g) => { const { unlock } = await chrome.storage.session.get('unlock'); await chrome.storage.session.set({ unlock: { ...unlock, gkey: g } }); }, GKEY);
+await panel.waitForTimeout(300);
+await panel.click('#btnCloseSettings');
+const claudeBefore = apiCalls.length;
+await fix();
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+assert.equal(await panel.textContent('#error'), '', '한도는 오류로 멈추지 않음');
+assert.equal(geminiCalls.length, 1, 'Gemini 하루 한도는 다시 시도하지 않고 바로 넘김');
+assert.match(geminiCalls[0].url, /gemini-3-flash-preview:generateContent/);
+assert.equal(geminiCalls[0].key, GKEY);
+assert.ok(apiCalls.length > claudeBefore, 'Claude로 다시 교정');
+assert.equal(apiCalls[claudeBefore].call, 1, 'Claude는 1차 작성부터 처음부터');
+assert.equal(apiCalls[claudeBefore].headers['x-api-key'], KEY_A);
+assert.match(await panel.textContent('#notes'), /Gemini 한도에 걸려서 이 쪽은 Claude Opus 5\.5로 처음부터 다시 교정했어요/);
+// 같은 창에서 다음 교정: Gemini는 한도가 풀릴 때까지 건너뜀
+const claudeBefore2 = apiCalls.length;
+await fix();
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+assert.equal(geminiCalls.length, 1, '쉬는 동안 Gemini를 부르지 않음');
+assert.ok(apiCalls.length > claudeBefore2);
+assert.match(await panel.textContent('#notes'), /Gemini가 한도에 걸려 쉬는 중이라/);
+
 if (process.env.SHOT) { await panel.screenshot({ path: process.env.SHOT, fullPage: true }); }
 assert.deepEqual(errors, []);
 console.log(`\n통과: API 호출 ${apiCalls.length}회, 저장 ${saves.length}회, 그림 올리기 ${uploads.length}회`);
