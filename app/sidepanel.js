@@ -20,6 +20,7 @@ import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd, findMissing
 import { APP_VERSION } from './lib/version.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
+import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
 import {
   parseVisualBlocks, buildEditorData, existingFigures, cropImage, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
@@ -1134,7 +1135,17 @@ async function analyze() {
   const info = await runInPage(tab.id, pageRead);
   if (!info.editorFound) throw new Error('편집기를 찾지 못했어요. 페이지가 다 열렸는지 확인해 주세요.');
   if (!info.imgSrc) throw new Error('원본 이미지(#book_img)를 찾지 못했어요.');
-  const ocrText = editorHtmlToText(info.ocrHtml);
+  // OCR 원문: 쪽을 처음 열 때 저장해 두고 다시 교정해도 그것으로 비교 (편집기에 이미 넣은 결과는 OCR이 아님)
+  const ocrPick = await (async () => {
+    const b = await getBook(info.bookIdx);
+    const p = pickOcr(editorHtmlToText(info.ocrHtml), b.ocr?.[info.currPage], b.pages[info.currPage]?.text);
+    if (p.save) {
+      b.ocr = { ...(b.ocr || {}), [info.currPage]: p.text };
+      await putBook(info.bookIdx, b);
+    }
+    return p;
+  })();
+  const ocrText = ocrPick.text;
 
   stepper.reach('image');
   const img = await runInPage(tab.id, pageFetchImage, [info.imgSrc]);
@@ -1210,7 +1221,7 @@ async function analyze() {
     const unsure = (result.flags || []).filter((f) => ['uncertain_text', 'footnote'].includes(f.kind));
     const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || glosses0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
     if (settings.verify || needZoom) {
-      const diffs = settings.verify ? disagreements(ocrText, checked.text) : [];
+      const diffs = settings.verify && ocrText ? disagreements(ocrText, checked.text) : [];
       const omitted = omitted0;
       if (settings.verifyFull || diffs.length || omitted.length || glosses0.length || needZoom) {
         if (needZoom) zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
@@ -1298,6 +1309,23 @@ async function analyze() {
       }
       if (tooShort(ocrText, checked.text)) extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: 'OCR보다 글이 많이 짧음' });
     }
+    if (ocrPick.source === 'own') {
+      extraFlags.push({ kind: 'other', needs_review: false, quote: '',
+        message: 'OCR 원문이 없어 누락 검사를 못 함 (이미 넣은 쪽을 다시 교정해 편집기 글이 지난 결과임)' });
+    }
+    // 쪽을 넘는 괄호: 이 쪽 첫 줄이 앞쪽 괄호 안에서 이어지면, 앞쪽 끝에서 닫아 버린 괄호를 연다 (자동 모드 끝에 고침)
+    let parenLink = null;
+    if (startsInsideParen(checked.text)) {
+      const ro = prev?.text ? reopenPrevEnd(prev.text) : null;
+      if (ro?.state === 'fixed') {
+        parenLink = { kind: 'paren', label: '괄호', from: info.currPage - 1, to: info.currPage, note: `${ro.from} → ${ro.to}`, done: false };
+        extraFlags.push({ kind: 'other', needs_review: false, quote: '',
+          message: `앞쪽 끝 괄호가 이 쪽으로 이어짐: 앞쪽 “${ro.from}”을 “${ro.to}”로 (자동 모드 끝에 고침)` });
+      } else if (ro?.state !== 'open') {
+        extraFlags.push({ kind: 'other', needs_review: true, quote: '',
+          message: prev?.text ? '첫 줄이 앞쪽 괄호 안에서 이어지는데 앞쪽 끝 괄호를 찾지 못함' : '첫 줄이 앞쪽 괄호 안에서 이어짐 (앞쪽 끝 괄호 확인)' });
+      }
+    }
     if (prev?.text && repeatsPrevEnd(prev.text, checked.text)) {
       extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: '앞쪽 끝 문장이 이 쪽 처음에 다시 나옴' });
     }
@@ -1335,7 +1363,7 @@ async function analyze() {
       text: checked.text, ruleChanges: checked.changes, ruleWarnings: checked.warnings,
       flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].map(sortFlag).filter(Boolean),
       notes: [aiNote(ai), result.notes, ...noteLines].filter(Boolean).join('\n'),
-      visuals, book, footMissing, footOrphans,
+      visuals, book, footMissing, footOrphans, parenLink,
     };
     current.page = decidePageNumber(info, result, book);
     await stepper.until('format');
@@ -1787,6 +1815,7 @@ async function applyToEditor({ reviewed = true } = {}) {
   // 새로 교정한 쪽이면 이 쪽이 걸린 지난 각주 연결은 버림 (지난 글 기준이라, 남아 있으면 다시 잇지 않음)
   if (!current.reviewing) book.links = (book.links || []).filter((l) => l.from !== info.currPage && l.to !== info.currPage);
   if (current.footOrphans?.length) findLinks(book, info.currPage, current.footOrphans);
+  if (current.parenLink) (book.links ||= []).push(current.parenLink);
   await putBook(info.bookIdx, book);
   updateReviewBadge(book);
   setProgress('');
@@ -2248,7 +2277,7 @@ async function renderReview() {
     const row = document.createElement('div');
     row.className = 'rv-link';
     const t = document.createElement('div');
-    t.textContent = `${link.from}쪽 [${link.label}] ← ${link.to}쪽 맨 위 설명`;
+    t.textContent = link.kind === 'paren' ? `${link.from}쪽 끝 괄호 → ${link.to}쪽으로 이어짐` : `${link.from}쪽 [${link.label}] ← ${link.to}쪽 맨 위 설명`;
     const note = document.createElement('div');
     note.className = 'note';
     note.textContent = link.note.length > 120 ? `${link.note.slice(0, 120)}…` : link.note;
@@ -2432,8 +2461,8 @@ async function linkFootnotes(bookIdx) {
   appMoving = true; // 각주를 잇느라 앱이 쪽을 옮김 (사용자가 옮긴 것으로 보고 끝 안내를 덮어쓰지 않게)
   try {
     for (const [i, link] of pending.entries()) {
-      showStepLine(`쪽을 넘는 각주 잇는 중 (${i + 1}/${pending.length})`);
-      try { await applyLink(link, { inRun: true }); ok++; } catch (e) { why.push(`${link.from}쪽 [${link.label}]: ${e.message}`); } // 검수 창에도 남김
+      showStepLine(`쪽을 넘는 각주·괄호 잇는 중 (${i + 1}/${pending.length})`);
+      try { await applyLink(link, { inRun: true }); ok++; } catch (e) { why.push(`${link.from}쪽 ${link.kind === 'paren' ? '끝 괄호' : `[${link.label}]`}: ${e.message}`); } // 검수 창에도 남김
     }
     // 지금 편집 화면의 쪽을 "본 쪽"으로 기억 (끝난 뒤 상태 확인이 이 쪽 결과를 띄우며 끝 안내를 지우지 않게)
     try {
@@ -2443,8 +2472,9 @@ async function linkFootnotes(bookIdx) {
     } catch { /* 편집 화면이 닫혔으면 그만 */ }
   } finally { appMoving = false; }
   $('result').dataset.state = 'empty';
-  return ok === pending.length ? ` 쪽을 넘는 각주 ${ok}개도 이었어요.`
-    : ` 각주 ${pending.length - ok}개는 잇지 못했어요(검수에서 반영). ${why.join(' / ')}`;
+  const what = pending.every((l) => l.kind === 'paren') ? '괄호' : pending.some((l) => l.kind === 'paren') ? '각주·괄호' : '각주';
+  return ok === pending.length ? ` 쪽을 넘는 ${what} ${ok}개도 이었어요.`
+    : ` ${what} ${pending.length - ok}개는 잇지 못했어요(검수에서 반영). ${why.join(' / ')}`;
 }
 
 async function applyLink(link, { inRun = false } = {}) {
@@ -2459,6 +2489,26 @@ async function applyLink(link, { inRun = false } = {}) {
     await putBook(bookIdx, b);
     return b;
   };
+  if (link.kind === 'paren') {
+    // 쪽을 넘는 괄호: 앞쪽 끝에서 닫아 버린 괄호만 연다 (뒤 쪽은 이미 닫는 괄호로 맞게 들어가 있음)
+    try {
+      setProgress(`${link.from}쪽 끝 괄호를 다음 쪽으로 이어지게 고치는 중…`);
+      const a = await rewritePage(tab, link.from, (t) => {
+        const r = reopenPrevEnd(t);
+        if (r.state === 'open') return { ok: true, text: t };
+        return r.state === 'fixed' ? { ok: true, text: r.text } : { ok: false, why: '끝 괄호를 찾지 못했어요. 직접 고쳐 주세요.' };
+      });
+      const b = await mark({ done: true, error: '' });
+      if (b.pages[link.from]) b.pages[link.from].text = a.text;
+      if (b.pages[link.to]) b.pages[link.to].issues = (b.pages[link.to].issues || []).filter((x) => !/앞쪽 끝 괄호가 이 쪽으로 이어짐/.test(x.text));
+      await putBook(bookIdx, b);
+      setProgress(`${link.from}쪽 끝 괄호를 고치고 임시저장했어요.`);
+    } catch (e) {
+      await mark({ error: e.message });
+      throw e;
+    }
+    return;
+  }
   try {
     setProgress(`${link.from}쪽 [${link.label}] 자리에 설명을 넣는 중…`);
     const a = await rewritePage(tab, link.from, (t) => putNoteAtMarker(t, link.label, link.note));
