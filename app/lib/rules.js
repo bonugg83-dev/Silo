@@ -1,5 +1,6 @@
 // 마이픽 전자도서 제작 규칙 검사기/교정기 (결정적 규칙만 처리)
 // 사이드 패널과 Node 테스트에서 함께 쓰는 순수 함수 모듈.
+import { bracketGlosses, KANA } from './foreign.js';
 
 export const DEFAULT_RULE_OPTIONS = {
   // 줄표(―) 앞뒤 공백: 'attach' = PDF 규칙(붙여 씀), 'keep' = 원본 띄어쓰기 유지
@@ -11,7 +12,8 @@ export const DEFAULT_RULE_OPTIONS = {
 };
 
 const HANGUL = '\uAC00-\uD7A3';
-const CJK = '\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF';
+// 한자와, 한자와 섞여 쓰는 일본어 가나 (一つ의 一은 줄표가 아님)
+const CJK = `\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF${KANA}\u3005\u3006`;
 
 const FULLWIDTH_PUNCT = {
   '\uFF0C': ',', '\uFF0E': '.', '\uFF01': '!', '\uFF1F': '?',
@@ -202,15 +204,25 @@ export function applyRules(input, opts = {}) {
     step('기호 각주를 *로', symRe, (m, s) => `[각주${starsFor(s)}`);
   }
 
-  // 14. 장면 전환 기호 → ***
+  // 14. 장면 전환 기호 → *** (□□만 있는 줄은 알파벳이 아닌 외국어를 줄인 자리라 그대로)
   step('장면 전환 기호를 ***로',
     /^[ ]*(?:[*＊✱✲✳❋❊✻✼✽✾✿❀◆◇■□●○◎※☆★♦♢◈∗·•\-―~＊]\s*){1,7}[ ]*$/gm,
-    (m) => (/^[ ]*\*\*\*[ ]*$/.test(m) ? '***' : (/^\s*-{2,}\s*$/.test(m) ? m : '***')));
+    (m) => (/^[ ]*\*\*\*[ ]*$/.test(m) ? '***'
+      : (/^\s*-{2,}\s*$/.test(m) || /^\s*□□(?:\s*[-·]\s*□□|\s+□□)*\s*$/.test(m) ? m : '***')));
 
   // 15. 공백 정리: 줄 앞(들여쓰기)/줄 끝 공백, 연속 공백
   step('들여쓰기 삭제', /^[ ]+/gm, () => '');
   step('줄 끝 공백 삭제', /[ ]+$/gm, () => '');
   step('연속 공백을 한 칸으로', /([^ ])[ ]{2,}/g, (m, a) => `${a} `);
+
+  // 15-1. 같은 뜻 병기(한자·일본어 등)를 소괄호로: 한글 바로 뒤의 음이 같은 한자, 한글에 붙은 □□ (안내서 6장 ②)
+  {
+    const g = bracketGlosses(text);
+    if (g.changes.length) {
+      text = g.text;
+      changes.push({ rule: '같은 뜻 병기(한자·□□)를 소괄호로', count: g.changes.length, examples: g.changes.slice(0, 4).map((c) => `${c.from} → ${c.to}`) });
+    }
+  }
 
   // 16. 빈 줄
   step('처음과 끝의 빈 줄 삭제', /^\n+|\n+$/g, () => '');

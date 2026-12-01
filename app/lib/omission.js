@@ -1,9 +1,11 @@
 // 누락 경보: OCR에는 있는데 결과에서 빠진 구절을 찾는다 (AI 호출 없음).
 import { diffWords } from './diff.js';
+import { stripForeign } from './foreign.js';
 
 const squash = (s) => String(s ?? '').replace(/\s+/g, '');
-// 비교에서 빼는 것: 단계 표시, 시각자료·각주 틀, 문장부호
-const bare = (s) => squash(s)
+// 비교에서 빼는 것: 단계 표시, 시각자료·각주 틀, 문장부호,
+// 안내서대로 □□로 줄여 쓰는 외국어(일본어 가나가 든 구절, 아랍어·키릴 문자 등)와 □
+const bare = (s) => stripForeign(squash(s))
   .replace(/@@(H4\(|H5\(|\[|\{|\(|i|t)|t@@/g, '')
   .replace(/\[(각주|미주|주석|주)[^:\]]*:?|\]/g, '')
   .replace(/[.,·…‥:;!?'"“”‘’()[\]{}〈〉《》「」『』―\-–—~*]/g, '');

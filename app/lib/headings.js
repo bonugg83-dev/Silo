@@ -1,5 +1,6 @@
 // 본문 제목의 단계 표시(@@[ @@{ @@( @@H4( @@H5()를 책 목차에 맞춘다.
 // 목차에 있는 제목이면 AI가 고른 단계 대신 목차의 단계를 쓴다 (대제목/중제목 혼동 방지).
+import { HAN, KANA, bracketGlosses } from './foreign.js';
 
 export const HEADING_MARKERS = ['@@H4(', '@@H5(', '@@[', '@@{', '@@('];
 const MARKER_RE = /^(@@H4\(|@@H5\(|@@\[|@@\{|@@\()/;
@@ -19,6 +20,15 @@ export function coreTitle(s) {
   return normTitle(String(s ?? '').replace(NUM_PREFIX, ''));
 }
 
+// 괄호 안이 한자·가나·로마자·□뿐인 것 = 같은 뜻 병기 (예: 국가(國家), 미국(America))
+const GLOSS_PAREN = new RegExp(`\\s*\\((?=[^)]*[${HAN}${KANA}A-Za-z□])[${HAN}${KANA}A-Za-zÀ-ɏ□\\s·,.'’\\-]+\\)`, 'g');
+// 병기가 아니라 제목을 가르는 괄호: (I), (II), (A), (上), (下) ...
+const KEEP_PAREN = /^\s*\((?:[IVXLivxl]+|[A-Za-z]|[上中下前後續])\)$/;
+/** 같은 뜻 병기를 뺀 제목: 국가國家의 탄생, 국가(國家)의 탄생 → 국가의 탄생 */
+export function dropGloss(s) {
+  return bracketGlosses(String(s ?? '')).text.replace(GLOSS_PAREN, (m) => (KEEP_PAREN.test(m) ? m : ''));
+}
+
 /** 목차 글 → [{marker, title, level}] (끝의 쪽 번호는 뗀다) */
 export function parseToc(tocText) {
   const out = [];
@@ -28,7 +38,8 @@ export function parseToc(tocText) {
     if (!m) continue;
     const title = line.slice(m[1].length).replace(/[\s.·…]*\d{1,4}\s*$/, '').trim();
     if (!title) continue;
-    out.push({ marker: m[1], title, level: LEVEL[m[1]], full: normTitle(title), core: coreTitle(title) });
+    const plain = dropGloss(title);
+    out.push({ marker: m[1], title, level: LEVEL[m[1]], full: normTitle(title), core: coreTitle(title), gloss: normTitle(plain), glossCore: coreTitle(plain) });
   }
   return out;
 }
@@ -42,6 +53,14 @@ function findEntry(entries, line) {
   if (core.length < 2) return null;
   const byCore = entries.filter((e) => e.core === core);
   if (byCore.length) return sameMarker(byCore);
+  // 같은 뜻 병기(한자·영문 등)가 한쪽에만 있는 경우: 국가(國家)의 탄생 = 국가의 탄생 (번호를 뗀 것끼리도)
+  const plain = dropGloss(line);
+  const gloss = normTitle(plain);
+  const byGloss = gloss.length >= 2 ? entries.filter((e) => e.gloss === gloss) : [];
+  if (byGloss.length) return sameMarker(byGloss);
+  const glossCore = coreTitle(plain);
+  const byGlossCore = glossCore.length >= 2 ? entries.filter((e) => e.glossCore === glossCore) : [];
+  if (byGlossCore.length) return sameMarker(byGlossCore);
   // 본문 제목에 영문 병기·부제가 붙어 길어진 경우: 목차 제목으로 시작하면 같은 제목
   const pre = entries.filter((e) => e.full.length >= 4 && full.startsWith(e.full) && full.length <= e.full.length * 2 + 10);
   return pre.length ? sameMarker(pre) : null;
