@@ -1,4 +1,5 @@
 // OCR 텍스트와 작성 결과를 단어(어절) 단위로 비교한다.
+import { stripForeign } from './foreign.js';
 
 function tokenize(text) {
   // 공백은 비교에서 빼고, 줄바꿈은 하나의 토큰으로 남긴다
@@ -49,6 +50,9 @@ export function disagreements(ocr, result, limit = 80) {
     } else if (p.type === 'del') list.push({ ocr: p.text, result: '' });
     else list.push({ ocr: '', result: p.text });
   }
-  // 줄바꿈만 다른 경우(줄 합치기)는 확인할 필요가 없다
-  return list.filter((d) => d.ocr.replace(/\s/g, '') !== d.result.replace(/\s/g, '')).slice(0, limit);
+  // 줄바꿈만 다른 경우(줄 합치기)와, 일본어 가나 등을 안내서대로 □□로 줄인 것만 다른 경우는 확인할 필요가 없다
+  const squash = (x) => x.replace(/\s/g, '');
+  const noForeign = (x) => stripForeign(squash(x)).replace(/\(\)/g, '');
+  return list.filter((d) => squash(d.ocr) !== squash(d.result)
+    && !(d.result.includes('□') && noForeign(d.ocr) === noForeign(d.result))).slice(0, limit);
 }
