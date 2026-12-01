@@ -26,6 +26,7 @@ import {
 import { staleBookKeys } from './lib/cleanup.js';
 import { optionCosts, costLabel } from './lib/costs.js';
 import { isGemini, isGeminiKey, verifyGeminiKey } from './lib/gemini.js';
+import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
   AVATAR_COLORS, LOCK_OPTIONS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
@@ -142,7 +143,7 @@ async function setLockState(on) {
 async function openProfile(p, apiKey, ses = null, gkey = '') {
   unlocked = { pid: p.id, key: apiKey, gkey, lastUsed: Date.now() };
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
-  if (!apiKey && gkey && !isGemini(settings.model) && GEMINI_MODEL) { settings.model = GEMINI_MODEL; await persist(); }
+  if (!apiKey && gkey && settings.priority !== 'gemini') { settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); await persist(); }
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
   await setLockState(true);
@@ -216,7 +217,6 @@ function prepSignup() {
   $('newKeyFld').classList.toggle('hidden', !!settings.keys.length && !!sel.value);
 }
 const NEED_NET = '인터넷 연결이 필요해요. 연결한 뒤 다시 해 주세요.';
-const GEMINI_MODEL = MODELS.find((m) => isGemini(m.id))?.id;
 /**
  * 비밀번호로 계정의 키를 풂. Claude 키(enc)와 Gemini 키(genc) 중 하나만 있는 계정도 있음.
  * 비밀번호가 틀리면 null, 맞으면 {key, gkey} (없는 쪽은 '')
@@ -255,7 +255,7 @@ async function signup() {
     $('gateMsg').textContent = 'Gemini 키를 확인하는 중…';
     const v = await verifyGeminiKey(geminiKey);
     if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `구글이 이 키를 받지 않아요: ${v.reason}`; return; }
-    if (GEMINI_MODEL) settings.model = GEMINI_MODEL; // Claude 키가 없으니 처음부터 Gemini 모델로
+    settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); // Claude 키가 없으니 처음부터 Gemini 먼저
   }
   $('gateMsg').textContent = '계정을 만드는 중…';
   const first = !profiles.length;
@@ -318,7 +318,7 @@ async function login() {
   await platform.storage.local.set({ profiles });
   if (first) await adoptLegacy(p);
   if (r.settings) {
-    settings = { ...settings, ...r.settings, keys: settings.keys };
+    settings = normalizeAiSettings({ ...settings, ...r.settings, keys: settings.keys });
     await platform.storage.local.set({ settings });
   }
   await openProfile(p, k.key, r.session, k.gkey);
@@ -475,7 +475,8 @@ async function loadSettings() {
   const s = await platform.storage.local.get(['settings', 'profiles']);
   const raw = s.settings || {};
   profiles = s.profiles || [];
-  settings = { ...DEFAULT_SETTINGS, ...raw };
+  // 먼저 쓸 AI·회사별 모델 (예전 설정은 고른 모델 하나로 정함)
+  settings = normalizeAiSettings({ ...DEFAULT_SETTINGS, ...raw });
   // 예전 버전: 키 하나(apiKey) → 이름 붙은 키 목록 (프로필로 옮기기 전까지만 둠)
   if (raw.apiKey && !(raw.keys && raw.keys.length)) {
     settings.keys = [{ id: crypto.randomUUID(), name: '내 키', key: raw.apiKey }];
@@ -493,13 +494,44 @@ async function persist() {
   await platform.storage.local.set({ settings });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
-const needKeyMsg = () => (!unlocked ? '로그인해 주세요.'
-  : isGemini(settings.model) ? '설정 → 내 계정에서 Gemini 키를 넣어 주세요. (또는 AI 모델을 Claude로)'
-    : '설정에서 Claude 키를 넣어 주세요. (또는 AI 모델을 Gemini로)');
-/** 지금 고른 모델에 맞는 키 (Gemini 모델이면 Gemini 키) */
+const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 Claude 키나 Gemini 키를 넣어 주세요.');
+/** 지금 쓸 수 있는 키 (교정 중에는 시작할 때의 키) */
+const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey || unlocked?.gkey || '' });
+/** 한도에 걸린 AI를 쉬게 할 끝 시각 (이 창에서만 기억) */
+const limitedUntil = {};
+/** 이번에 쓸 AI 순서: 먼저 쓸 AI → 다른 AI (키 없는 AI는 빠짐, 한도로 쉬는 AI는 뒤로) */
+const aiPlan = () => aiOrder(settings, keysNow(), limitedUntil);
+/** 키가 하나라도 있으면 그 키 (교정을 시작할 수 있는지 볼 때) */
 function activeKey() {
-  if (isGemini(settings.model)) return runGKey || unlocked?.gkey || '';
-  return runKey || unlocked?.key || '';
+  return aiPlan()[0]?.key || '';
+}
+/**
+ * task(ai)를 먼저 쓸 AI로 하고, 한도·크레딧·과부하 오류면 그 AI를 쉬게 한 뒤 다음 AI로 처음부터 다시 한다.
+ * ai = {provider, model, key, switchedFrom?}
+ */
+/** 결과 메모 한 줄: 먼저 쓸 AI가 아닌 AI로 교정했으면 그 까닭 */
+function aiNote(ai) {
+  if (ai.provider === settings.priority) return '';
+  const name = MODELS.find((m) => m.id === ai.model)?.label.split(' · ')[0] || ai.model;
+  const first = AI_NAME[settings.priority];
+  if (ai.switchedFrom) return `${AI_NAME[ai.switchedFrom]} 한도에 걸려서 이 쪽은 ${name}로 처음부터 다시 교정했어요.`;
+  return keysNow()[settings.priority] ? `${first}가 한도에 걸려 쉬는 중이라 이 쪽은 ${name}로 교정했어요.` : `${first} 키가 없어서 이 쪽은 ${name}로 교정했어요.`;
+}
+async function withAi(task, { onSwitch } = {}) {
+  const plan = aiPlan();
+  if (!plan.length) throw new Error(needKeyMsg());
+  let from = '';
+  for (let i = 0; i < plan.length; i++) {
+    const ai = { ...plan[i], switchedFrom: from };
+    try {
+      return await task(ai);
+    } catch (e) {
+      if (!isLimitError(e) || i === plan.length - 1) throw e;
+      limitedUntil[ai.provider] = Date.now() + limitRestMs(e);
+      from = ai.provider;
+      onSwitch?.(ai, plan[i + 1], e);
+    }
+  }
 }
 
 function renderMe() {
@@ -658,10 +690,13 @@ const ADV_FIELDS = {
   verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
 };
 function fillForms() {
-  const sel = $('model');
-  sel.innerHTML = '';
-  for (const m of MODELS) sel.add(new Option(m.label, m.id));
-  sel.value = settings.model;
+  $('aiPriority').value = settings.priority;
+  for (const [id, prov] of [['claudeModel', 'claude'], ['geminiModel', 'gemini']]) {
+    const sel = $(id);
+    sel.innerHTML = '';
+    for (const m of MODELS.filter((x) => isGemini(x.id) === (prov === 'gemini'))) sel.add(new Option(m.label, m.id));
+    sel.value = settings[id];
+  }
   for (const [id, prop] of Object.entries(ADV_FIELDS)) $(id)[prop] = settings[id];
   $('paceBox').classList.toggle('open', !!settings.pacing);
   $('verifyFull').disabled = !settings.verify; // 2차 검증을 켜야 의미가 있음
@@ -1061,12 +1096,15 @@ async function ensureToc(tab, info, book, signal) {
     status(`목차 ${toc.images.length}쪽을 읽고 단계를 정리하는 중`);
     const imgs = [];
     for (const u of toc.images) imgs.push((await downscaleImage(u, 1800)).dataUrl);
-    const rt = await callClaude({
-      apiKey: activeKey(), model: settings.model, effort: settings.effort,
-      images: imgs, userText: buildTocMessage(info.bookInfo, toc.text), signal,
-      system: TOC_SYSTEM_PROMPT, schema: TOC_SCHEMA,
-    });
-    addCost(estimateCostUsd(settings.model, rt.usage));
+    const rt = await withAi(async (ai) => {
+      const r = await callClaude({
+        apiKey: ai.key, model: ai.model, effort: settings.effort,
+        images: imgs, userText: buildTocMessage(info.bookInfo, toc.text), signal,
+        system: TOC_SYSTEM_PROMPT, schema: TOC_SCHEMA,
+      });
+      addCost(estimateCostUsd(ai.model, r.usage));
+      return r;
+    }, { onSwitch: (a, b) => status(`${AI_NAME[a.provider]} 한도에 걸려서 목차를 ${AI_NAME[b.provider]}로 다시 읽는 중`) });
     if (!/@@/.test(rt.result.toc || '')) throw new Error('정리 결과에 단계 표시가 없음');
     book.toc = rt.result.toc.trim();
     book.tocNotes = rt.result.notes || '';
@@ -1104,205 +1142,211 @@ async function analyze() {
   stepper.reach('enhance');
   // 첫 교정은 확대본 없이. 확대본은 필요한 쪽에서만 2차 확인 때 보낸다
   const sent = await downscaleImage(img.dataUrl, 2000);
-  let zoomImgs = [];
 
-  const book = await getBook(info.bookIdx);
-  await ensureToc(tab, info, book, abort.signal);
+  const page = async (ai) => {
+    let zoomImgs = [];
+    const book = await getBook(info.bookIdx);
+    await ensureToc(tab, info, book, abort.signal);
 
-  const prev = book.pages[info.currPage - 1];
-  const linked = new Set((book.links || []).map((l) => `${l.from}:${l.label}`));
-  const pendingFootnotes = [info.currPage - 2, info.currPage - 1]
-    .flatMap((p) => (book.pages[p]?.footMissing || []).filter((l) => !linked.has(`${p}:${l}`)).map((l) => `${p}쪽 [${l}]`))
-    .join(', ');
-  refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기, 기다리지 않음 (이번 쪽에는 저장된 피드백을 씀)
-  const ctx = {
-    bookInfo: info.bookInfo,
-    tip: info.tipText + (info.tipImages?.length ? '\n(제작 Tip에 이미지가 있어요. 이미지 내용은 볼 수 없으니 관련 판단이 필요하면 flags에 적으세요.)' : ''),
-    toc: settings.useToc ? book.toc : '',
-    headingsSoFar: headingsSoFar(book, info.currPage),
-    noteLabels: noteLabelsSoFar(book, info.currPage),
-    visualTitles: visualTitlesSoFar(book, info.currPage),
-    prevTail: prev ? prev.text.slice(-600) : '',
-    currPage: info.currPage,
-    pageField: info.nonePage ? '페이지번호 없음' : info.pageField,
-    pageTotal: isNaN(info.minPage) ? '' : `${info.minPage}~${info.maxPage}쪽`,
-    ocrText,
-    dashSpacing: settings.dashSpacing,
-    pendingFootnotes,
-    subscriptNoteUsed: subscriptNoteUsed(book, info),
-    adminFeedback: await (async () => { const fb = await loadFeedback(); return feedbackDigest(fb.list, fb.shared); })(),
-    imageWidth: sent.width,
-    imageHeight: sent.height,
-    zoomed: false,
-  };
-  const bookBlock = buildBookBlock(ctx);
-  const call = (extra) => callClaude({
-    apiKey: activeKey(), model: settings.model, effort: settings.effort, signal: abort.signal, bookBlock, ...extra,
-  });
+    const prev = book.pages[info.currPage - 1];
+    const linked = new Set((book.links || []).map((l) => `${l.from}:${l.label}`));
+    const pendingFootnotes = [info.currPage - 2, info.currPage - 1]
+      .flatMap((p) => (book.pages[p]?.footMissing || []).filter((l) => !linked.has(`${p}:${l}`)).map((l) => `${p}쪽 [${l}]`))
+      .join(', ');
+    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기, 기다리지 않음 (이번 쪽에는 저장된 피드백을 씀)
+    const ctx = {
+      bookInfo: info.bookInfo,
+      tip: info.tipText + (info.tipImages?.length ? '\n(제작 Tip에 이미지가 있어요. 이미지 내용은 볼 수 없으니 관련 판단이 필요하면 flags에 적으세요.)' : ''),
+      toc: settings.useToc ? book.toc : '',
+      headingsSoFar: headingsSoFar(book, info.currPage),
+      noteLabels: noteLabelsSoFar(book, info.currPage),
+      visualTitles: visualTitlesSoFar(book, info.currPage),
+      prevTail: prev ? prev.text.slice(-600) : '',
+      currPage: info.currPage,
+      pageField: info.nonePage ? '페이지번호 없음' : info.pageField,
+      pageTotal: isNaN(info.minPage) ? '' : `${info.minPage}~${info.maxPage}쪽`,
+      ocrText,
+      dashSpacing: settings.dashSpacing,
+      pendingFootnotes,
+      subscriptNoteUsed: subscriptNoteUsed(book, info),
+      adminFeedback: await (async () => { const fb = await loadFeedback(); return feedbackDigest(fb.list, fb.shared); })(),
+      imageWidth: sent.width,
+      imageHeight: sent.height,
+      zoomed: false,
+    };
+    const bookBlock = buildBookBlock(ctx);
+    const call = (extra) => callClaude({
+      apiKey: ai.key, model: ai.model, effort: settings.effort, signal: abort.signal, bookBlock, ...extra,
+    });
 
-  let cost = 0;
-  stepper.reach('send');
-  stepper.aiFrom = Date.now();
-  // 2차 검증을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
-  const r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!(settings.verify || settings.zoom) });
-  stepper.aiFrom = 0;
-  stepper.reach('foot');
-  // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
-  const c1 = estimateCostUsd(settings.model, r1.usage);
-  cost += c1;
-  addCost(c1);
-  const result = r1.result;
-  const ruleOpts = { dashSpacing: settings.dashSpacing, unitSymbols: settings.unitSymbols, allowBlankLines: !!result.has_poem_or_quote };
-  let checked = applyRules(result.text, ruleOpts);
-  const extraFlags = [];
-  const noteLines = [];
-  const skipOmission = ['toc', 'index_ad'].includes(result.page_kind);
-  let r2usage = null;
-  // 2차 검증이 다시 보고 판단한 것 (1차의 불확실 표시, OCR에만 있는 구절)
-  const checkedByVerify = new Set();
-  const omissionsSeen = new Set();
-  const glossesSeen = new Set();
+    let cost = 0;
+    stepper.reach('send');
+    stepper.aiFrom = Date.now();
+    // 2차 검증을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
+    const r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!(settings.verify || settings.zoom) });
+    stepper.aiFrom = 0;
+    stepper.reach('foot');
+    // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
+    const c1 = estimateCostUsd(ai.model, r1.usage);
+    cost += c1;
+    addCost(c1);
+    const result = r1.result;
+    const ruleOpts = { dashSpacing: settings.dashSpacing, unitSymbols: settings.unitSymbols, allowBlankLines: !!result.has_poem_or_quote };
+    let checked = applyRules(result.text, ruleOpts);
+    const extraFlags = [];
+    const noteLines = [];
+    const skipOmission = ['toc', 'index_ad'].includes(result.page_kind);
+    let r2usage = null;
+    // 2차 검증이 다시 보고 판단한 것 (1차의 불확실 표시, OCR에만 있는 구절)
+    const checkedByVerify = new Set();
+    const omissionsSeen = new Set();
+    const glossesSeen = new Set();
 
-  stepper.skipStep('verify');
-  const omitted0 = skipOmission ? [] : findOmissions(ocrText, checked.text);
-  // OCR에는 있는데 결과에 빠진 한자·일본어 병기 (이름·제목 뒤에 작은 글씨로 붙어 있어 AI가 빠뜨리기 쉬움)
-  const glosses0 = skipOmission ? [] : findMissingGlosses(ocrText, checked.text);
-  // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심(빠진 병기 포함)이 있거나, 작은 글씨(각주·미주)가 있음
-  const unsure = (result.flags || []).filter((f) => ['uncertain_text', 'footnote'].includes(f.kind));
-  const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || glosses0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
-  if (settings.verify || needZoom) {
-    const diffs = settings.verify ? disagreements(ocrText, checked.text) : [];
-    const omitted = omitted0;
-    if (settings.verifyFull || diffs.length || omitted.length || glosses0.length || needZoom) {
-      if (needZoom) zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
-      stepper.reach('verify', zoomImgs.length ? '확대 이미지로 작은 글씨·불확실한 곳 다시 확인하는 중'
-        : settings.verifyFull ? '원본과 한 줄씩 다시 대조하는 중' : `OCR과 다른 ${diffs.length + omitted.length + glosses0.length}곳 다시 확인하는 중`);
-      const r2 = await call({
-        prior: r1.turn, images: zoomImgs, schema: VERIFY_SCHEMA,
-        userText: buildVerifyMessage(ctx, checked.text, diffs, omitted, {
-          full: !!settings.verifyFull, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
-          glosses: glosses0,
-        }),
-      });
-      const c2 = estimateCostUsd(settings.model, r2.usage);
-      cost += c2;
-      addCost(c2);
-      r2usage = r2.usage;
-      // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
-      for (const f of unsure) checkedByVerify.add(f);
-      for (const o of omitted) omissionsSeen.add(o);
-      for (const g of glosses0) glossesSeen.add(g.snippet);
-      const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
-      for (const f of fx.failed) {
-        extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
-          message: `2차 검증 수정 못 함: “${f.fix.find}” → “${f.fix.replace}”` });
+    stepper.skipStep('verify');
+    const omitted0 = skipOmission ? [] : findOmissions(ocrText, checked.text);
+    // OCR에는 있는데 결과에 빠진 한자·일본어 병기 (이름·제목 뒤에 작은 글씨로 붙어 있어 AI가 빠뜨리기 쉬움)
+    const glosses0 = skipOmission ? [] : findMissingGlosses(ocrText, checked.text);
+    // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심(빠진 병기 포함)이 있거나, 작은 글씨(각주·미주)가 있음
+    const unsure = (result.flags || []).filter((f) => ['uncertain_text', 'footnote'].includes(f.kind));
+    const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || glosses0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
+    if (settings.verify || needZoom) {
+      const diffs = settings.verify ? disagreements(ocrText, checked.text) : [];
+      const omitted = omitted0;
+      if (settings.verifyFull || diffs.length || omitted.length || glosses0.length || needZoom) {
+        if (needZoom) zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
+        stepper.reach('verify', zoomImgs.length ? '확대 이미지로 작은 글씨·불확실한 곳 다시 확인하는 중'
+          : settings.verifyFull ? '원본과 한 줄씩 다시 대조하는 중' : `OCR과 다른 ${diffs.length + omitted.length + glosses0.length}곳 다시 확인하는 중`);
+        const r2 = await call({
+          prior: r1.turn, images: zoomImgs, schema: VERIFY_SCHEMA,
+          userText: buildVerifyMessage(ctx, checked.text, diffs, omitted, {
+            full: !!settings.verifyFull, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
+            glosses: glosses0,
+          }),
+        });
+        const c2 = estimateCostUsd(ai.model, r2.usage);
+        cost += c2;
+        addCost(c2);
+        r2usage = r2.usage;
+        // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
+        for (const f of unsure) checkedByVerify.add(f);
+        for (const o of omitted) omissionsSeen.add(o);
+        for (const g of glosses0) glossesSeen.add(g.snippet);
+        const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
+        for (const f of fx.failed) {
+          extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
+            message: `2차 검증 수정 못 함: “${f.fix.find}” → “${f.fix.replace}”` });
+        }
+        for (const f of r2.result.flags || []) extraFlags.push(f);
+        noteLines.push(fx.applied.length
+          ? `2차 검증에서 ${fx.applied.length}곳 고침:\n${fx.applied.map((f) => `· ${f.find} → ${f.replace} (${f.reason})`).join('\n')}`
+          : '2차 검증: 고칠 곳 없음');
+        checked = applyRules(fx.text, ruleOpts);
+      } else {
+        noteLines.push('2차 검증: OCR과 다른 곳이 없어 건너뜀');
       }
-      for (const f of r2.result.flags || []) extraFlags.push(f);
-      noteLines.push(fx.applied.length
-        ? `2차 검증에서 ${fx.applied.length}곳 고침:\n${fx.applied.map((f) => `· ${f.find} → ${f.replace} (${f.reason})`).join('\n')}`
-        : '2차 검증: 고칠 곳 없음');
-      checked = applyRules(fx.text, ruleOpts);
-    } else {
-      noteLines.push('2차 검증: OCR과 다른 곳이 없어 건너뜀');
     }
-  }
 
-  // 제목 단계는 목차에 있는 제목이면 목차대로
-  if (book.toc && !['toc', 'book_cover'].includes(result.page_kind)) {
-    const al = alignHeadings(checked.text, book.toc);
-    if (al.changes.length) {
-      checked = { ...checked, text: al.text };
-      noteLines.push(`목차에 맞춰 제목 단계 ${al.changes.length}곳 고침: ${al.changes.map((c) => `${c.from || '(없음)'}→${c.to} ${c.line}`).join(', ')}`);
+    // 제목 단계는 목차에 있는 제목이면 목차대로
+    if (book.toc && !['toc', 'book_cover'].includes(result.page_kind)) {
+      const al = alignHeadings(checked.text, book.toc);
+      if (al.changes.length) {
+        checked = { ...checked, text: al.text };
+        noteLines.push(`목차에 맞춰 제목 단계 ${al.changes.length}곳 고침: ${al.changes.map((c) => `${c.from || '(없음)'}→${c.to} ${c.line}`).join(', ')}`);
+      }
     }
-  }
 
-  // 책 표지·차례 쪽 손질 (표지 제목엔 단계 표시 없음, 차례 제목엔 @@[, 쪽 번호 앞 0 삭제)
-  {
-    const pk = fixPageKind(checked.text, result.page_kind);
-    if (pk.changes.length) {
-      checked = { ...checked, text: pk.text };
-      noteLines.push(pk.changes.slice(0, 3).join(', ') + (pk.changes.length > 3 ? ` 외 ${pk.changes.length - 3}곳` : ''));
+    // 책 표지·차례 쪽 손질 (표지 제목엔 단계 표시 없음, 차례 제목엔 @@[, 쪽 번호 앞 0 삭제)
+    {
+      const pk = fixPageKind(checked.text, result.page_kind);
+      if (pk.changes.length) {
+        checked = { ...checked, text: pk.text };
+        noteLines.push(pk.changes.slice(0, 3).join(', ') + (pk.changes.length > 3 ? ` 외 ${pk.changes.length - 3}곳` : ''));
+      }
     }
-  }
-  // 표는 봉사자가 직접 그린다: 표마다 빨간 표시
-  extraFlags.push(...tableFlags(checked.text));
+    // 표는 봉사자가 직접 그린다: 표마다 빨간 표시
+    extraFlags.push(...tableFlags(checked.text));
 
-  // 누락 경보 (프로그램 검사)
-  if (!skipOmission) {
-    // 빠진 한자·일본어 병기: 가나가 든 것은 안내서대로 그 한글 바로 뒤에 (□□)를 넣는다.
-    // 한자는 OCR이 작은 글씨를 틀리게 읽을 수 있어 넣지 않고 표시만 (2차가 보고도 안 넣은 것은 노랑)
-    const gm = findMissingGlosses(ocrText, checked.text);
-    if (gm.length) {
-      const cutG = (o) => (o.length > 24 ? `${o.slice(0, 24)}…` : o);
-      const rk = restoreKanaGlosses(checked.text, gm);
-      if (rk.restored.length) {
-        checked = { ...checked, text: rk.text, changes: [...(checked.changes || []), { rule: '빠진 일본어 병기를 (□□)로', count: rk.restored.length,
-          examples: rk.restored.slice(0, 4).map((g) => `${g.before} → ${g.before}(□□)`) }] };
-        for (const g of rk.restored) {
-          extraFlags.push({ kind: 'omission', needs_review: false, quote: `${g.before}(□□)`,
-            message: `빠진 일본어 병기 자리에 (□□)를 넣음 (OCR: ${cutG(g.foreign)})` });
+    // 누락 경보 (프로그램 검사)
+    if (!skipOmission) {
+      // 빠진 한자·일본어 병기: 가나가 든 것은 안내서대로 그 한글 바로 뒤에 (□□)를 넣는다.
+      // 한자는 OCR이 작은 글씨를 틀리게 읽을 수 있어 넣지 않고 표시만 (2차가 보고도 안 넣은 것은 노랑)
+      const gm = findMissingGlosses(ocrText, checked.text);
+      if (gm.length) {
+        const cutG = (o) => (o.length > 24 ? `${o.slice(0, 24)}…` : o);
+        const rk = restoreKanaGlosses(checked.text, gm);
+        if (rk.restored.length) {
+          checked = { ...checked, text: rk.text, changes: [...(checked.changes || []), { rule: '빠진 일본어 병기를 (□□)로', count: rk.restored.length,
+            examples: rk.restored.slice(0, 4).map((g) => `${g.before} → ${g.before}(□□)`) }] };
+          for (const g of rk.restored) {
+            extraFlags.push({ kind: 'omission', needs_review: false, quote: `${g.before}(□□)`,
+              message: `빠진 일본어 병기 자리에 (□□)를 넣음 (OCR: ${cutG(g.foreign)})` });
+          }
+        }
+        for (const g of rk.left) {
+          extraFlags.push({ kind: 'omission', needs_review: !glossesSeen.has(g.snippet), quote: g.before && checked.text.includes(g.before) ? g.before : '',
+            message: `${g.kana ? '일본어' : '한자'} 병기가 결과에 없음: “${cutG(g.snippet)}”` });
         }
       }
-      for (const g of rk.left) {
-        extraFlags.push({ kind: 'omission', needs_review: !glossesSeen.has(g.snippet), quote: g.before && checked.text.includes(g.before) ? g.before : '',
-          message: `${g.kana ? '일본어' : '한자'} 병기가 결과에 없음: “${cutG(g.snippet)}”` });
+      // 한 쪽의 누락 의심은 한 줄로 묶는다. 한 문장 이상(20자 이상) 빠졌을 때만 빨강, 짧으면 노랑
+      // 2차가 이미 보고 "본문이 아님"으로 둔 구절은 빼고, 2차 뒤에 새로 생긴 누락만 본다
+      const om = findOmissions(ocrText, checked.text).filter((o) => !omissionsSeen.has(o));
+      if (om.length) {
+        const cut = (o) => (o.length > 30 ? `${o.slice(0, 30)}…` : o);
+        const big = om.some((o) => o.replace(/\s/g, '').length >= 20);
+        extraFlags.push({ kind: 'omission', needs_review: big, quote: '',
+          message: `${om.length > 1 ? `${om.length}곳 ` : ''}OCR에 있는데 결과에 없음: ${om.slice(0, 2).map((o) => `“${cut(o)}”`).join(', ')}${om.length > 2 ? ' 등' : ''}` });
       }
+      if (tooShort(ocrText, checked.text)) extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: 'OCR보다 글이 많이 짧음' });
     }
-    // 한 쪽의 누락 의심은 한 줄로 묶는다. 한 문장 이상(20자 이상) 빠졌을 때만 빨강, 짧으면 노랑
-    // 2차가 이미 보고 "본문이 아님"으로 둔 구절은 빼고, 2차 뒤에 새로 생긴 누락만 본다
-    const om = findOmissions(ocrText, checked.text).filter((o) => !omissionsSeen.has(o));
-    if (om.length) {
-      const cut = (o) => (o.length > 30 ? `${o.slice(0, 30)}…` : o);
-      const big = om.some((o) => o.replace(/\s/g, '').length >= 20);
-      extraFlags.push({ kind: 'omission', needs_review: big, quote: '',
-        message: `${om.length > 1 ? `${om.length}곳 ` : ''}OCR에 있는데 결과에 없음: ${om.slice(0, 2).map((o) => `“${cut(o)}”`).join(', ')}${om.length > 2 ? ' 등' : ''}` });
+    if (prev?.text && repeatsPrevEnd(prev.text, checked.text)) {
+      extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: '앞쪽 끝 문장이 이 쪽 처음에 다시 나옴' });
     }
-    if (tooShort(ocrText, checked.text)) extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: 'OCR보다 글이 많이 짧음' });
-  }
-  if (prev?.text && repeatsPrevEnd(prev.text, checked.text)) {
-    extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: '앞쪽 끝 문장이 이 쪽 처음에 다시 나옴' });
-  }
-  if (suspiciousSpecial(ocrText, result.page_kind)) {
-    extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: `${PAGE_KIND[result.page_kind]}로 처리했는데 OCR 글자가 많음` });
-  }
-  stepper.reach('check');
-  const sumUsage = (...us) => us.filter(Boolean).reduce((a, u) => ({
-    in: a.in + (u.input_tokens || 0), cw: a.cw + (u.cache_creation_input_tokens || 0),
-    cr: a.cr + (u.cache_read_input_tokens || 0), out: a.out + (u.output_tokens || 0),
-  }), { in: 0, cw: 0, cr: 0, out: 0 });
-  logPage({ model: settings.model, usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0, verifyFull: !!settings.verifyFull,
-    ...sumUsage(r1.usage, r2usage) });
+    if (suspiciousSpecial(ocrText, result.page_kind)) {
+      extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: `${PAGE_KIND[result.page_kind]}로 처리했는데 OCR 글자가 많음` });
+    }
+    stepper.reach('check');
+    const sumUsage = (...us) => us.filter(Boolean).reduce((a, u) => ({
+      in: a.in + (u.input_tokens || 0), cw: a.cw + (u.cache_creation_input_tokens || 0),
+      cr: a.cr + (u.cache_read_input_tokens || 0), out: a.out + (u.output_tokens || 0),
+    }), { in: 0, cw: 0, cr: 0, out: 0 });
+    logPage({ model: ai.model, usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0, verifyFull: !!settings.verifyFull,
+      ...sumUsage(r1.usage, r2usage) });
 
-  // 다른 쪽에 걸친 각주: 모델이 알려 준 것 + 결과 글에서 직접 찾은 것 (모델마다 알려 주는 정도가 달라서)
-  const { missing: footMissing, orphans: footOrphans } = deriveFootnotes(checked.text,
-    (result.footnotes_without_note || []).map((f) => f.label).filter(Boolean),
-    (result.notes_without_marker || []).filter((f) => f.label));
-  // 설명 없는 번호: 다음 쪽 각주면 자동 모드 끝에 잇고, 미주면 설명이 책 뒤에 있어 늘 생기므로 노랑(참고)
-  for (const l of footMissing) {
-    extraFlags.push({ kind: 'footnote', needs_review: false, quote: `[${l}]`,
-      message: `${l} 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)` });
-  }
-  for (const o of footOrphans) {
-    extraFlags.push({ kind: 'footnote', needs_review: true, quote: `[${o.label}:`,
-      message: `앞쪽 ${o.label}의 설명 (자동 모드 끝에 앞쪽으로 옮김)` });
-  }
+    // 다른 쪽에 걸친 각주: 모델이 알려 준 것 + 결과 글에서 직접 찾은 것 (모델마다 알려 주는 정도가 달라서)
+    const { missing: footMissing, orphans: footOrphans } = deriveFootnotes(checked.text,
+      (result.footnotes_without_note || []).map((f) => f.label).filter(Boolean),
+      (result.notes_without_marker || []).filter((f) => f.label));
+    // 설명 없는 번호: 다음 쪽 각주면 자동 모드 끝에 잇고, 미주면 설명이 책 뒤에 있어 늘 생기므로 노랑(참고)
+    for (const l of footMissing) {
+      extraFlags.push({ kind: 'footnote', needs_review: false, quote: `[${l}]`,
+        message: `${l} 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)` });
+    }
+    for (const o of footOrphans) {
+      extraFlags.push({ kind: 'footnote', needs_review: true, quote: `[${o.label}:`,
+        message: `앞쪽 ${o.label}의 설명 (자동 모드 끝에 앞쪽으로 옮김)` });
+    }
 
-  // 시각자료
-  stepper.skipStep('visual');
-  const visuals = await prepareVisuals(tab, info, checked.text, result.visuals || [], sent);
+    // 시각자료
+    stepper.skipStep('visual');
+    const visuals = await prepareVisuals(tab, info, checked.text, result.visuals || [], sent);
 
-  current = {
-    tabId: tab.id, info, ocrText, result, cost, sentImage: sent,
-    text: checked.text, ruleChanges: checked.changes, ruleWarnings: checked.warnings,
-    flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].map(sortFlag).filter(Boolean),
-    notes: [result.notes, ...noteLines].filter(Boolean).join('\n'),
-    visuals, book, footMissing, footOrphans,
+    current = {
+      tabId: tab.id, info, ocrText, result, cost, sentImage: sent,
+      text: checked.text, ruleChanges: checked.changes, ruleWarnings: checked.warnings,
+      flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].map(sortFlag).filter(Boolean),
+      notes: [aiNote(ai), result.notes, ...noteLines].filter(Boolean).join('\n'),
+      visuals, book, footMissing, footOrphans,
+    };
+    current.page = decidePageNumber(info, result, book);
+    await stepper.until('format');
+    stepper.stop();
+    render();
+    return current;
   };
-  current.page = decidePageNumber(info, result, book);
-  await stepper.until('format');
-  stepper.stop();
-  render();
-  return current;
+  return withAi(page, {
+    // 한도에 걸리면 이 쪽에서 하던 것을 버리고 다음 AI로 처음부터 (이미 쓴 비용은 기록돼 있음)
+    onSwitch: (a, b) => status(`${AI_NAME[a.provider]} 한도에 걸려서 이 쪽을 ${AI_NAME[b.provider]}로 처음부터 다시 교정하는 중`),
+  });
 }
 
 async function prepareVisuals(tab, info, text, aiVisuals, sent) {
@@ -1907,7 +1951,7 @@ async function startRun() {
   const st = await refreshStatus();
   if (st && pageDone && !(await ask({
     title: `${pageDone.page}쪽은 이미 교정했어요`,
-    body: `${pageDone.reviewed ? '검수까지 끝난 쪽이에요. ' : ''}다시 교정하면 Claude 비용이 또 들어요.${autoOn() ? ' 자동 모드는 이 쪽부터 다시 시작해요.' : ''}`,
+    body: `${pageDone.reviewed ? '검수까지 끝난 쪽이에요. ' : ''}다시 교정하면 AI 비용이 또 들어요.${autoOn() ? ' 자동 모드는 이 쪽부터 다시 시작해요.' : ''}`,
     ok: '다시 교정',
   }))) return;
   runPid = unlocked.pid;
@@ -2096,13 +2140,20 @@ platform.storage.onChanged.addListener((ch, area) => {
   unlocked = u && profiles.some((p) => p.id === u.pid) ? u : null;
   if (unlocked) { showGate(false); fillForms(); showTodayCost(); } else if (!running) { setSettingsOpen(false); showGate(true); }
 });
-$('model').addEventListener('change', async () => {
-  settings.model = $('model').value;
-  await persist();
-  showOptionCosts();
-  msg('settingsMsg', isGemini(settings.model) && !unlocked?.gkey ? '모델을 바꿨어요. 이 모델은 Gemini 키가 있어야 해요. 바로 아래 Gemini 칸에서 넣어 주세요.'
-    : !isGemini(settings.model) && !unlocked?.key ? '모델을 바꿨어요. 이 모델은 Claude 키가 있어야 해요. 바로 아래 Claude 칸에서 넣어 주세요.' : '모델을 바꿨어요.');
-});
+// 먼저 쓸 AI와 회사별 모델: 먼저 쓸 AI가 한도에 걸리면 그 쪽을 다른 AI로 처음부터 다시 교정
+for (const id of ['aiPriority', 'claudeModel', 'geminiModel']) {
+  $(id).addEventListener('change', async () => {
+    settings = normalizeAiSettings({ ...settings, priority: $('aiPriority').value, claudeModel: $('claudeModel').value, geminiModel: $('geminiModel').value });
+    await persist();
+    showOptionCosts();
+    const first = settings.priority;
+    const other = first === 'gemini' ? 'claude' : 'gemini';
+    const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
+    msg('settingsMsg', !has[first] ? `${AI_NAME[first]} 키가 없어서 지금은 ${AI_NAME[other]}로 교정해요. 바로 아래 ${AI_NAME[first]} 칸에서 키를 넣어 주세요.`
+      : !has[other] ? `바꿨어요. ${AI_NAME[other]} 키도 넣어 두면 ${AI_NAME[first]}가 한도에 걸릴 때 이어서 교정해요.`
+        : `바꿨어요. ${AI_NAME[first]}가 한도에 걸리면 그 쪽을 ${AI_NAME[other]}로 처음부터 다시 교정해요.`);
+  });
+}
 
 async function editorBook() {
   const tab = await getEditorTab();

@@ -248,7 +248,7 @@ body.review-open { overflow: hidden; }
 .key-row input[type=radio]:checked::after { transform: scale(1); }
 .key-row .del { color: var(--muted); width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-m); display: grid; place-items: center; font-size: 16px; line-height: 1; transition: color var(--fast); }
 .key-row .del:hover { color: var(--fg); }
-#model { width: 100%; }
+#aiPriority, #claudeModel, #geminiModel { width: 100%; }
 /* 설정 섹션: 교정 · 작업 · 비용 · 계정 (선으로 나누고 제목을 크게) */
 .sec-h { margin: 10px 0 -4px; padding-top: 16px; border-top: 1px solid var(--line); font-size: var(--fs-lg); font-weight: 700; color: var(--fg); }
 .hd + .sec-h { margin-top: 0; padding-top: 4px; border-top: none; }

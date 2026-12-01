@@ -85,8 +85,16 @@
     </div>
     <!-- ① 교정: 모델 · 그 모델의 키 · 쪽당 비용 · 품질 옵션 -->
     <h3 class="sec-h">교정</h3>
-    <label class="fld-t" for="model">AI 모델</label>
-    <select id="model"></select>
+    <label class="fld-t" for="aiPriority">먼저 쓸 AI</label>
+    <select id="aiPriority">
+      <option value="claude">Claude 먼저</option>
+      <option value="gemini">Gemini 먼저</option>
+    </select>
+    <p class="note">먼저 쓸 AI가 한도(무료 한도·크레딧·사용량)에 걸리면, 그 쪽에서 하던 교정을 멈추고 다른 AI로 처음부터 다시 교정해요. 다른 AI 키가 없으면 그대로 멈춰요.</p>
+    <label class="fld-t" for="claudeModel">Claude 모델</label>
+    <select id="claudeModel"></select>
+    <label class="fld-t" for="geminiModel">Gemini 모델</label>
+    <select id="geminiModel"></select>
     <div class="note cost-total" id="costTotal" aria-live="polite"></div>
     <div class="key-card">
       <span class="key-name">Claude</span>
@@ -107,7 +115,7 @@
     <div id="gKeyBox" class="adv"><div class="adv-in">
       <input type="password" id="newGKey" placeholder="Gemini 키" autocomplete="off" aria-label="Gemini API 키">
       <input type="password" id="gKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
-      <p class="note">구글 AI Studio에서 받은 키예요. AI 모델에서 Gemini를 고르면 이 키로 교정해요. 로그인 비밀번호로 잠가 저장해요.</p>
+      <p class="note">구글 AI Studio에서 받은 키예요. 먼저 쓸 AI가 Gemini이거나 Claude가 한도에 걸리면 이 키로 교정해요. 로그인 비밀번호로 잠가 저장해요.</p>
       <div class="r"><button type="button" id="btnSaveGKey" class="pill">Gemini 키 넣기</button></div>
     </div></div>
     <label class="opt"><span class="opt-t">2차 검증<span class="hint" id="costVerify"></span></span><input type="checkbox" id="verify" class="tg"></label>

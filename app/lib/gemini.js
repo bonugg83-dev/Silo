@@ -42,6 +42,15 @@ function sleep(ms, signal) {
   });
 }
 
+/** 구글 오류 본문에서 한도 정보: 하루 한도인지, 얼마 뒤 다시 되는지 */
+export function quotaInfo(json) {
+  const details = json?.error?.details || [];
+  const perDay = details.some((d) => (d.violations || []).some((v) => /PerDay/i.test(v.quotaId || '')));
+  const delay = details.find((d) => d.retryDelay)?.retryDelay;
+  const retryAfterMs = delay ? Math.round(parseFloat(delay) * 1000) || 0 : 0;
+  return { perDay, retryAfterMs };
+}
+
 /** Gemini 사용량 → Claude 사용량 이름 (비용 계산·기록을 같이 쓰려고). 생각 토큰은 출력 값으로 받음 */
 export function usageFromGemini(u = {}) {
   const cached = u.cachedContentTokenCount || 0;
@@ -93,6 +102,8 @@ export async function callGemini(params, ErrorClass) {
       await sleep(2000 * 2 ** attempt, signal);
       continue;
     }
+    // 하루 한도는 기다려도 안 풀리므로 다시 시도하지 않음 (바로 다음 AI로 넘기게)
+    if (res.status === 429 && quotaInfo(await res.clone().json().catch(() => ({}))).perDay) break;
     if ((res.status === 429 || res.status >= 500) && attempt < TRIES - 1) {
       await sleep(Math.min(2000 * 2 ** attempt, 30000), signal);
       continue;
@@ -104,7 +115,7 @@ export async function callGemini(params, ErrorClass) {
     const msg = json?.error?.message || `HTTP ${res.status}`;
     if (res.status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg)) throw new ErrorClass('Gemini 키가 올바르지 않아요. 설정을 확인해 주세요.', { status: 401 });
     if (res.status === 403) throw new ErrorClass(`Gemini 키로 이 모델을 쓸 수 없어요: ${msg}`, { status: 403 });
-    if (res.status === 429 && /quota|billing/i.test(msg)) throw new ErrorClass(`Gemini 사용 한도(결제)를 확인해 주세요: ${msg}`, { status: 429 });
+    if (res.status === 429 && /quota|billing/i.test(msg)) throw new ErrorClass(`Gemini 사용 한도(결제)를 확인해 주세요: ${msg}`, { status: 429, ...quotaInfo(json) });
     throw new ErrorClass(`Gemini 오류(${res.status}): ${msg}`, { status: res.status, retryable: res.status >= 500 || res.status === 429 });
   }
   const cand = json.candidates?.[0];
