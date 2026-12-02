@@ -16,7 +16,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
-import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd, findMissingGlosses, restoreKanaGlosses } from './lib/omission.js';
+import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd, findMissingGlosses } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
@@ -1279,24 +1279,13 @@ async function analyze() {
 
     // 누락 경보 (프로그램 검사)
     if (!skipOmission) {
-      // 빠진 한자·일본어 병기: 가나가 든 것은 안내서대로 그 한글 바로 뒤에 (□□)를 넣는다.
-      // 한자는 OCR이 작은 글씨를 틀리게 읽을 수 있어 넣지 않고 표시만 (2차가 보고도 안 넣은 것은 노랑)
-      const gm = findMissingGlosses(ocrText, checked.text);
-      if (gm.length) {
-        const cutG = (o) => (o.length > 24 ? `${o.slice(0, 24)}…` : o);
-        const rk = restoreKanaGlosses(checked.text, gm);
-        if (rk.restored.length) {
-          checked = { ...checked, text: rk.text, changes: [...(checked.changes || []), { rule: '빠진 일본어 병기를 (□□)로', count: rk.restored.length,
-            examples: rk.restored.slice(0, 4).map((g) => `${g.before} → ${g.before}(□□)`) }] };
-          for (const g of rk.restored) {
-            extraFlags.push({ kind: 'omission', needs_review: false, quote: `${g.before}(□□)`,
-              message: `빠진 일본어 병기 자리에 (□□)를 넣음 (OCR: ${cutG(g.foreign)})` });
-          }
-        }
-        for (const g of rk.left) {
-          extraFlags.push({ kind: 'omission', needs_review: !glossesSeen.has(g.snippet), quote: g.before && checked.text.includes(g.before) ? g.before : '',
-            message: `${g.kana ? '일본어' : '한자'} 병기가 결과에 없음: “${cutG(g.snippet)}”` });
-        }
+      // 빠진 한자·일본어 병기: OCR은 한글을 한자·가나처럼 잘못 읽는 일이 많아서 프로그램이 글을 고치지 않고 노랑으로만 알린다.
+      // 2차 검수가 원본을 보고도 넣지 않은 것은 원본에 없는 글자(OCR 잘못)로 보고 알리지 않는다.
+      const gm = findMissingGlosses(ocrText, checked.text).filter((g) => !glossesSeen.has(g.snippet));
+      const cutG = (o) => (o.length > 24 ? `${o.slice(0, 24)}…` : o);
+      for (const g of gm) {
+        extraFlags.push({ kind: 'omission', needs_review: false, quote: g.before && checked.text.includes(g.before) ? g.before : '',
+          message: `OCR에는 ${g.kana ? '일본어' : '한자'}가 있음: “${cutG(g.snippet)}”. 원본에 병기가 있으면 넣어 주세요${g.kana ? ' (일본어는 (□□))' : ''}` });
       }
       // 한 쪽의 누락 의심은 한 줄로 묶는다. 한 문장 이상(20자 이상) 빠졌을 때만 빨강, 짧으면 노랑
       // 2차가 이미 보고 "본문이 아님"으로 둔 구절은 빼고, 2차 뒤에 새로 생긴 누락만 본다

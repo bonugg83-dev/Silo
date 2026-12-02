@@ -1,7 +1,7 @@
-// 빠진 한자·일본어 병기 찾기와 (□□) 되살리기 (이름·제목 뒤에 작은 글씨로 붙은 병기를 AI가 빠뜨린 경우)
+// 빠진 한자·일본어 병기 찾기 (이름·제목 뒤에 작은 글씨로 붙은 병기를 AI가 빠뜨린 경우), OCR 잡음은 병기로 보지 않기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findMissingGlosses, restoreKanaGlosses } from '../app/lib/omission.js';
+import { findMissingGlosses } from '../app/lib/omission.js';
 import { SYSTEM_PROMPT, buildVerifyMessage } from '../app/lib/prompt.js';
 
 // 쪽 OCR: 머리말(첫 줄)과 쪽 번호(끝 줄) 사이에 본문, 병기는 작은 글씨라 한글에 바로 붙어 나옴
@@ -59,31 +59,17 @@ test('빠진 병기 찾기: 있는 것으로 보는 경우', () => {
   assert.deepEqual(findMissingGlosses('본문 첫 줄입니다 아주 긴 문장으로 머리말이 아닙니다.\n스시すし를 먹었다.\n끝.', '본문.\n초밥을 먹었다.'), []);
 });
 
-test('(□□) 되살리기: 가나가 든 병기만 OCR 자리대로 넣고 한자는 남김', () => {
-  const miss = findMissingGlosses(OCR, DROPPED);
-  const r = restoreKanaGlosses(DROPPED, miss);
-  assert.ok(r.text.includes('《바다의 노래와 산의 신들(□□)》'));
-  assert.ok(r.text.includes('사토 노부(□□)의 연주'));
-  assert.ok(r.text.includes('[사진] 아칸 코탄 〈우타레우타(□□)〉'));
-  assert.deepEqual(r.restored.map((g) => g.before), ['신들', '노부', '우타레우타']);
-  assert.deepEqual(r.left.map((g) => g.snippet), ['하루키村上春樹', '미치코田中道子', '두루미丹頂鶴']);
-  // 되살린 뒤에는 일본어 병기가 더 빠진 것으로 나오지 않음
-  assert.deepEqual(findMissingGlosses(OCR, r.text).map((g) => g.kana), [false, false, false]);
-});
-
-test('(□□) 되살리기: 자리를 하나로 못 정하면 넣지 않음, 더 긴 낱말에는 붙이지 않음', () => {
-  const g = { before: '스시', foreign: 'すし', kana: true, next: '', snippet: '스시すし' };
-  // OCR 뒤 글자로 가릴 수 없는 두 곳
-  assert.deepEqual(restoreKanaGlosses('스시 먹고 스시 또', [g]).left, [g]);
-  // 뒤 글자가 맞는 한 곳
-  const g2 = { ...g, next: '를먹' };
-  assert.equal(restoreKanaGlosses('스시가 좋다. 스시를 먹었다.', [g2]).text, '스시가 좋다. 스시(□□)를 먹었다.');
-  // 노부 → 노부부 (더 긴 낱말) 에는 넣지 않음
-  const g3 = { before: '노부', foreign: '佐藤ノヴ', kana: true, next: '의연', snippet: '노부佐藤ノヴ' };
-  assert.equal(restoreKanaGlosses('노부부가 왔다. 사토 노부의 연주', [g3]).text, '노부부가 왔다. 사토 노부(□□)의 연주');
-  // 한자 병기는 넣지 않음
-  const k = { before: '하루키', foreign: '村上春樹', kana: false, next: '가', snippet: '하루키村上春樹' };
-  assert.deepEqual(restoreKanaGlosses('하루키가', [k]), { text: '하루키가', restored: [], left: [k] });
+test('빠진 병기 찾기: OCR이 한글을 외국 문자로 잘못 읽은 것은 병기로 보지 않음', () => {
+  const head = '본문 첫 줄입니다 아주 긴 문장으로 머리말이 아닙니다.\n';
+  // 가나 한 글자 (조사 "에"를 へ로)
+  assert.deepEqual(findMissingGlosses(`${head}우리는 학교へ 갔다.\n끝.`, '본문.\n우리는 학교에 갔다.'), []);
+  // 한자·가나가 없는 외국 문자 (키릴 문자 등)
+  assert.deepEqual(findMissingGlosses(`${head}그날 바람Пи 불었다.\n끝.`, '본문.\n그날 바람이 불었다.'), []);
+  // 한글 몇 글자를 가나·한자 여러 자로 잘못 읽은 것: 결과에서 앞 낱말과 뒤 글자 사이에 한글이 있음
+  assert.deepEqual(findMissingGlosses(`${head}그는 사랑ハロ니다 말했다.\n끝.`, '본문.\n그는 사랑합니다 말했다.'), []);
+  assert.deepEqual(findMissingGlosses(`${head}마음이 편安心했다.\n끝.`, '본문.\n마음이 편안했다.'), []);
+  // 진짜 병기가 빠진 것은 그대로 찾음
+  assert.deepEqual(findMissingGlosses(`${head}사토 노부佐藤ノヴ의 연주가 더해졌다.\n끝.`, '본문.\n사토 노부의 연주가 더해졌다.').map((g) => g.foreign), ['佐藤ノヴ']);
 });
 
 test('2차 검수: 빠진 병기 목록과 넣는 법을 알려 줌', () => {

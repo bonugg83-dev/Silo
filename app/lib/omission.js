@@ -86,7 +86,9 @@ export function repeatsPrevEnd(prevText, text) {
 const F = `${HAN}${KANA}${OTHER}々〆`;
 // OCR의 외국 문자 덩어리 (한 칸 띄어 이어진 것까지 하나로: 海や山の神様たち ここでも今でもない話)
 const FOREIGN_RUN = new RegExp(`[${F}]+(?:[ ・·][${F}]+)*`, 'g');
-const HAS_KANA = new RegExp(`[${KANA}${OTHER}]`);
+const HAS_KANA = new RegExp(`[${KANA}]`);
+const KANA_CHAR = new RegExp(`[${KANA}]`, 'g');
+const HAS_HAN = new RegExp(`[${HAN}]`);
 const HANGUL_BEFORE = /([가-힣]+) ?$/;
 // 한글 낱말 바로 뒤(괄호·띄어쓰기 건너)에 병기나 □□가 있음
 const GLOSS_AFTER = new RegExp(`^[ (]*[${F}□]`);
@@ -122,8 +124,17 @@ export function findMissingGlosses(ocr, result) {
     if (edges.includes(src.slice(lineStart, lineEnd === -1 ? undefined : lineEnd).trim())) continue; // 머리말·꼬리말
     const before = (HANGUL_BEFORE.exec(src.slice(Math.max(lineStart, m.index - 30), m.index)) || [])[1] || '';
     const kana = HAS_KANA.test(foreign);
+    // 한자도 가나도 없는 외국 문자(OCR이 한글을 Пи·ö 같은 글자로 잘못 읽은 것이 대부분)는 병기로 보지 않는다
+    if (!kana && !HAS_HAN.test(foreign)) continue;
+    // 가나는 두 글자 이상만 (へ·し 한 글자는 OCR이 한글 조사·획을 잘못 읽은 것)
+    if (kana && (compact.match(KANA_CHAR) || []).length < 2) continue;
     // 한 글자 한자는 앞 한글과 음이 같은 병기(인仁)만 본다 (OCR 잡음이 많음)
     if (!kana && compact.length < 2 && !(before && readsAs(compact, before.slice(-1)))) continue;
+    // OCR이 한글 몇 글자를 외국 문자로 잘못 읽은 것: 결과에서 앞 낱말과 OCR 뒤 글자 사이에 한글이 들어 있음
+    // (OCR "학교へ 갔고" → 결과 "학교에 갔고"). 진짜 병기가 빠졌으면 결과는 "노부의"처럼 OCR 뒤 글자로 바로 이어진다
+    const next = src.slice(m.index + foreign.length, m.index + foreign.length + 3).replace(/\s+/g, '');
+    if (before && /^[가-힣]/.test(next) && !new RegExp(`${before} ?${next[0]}`).test(res)
+      && new RegExp(`${before}[가-힣]{1,3} ?${next[0]}`).test(res)) continue;
     if (res.includes(foreign) || res.includes(compact)) continue;
     if (!kana && resHan.some((r) => similarHan(compact, r))) continue;
     if (before) {
@@ -136,38 +147,7 @@ export function findMissingGlosses(ocr, result) {
       if (ok) continue;
     } else if (kana && res.includes(BOX)) continue; // 앞 낱말 없이 홀로 쓴 일본어: □□가 하나라도 있으면 됨
     seen.add(foreign);
-    const next = src.slice(m.index + foreign.length, m.index + foreign.length + 3).replace(/\s+/g, '');
     out.push({ before, foreign, kana, next, snippet: before ? `${before}${foreign}` : foreign });
   }
   return out;
-}
-
-/**
- * 빠진 일본어(가나 등) 병기를 안내서대로 한글 낱말 바로 뒤에 (□□)로 넣는다.
- * 같은 낱말이 여러 번 나오면 OCR에서 바로 뒤에 오던 글자가 같은 곳 하나일 때만 넣는다. 한자 병기는 OCR이 틀리게 읽을 수 있어 넣지 않는다.
- * @returns {{text: string, restored: object[], left: object[]}}
- */
-export function restoreKanaGlosses(text, missing) {
-  let t = String(text ?? '');
-  const restored = [];
-  const left = [];
-  for (const g of missing) {
-    if (!g.kana || !g.before) { left.push(g); continue; }
-    const spots = [];
-    for (let at = t.indexOf(g.before); at !== -1; at = t.indexOf(g.before, at + 1)) {
-      const end = at + g.before.length;
-      if (GLOSS_AFTER.test(t.slice(end, end + 4))) continue;
-      const after = t.slice(end, end + 3).replace(/\s+/g, '');
-      let score = 0;
-      while (score < g.next.length && after[score] === g.next[score]) score++;
-      if (!score && /[가-힣]/.test(t[end] || '')) continue; // 더 긴 낱말의 앞부분 (노부 → 노부부)
-      spots.push({ end, score });
-    }
-    const best = Math.max(-1, ...spots.map((s) => s.score));
-    const top = spots.filter((s) => s.score === best);
-    if (top.length !== 1) { left.push(g); continue; }
-    t = `${t.slice(0, top[0].end)}(${BOX})${t.slice(top[0].end)}`;
-    restored.push(g);
-  }
-  return { text: t, restored, left };
 }
