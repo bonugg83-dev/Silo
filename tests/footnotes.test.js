@@ -85,8 +85,26 @@ test('설명이 다른 쪽에 있는 주석 표시는 노랑: 미주(설명이 �
   assert.deepEqual(book.pages[7].issues.map((x) => x.cls), ['review', 'review'], '그림 설명·글자 표시는 그대로');
   assert.equal(softenOtherPageNotes(book), 0, '두 번 해도 같음');
 
-  // 자동 모드 끝에 짝을 못 찾은 다음 쪽 설명: 문장을 바꾸며 노랑으로
+  // 예전 버전이 저장한 "다음 쪽 설명" 표시: 자동 모드 끝에 지움 (미주 책이면 쪽마다 생겨 검수 목록을 도배)
   const b2 = { pages: { 10: { issues: [{ cls: 'review', text: '[주석] 미주4 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)' }] }, 11: { issues: [] } } };
   markUnlinked(b2);
-  assert.deepEqual(b2.pages[10].issues[0], { cls: 'warn', text: '[주석] 미주4 설명을 다음 쪽에서 찾지 못함' });
+  assert.deepEqual(b2.pages[10].issues, []);
+});
+
+test('미주 책 도배 막기: 각주 잇기 기능이 단 "다음 쪽" 표시만 지우고, 모델이 단 애매한 주석 표시는 남김', async () => {
+  const { dropOwnNextNotes } = await import('../app/lib/footnotes.js');
+  const book = {
+    pages: {
+      466: { issues: [{ cls: 'warn', text: '[주석] 주753 설명을 다음 쪽에서 찾지 못함' }] },
+      469: { issues: [{ cls: 'warn', text: '[주석] 주754 설명을 다음 쪽에서 찾지 못함' }, { cls: 'review', text: '[주석] 각주 번호와 설명의 짝 불분명' }] },
+      470: { issues: [{ cls: 'warn', text: '[주석] 주12 설명이 배정 범위 밖(다음 쪽)에 있어 잇지 못함' }, { cls: 'warn', text: '[주석] 다음 쪽에 미주가 보이지 않음' }] },
+      471: { issues: [{ cls: 'review', text: '[주석] 앞쪽에서 각주9 번호를 찾지 못함 (설명은 이 쪽 맨 위에 둠)' }] },
+    },
+  };
+  assert.equal(dropOwnNextNotes(book), 3);
+  assert.deepEqual(book.pages[466].issues, []);
+  assert.deepEqual(book.pages[469].issues.map((x) => x.text), ['[주석] 각주 번호와 설명의 짝 불분명']);
+  assert.deepEqual(book.pages[470].issues.map((x) => x.text), ['[주석] 다음 쪽에 미주가 보이지 않음']);
+  assert.equal(book.pages[471].issues.length, 1);
+  assert.equal(dropOwnNextNotes(book), 0);
 });

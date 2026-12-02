@@ -126,30 +126,39 @@ export function softenOtherPageNotes(book) {
 }
 
 /**
+ * 다음 쪽 각주 잇기 기능이 설명 없는 번호마다 달던 표시("설명이 다음 쪽에 있음", "설명을 다음 쪽에서 찾지 못함",
+ * "배정 범위 밖(다음 쪽)")를 지운다. 미주 책은 설명이 책 맨 뒤라 번호가 있는 쪽마다 이 표시가 생겨 검수 목록을
+ * 도배했다. 이어 붙일 각주는 검수 창의 "쪽을 넘는 각주" 목록에 따로 나오므로 쪽 표시는 필요 없다.
+ * 모델이 직접 단 주석 표시(애매한 주석)와 앞쪽 번호를 못 찾은 표시는 그대로 둔다.
+ * @returns {number} 지운 표시 수
+ */
+export function dropOwnNextNotes(book) {
+  let n = 0;
+  for (const rec of Object.values(book?.pages || {})) {
+    if (!rec?.issues?.length) continue;
+    const keep = rec.issues.filter((it) => !OWN_NEXT.test(String(it?.text || '')));
+    n += rec.issues.length - keep.length;
+    rec.issues = keep;
+  }
+  return n;
+}
+
+/**
  * 자동 모드가 끝난 뒤 짝을 못 찾은 각주 표시 문장을 사실대로 바꾼다.
- * 다음(앞) 쪽을 처리하지 않았으면 "배정 범위 밖", 처리했는데 짝이 없으면 "짝을 찾지 못함".
- * 다음 쪽 설명을 못 찾은 것은 노랑(미주는 설명이 책 뒤라 늘 그렇다), 앞쪽 번호를 못 찾은 것은 빨강 그대로.
+ * 앞쪽을 처리하지 않았으면 "배정 범위 밖", 처리했는데 짝이 없으면 "번호를 찾지 못함" (빨강 그대로).
+ * 다음 쪽 설명을 못 찾은 번호의 표시는 지운다 (예전 버전이 저장한 것).
  * @returns {number} 바꾼 표시 수
  */
 export function markUnlinked(book) {
   const links = book.links || [];
   const has = (p) => !!book.pages?.[p];
-  let n = 0;
+  let n = dropOwnNextNotes(book); // 다음 쪽 설명을 못 찾은 번호는 표시하지 않음 (미주 책이면 쪽마다 생김)
   for (const [key, rec] of Object.entries(book.pages || {})) {
     const p = Number(key);
     if (!Number.isFinite(p) || !rec?.issues) continue;
     for (const it of rec.issues) {
       const text = String(it.text || '');
-      let m = text.match(/(\S+) 설명이 다음 쪽에 있음 \(자동 모드 끝에 이어 붙임\)/);
-      if (m && !links.some((l) => l.from === p && norm(l.label) === norm(m[1]))) {
-        it.text = text.replace(m[0], has(p + 1) || has(p + 2)
-          ? `${m[1]} 설명을 다음 쪽에서 찾지 못함`
-          : `${m[1]} 설명이 배정 범위 밖(다음 쪽)에 있어 잇지 못함`);
-        it.cls = 'warn';
-        n++;
-        continue;
-      }
-      m = text.match(/앞쪽 (\S+)의 설명 \(자동 모드 끝에 앞쪽으로 옮김\)/);
+      const m = text.match(/앞쪽 (\S+)의 설명 \(자동 모드 끝에 앞쪽으로 옮김\)/);
       if (m && !links.some((l) => l.to === p && norm(l.toLabel || l.label) === norm(m[1]))) {
         it.text = text.replace(m[0], has(p - 1) || has(p - 2)
           ? `앞쪽에서 ${m[1]} 번호를 찾지 못함 (설명은 이 쪽 맨 위에 둠)`

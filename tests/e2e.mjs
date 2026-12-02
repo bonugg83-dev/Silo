@@ -461,7 +461,7 @@ await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-ro
 assert.deepEqual(await panel.$$eval('#reviewPages .rv-pg', (a) => a.map((x) => x.textContent)), ['151쪽', '152쪽', '153쪽']);
 assert.deepEqual(await panel.$$eval('#reviewPages .rv-row', (a) => a.map((r) => r.className.match(/\bt\d\b/)[0])), ['t1', 't2', 't3'], '152쪽(미주만)은 노랑');
 const book152 = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${pidA}:23584`))[`book:${pidA}:23584`].pages[152];
-assert.deepEqual(book152.issues.map((x) => [x.cls, x.text]), [['warn', '[주석] 다음 쪽에 미주가 보이지 않음'], ['warn', '[주석] 미주1 설명을 다음 쪽에서 찾지 못함']]);
+assert.deepEqual(book152.issues.map((x) => [x.cls, x.text]), [['warn', '[주석] 다음 쪽에 미주가 보이지 않음']], '모델이 단 주석 표시만 남고, 각주 잇기가 달던 "설명을 다음 쪽에서 찾지 못함"은 없음');
 await panel.click('#sortMenu [data-order="desc"]');
 await panel.waitForFunction(() => [...document.querySelectorAll('#reviewPages .rv-pg')].pop().textContent === '151쪽');
 if (process.env.SHOTS) { await panel.screenshot({ path: process.env.SHOTS }); }

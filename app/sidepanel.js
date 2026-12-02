@@ -10,7 +10,7 @@ import {
   pageFetchMyFeedback,
 } from './lib/page.js';
 import {
-  findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes,
+  findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
 } from './lib/footnotes.js';
 import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/convert.js';
 import { alignHeadings } from './lib/headings.js';
@@ -1007,6 +1007,7 @@ async function getBook(bookIdx) {
   const s = await platform.storage.local.get(key);
   const book = s[key] || { pages: {}, toc: null };
   softenOtherPageNotes(book); // 예전 버전이 빨강으로 저장한 "다음 쪽에 설명 없음" 주석 표시는 노랑으로
+  dropOwnNextNotes(book); // 예전 버전이 번호마다 달던 "설명을 다음 쪽에서 찾지 못함"은 지움 (미주 책 도배)
   // 첫 버전이 저장한 엉뚱한 목차(단계 표시 없음)는 버린다
   if (book.toc && (book.tocVersion !== TOC_VERSION || !/@@/.test(book.toc))) {
     book.toc = null;
@@ -1320,11 +1321,8 @@ async function analyze() {
     const { missing: footMissing, orphans: footOrphans } = deriveFootnotes(checked.text,
       (result.footnotes_without_note || []).map((f) => f.label).filter(Boolean),
       (result.notes_without_marker || []).filter((f) => f.label));
-    // 설명 없는 번호: 다음 쪽 각주면 자동 모드 끝에 잇고, 미주면 설명이 책 뒤에 있어 늘 생기므로 노랑(참고)
-    for (const l of footMissing) {
-      extraFlags.push({ kind: 'footnote', needs_review: false, quote: `[${l}]`,
-        message: `${l} 설명이 다음 쪽에 있음 (자동 모드 끝에 이어 붙임)` });
-    }
+    // 설명 없는 번호(footMissing)는 표시하지 않음: 다음 쪽 각주면 자동 모드 끝에 잇고(검수 창 "쪽을 넘는 각주"에 나옴),
+    // 미주면 설명이 책 뒤에 있어 번호마다 생겨 검수 목록을 도배하기 때문
     for (const o of footOrphans) {
       extraFlags.push({ kind: 'footnote', needs_review: true, quote: `[${o.label}:`,
         message: `앞쪽 ${o.label}의 설명 (자동 모드 끝에 앞쪽으로 옮김)` });
