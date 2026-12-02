@@ -77,6 +77,8 @@ export async function makeProfile({ name, apiKey = '', geminiKey = '', password,
 export const today = (d = new Date()) => d.toLocaleDateString('sv');
 export const thisMonth = (d = new Date()) => today(d).slice(0, 7);
 export const bookKey = (pid, bookIdx) => `book:${pid}:${bookIdx}`;
+// 목차는 계정과 상관없이 기기에 책마다 하나 (한 기기에서 여러 계정이 같은 책을 할 때 목차를 다시 읽지 않게)
+export const tocKey = (bookIdx) => `toc:${bookIdx}`;
 export const costKey = (pid, day = today()) => `cost:${pid}:${day}`;
 export const costPagesKey = (pid, day = today()) => `costpages:${pid}:${day}`;
 export const costMonthKey = (pid, month = thisMonth()) => `costmonth:${pid}:${month}`;

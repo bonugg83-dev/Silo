@@ -31,7 +31,7 @@ import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, AI_NAME } from
 import { playSplash } from './lib/splash.js';
 import {
   AVATAR_COLORS, LOCK_OPTIONS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
-  bookKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, lockExpired, overLimit, runLockedByOther,
+  bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, lockExpired, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 
@@ -1004,8 +1004,17 @@ function fmtTime(sec) {
 // ---------- 책별 기록 ----------
 async function getBook(bookIdx) {
   const key = bookKey(pid(), bookIdx);
-  const s = await platform.storage.local.get(key);
+  const s = await platform.storage.local.get([key, tocKey(bookIdx)]);
   const book = s[key] || { pages: {}, toc: null };
+  // 목차는 이 기기의 모든 계정이 함께 씀: 다른 계정이 읽었거나 고친 목차가 있으면 그것을 씀
+  const shared = s[tocKey(bookIdx)];
+  if (shared?.toc && shared.tocVersion === TOC_VERSION) {
+    book.toc = shared.toc;
+    book.tocNotes = shared.tocNotes || '';
+    book.tocVersion = shared.tocVersion;
+    book.tocError = '';
+    book.tocTries = 0;
+  }
   softenOtherPageNotes(book); // 예전 버전이 빨강으로 저장한 "다음 쪽에 설명 없음" 주석 표시는 노랑으로
   dropOwnNextNotes(book); // 예전 버전이 번호마다 달던 "설명을 다음 쪽에서 찾지 못함"은 지움 (미주 책 도배)
   // 첫 버전이 저장한 엉뚱한 목차(단계 표시 없음)는 버린다
@@ -1017,7 +1026,9 @@ async function getBook(bookIdx) {
 }
 async function putBook(bookIdx, book) {
   book.lastOpened = Date.now();
-  await platform.storage.local.set({ [bookKey(pid(), bookIdx)]: book });
+  const set = { [bookKey(pid(), bookIdx)]: book };
+  if (book.toc) set[tocKey(bookIdx)] = { toc: book.toc, tocNotes: book.tocNotes || '', tocVersion: book.tocVersion, lastOpened: book.lastOpened };
+  await platform.storage.local.set(set);
 }
 /** 2일 동안 열지 않은 책의 기록을 지운다 */
 async function cleanupBooks() {
@@ -2177,6 +2188,7 @@ async function rebuildToc() {
   book.tocNotes = '';
   book.tocError = '';
   book.tocTries = 0;
+  await platform.storage.local.remove(tocKey(info.bookIdx)); // 다시 읽을 때는 함께 쓰는 목차도 버림
   await putBook(info.bookIdx, book);
   $('tocText').value = '';
   showTocState(book);

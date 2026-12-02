@@ -11,5 +11,5 @@ export function lastUsed(book) {
 
 /** storage 전체에서 지울 책 기록 키 목록 */
 export function staleBookKeys(all, now = Date.now(), maxAge = BOOK_MAX_AGE_MS) {
-  return Object.keys(all || {}).filter((k) => k.startsWith('book:') && now - lastUsed(all[k]) > maxAge);
+  return Object.keys(all || {}).filter((k) => (k.startsWith('book:') || k.startsWith('toc:')) && now - lastUsed(all[k]) > maxAge);
 }
