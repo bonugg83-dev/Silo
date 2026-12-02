@@ -109,9 +109,11 @@ test('목차 맞추기: 같은 뜻 병기가 한쪽에만 있어도 같은 제�
 });
 
 test('프롬프트: 한자·일본어를 외국어로', () => {
-  for (const s of ['## 한자와 외국어', '국가(國家)의', '‘백성을 사랑한다’(親民)', '天人一體', '스시(□□)', '(미도리마치 □□-□□, 녹정 綠町)', '東京, 大阪', '신자체']) {
+  for (const s of ['## 한자와 외국어', '국가(國家)의', '무라카미 하루키(村上春樹)가', '루비', '天人一體', '《하늘의 노래(□□)》', '노부(□□)의', '東京, 大阪', '신자체', 'OCR에만 보이는 한자·가나']) {
     assert.ok(SYSTEM_PROMPT.includes(s), s);
   }
-  assert.equal(SYSTEM_PROMPT.split('글자 수와 상관없이').length - 1, 2); // 일본어 줄과 그 밖의 외국 문자 줄, 옛 규칙 줄은 없앰
+  assert.equal(SYSTEM_PROMPT.split('글자 수와 상관없이').length - 1, 1); // 일본어와 그 밖의 외국 문자를 한 줄로
   assert.match(buildVerifyMessage({}, '초안', [], [], { full: true }), /5\. 외국어/);
+  // 빠진 병기 목록은 보내지 않음 (프로그램이 OCR로 짐작하지 않음)
+  assert.doesNotMatch(buildVerifyMessage({}, '초안', [], [], { full: false, zoomed: true }), /missing_glosses/);
 });

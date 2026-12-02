@@ -1,6 +1,6 @@
 // 누락 경보: OCR에는 있는데 결과에서 빠진 구절을 찾는다 (AI 호출 없음).
 import { diffWords } from './diff.js';
-import { stripForeign, readsAs, HAN, KANA, OTHER, BOX } from './foreign.js';
+import { stripForeign } from './foreign.js';
 
 const squash = (s) => String(s ?? '').replace(/\s+/g, '');
 // 비교에서 빼는 것: 단계 표시, 시각자료·각주 틀, 문장부호,
@@ -78,96 +78,4 @@ export function repeatsPrevEnd(prevText, text) {
   const end = bare(prevText).slice(-20);
   if (end.length < 15) return false;
   return bare(text).slice(0, 120).includes(end);
-}
-
-// ---- 빠진 한자·일본어 병기 ----
-// AI가 이름·제목 뒤에 작게 붙은 병기(오이카와 고헤이及川恒平, 사이토 노부斉藤ノヴ)를 통째로 빠뜨리는 일이 있어
-// OCR과 견준다. 병기는 짧아서 위의 누락 경보(10자 이상)에 걸리지 않는다.
-const F = `${HAN}${KANA}${OTHER}々〆`;
-// OCR의 외국 문자 덩어리 (한 칸 띄어 이어진 것까지 하나로: 海や山の神様たち ここでも今でもない話)
-const FOREIGN_RUN = new RegExp(`[${F}]+(?:[ ・·][${F}]+)*`, 'g');
-const HAS_KANA = new RegExp(`[${KANA}${OTHER}]`);
-const HANGUL_BEFORE = /([가-힣]+) ?$/;
-// 한글 낱말 바로 뒤(괄호·띄어쓰기 건너)에 병기나 □□가 있음
-const GLOSS_AFTER = new RegExp(`^[ (]*[${F}□]`);
-// OCR이 줄표·획을 한자로 잘못 읽은 것
-const NOISE = /^[一丨丶ノ丿乀卜ー]+$/;
-
-/** 두 한자 덩어리가 반 이상 같은 글자인지 (OCR이 작은 한자를 한두 자 틀리게 읽는 것 감안) */
-function similarHan(a, b) {
-  const bs = [...b];
-  const common = [...a].filter((c) => bs.includes(c)).length;
-  return common >= Math.ceil([...a].length / 2) && Math.abs([...a].length - bs.length) <= 1;
-}
-
-/**
- * OCR에 있는 한자·일본어(가나)·그 밖의 외국 문자 병기 가운데 결과에 없는 것.
- * 결과에 원문 글자가 있거나, OCR에서 앞에 붙어 있던 한글 낱말 뒤에 괄호·외국 문자·□□가 있으면 있는 것으로 본다.
- * @returns {{before: string, foreign: string, kana: boolean, next: string, snippet: string}[]}
- *   before: OCR에서 바로 앞(붙었거나 한 칸)의 한글 낱말, kana: 가나 등이 들어 있어 □□로 쓸 것, next: OCR에서 바로 뒤 글자
- */
-export function findMissingGlosses(ocr, result) {
-  const src = String(ocr ?? '').normalize('NFC');
-  const res = String(result ?? '').normalize('NFC');
-  const edges = edgeLines(src);
-  const resHan = res.match(new RegExp(`[${HAN}]+`, 'g')) || [];
-  const out = [];
-  const seen = new Set();
-  for (const m of src.matchAll(FOREIGN_RUN)) {
-    const foreign = m[0];
-    const compact = foreign.replace(/[ ・·]/g, '');
-    if (NOISE.test(compact) || seen.has(foreign)) continue;
-    const lineStart = src.lastIndexOf('\n', m.index) + 1;
-    const lineEnd = src.indexOf('\n', m.index);
-    if (edges.includes(src.slice(lineStart, lineEnd === -1 ? undefined : lineEnd).trim())) continue; // 머리말·꼬리말
-    const before = (HANGUL_BEFORE.exec(src.slice(Math.max(lineStart, m.index - 30), m.index)) || [])[1] || '';
-    const kana = HAS_KANA.test(foreign);
-    // 한 글자 한자는 앞 한글과 음이 같은 병기(인仁)만 본다 (OCR 잡음이 많음)
-    if (!kana && compact.length < 2 && !(before && readsAs(compact, before.slice(-1)))) continue;
-    if (res.includes(foreign) || res.includes(compact)) continue;
-    if (!kana && resHan.some((r) => similarHan(compact, r))) continue;
-    if (before) {
-      let at = res.indexOf(before);
-      if (at === -1) continue; // 앞 낱말이 바뀌어 자리를 못 찾으면 보지 않는다 (위의 누락 경보 몫)
-      let ok = false;
-      for (; at !== -1; at = res.indexOf(before, at + 1)) {
-        if (GLOSS_AFTER.test(res.slice(at + before.length, at + before.length + 4))) { ok = true; break; }
-      }
-      if (ok) continue;
-    } else if (kana && res.includes(BOX)) continue; // 앞 낱말 없이 홀로 쓴 일본어: □□가 하나라도 있으면 됨
-    seen.add(foreign);
-    const next = src.slice(m.index + foreign.length, m.index + foreign.length + 3).replace(/\s+/g, '');
-    out.push({ before, foreign, kana, next, snippet: before ? `${before}${foreign}` : foreign });
-  }
-  return out;
-}
-
-/**
- * 빠진 일본어(가나 등) 병기를 안내서대로 한글 낱말 바로 뒤에 (□□)로 넣는다.
- * 같은 낱말이 여러 번 나오면 OCR에서 바로 뒤에 오던 글자가 같은 곳 하나일 때만 넣는다. 한자 병기는 OCR이 틀리게 읽을 수 있어 넣지 않는다.
- * @returns {{text: string, restored: object[], left: object[]}}
- */
-export function restoreKanaGlosses(text, missing) {
-  let t = String(text ?? '');
-  const restored = [];
-  const left = [];
-  for (const g of missing) {
-    if (!g.kana || !g.before) { left.push(g); continue; }
-    const spots = [];
-    for (let at = t.indexOf(g.before); at !== -1; at = t.indexOf(g.before, at + 1)) {
-      const end = at + g.before.length;
-      if (GLOSS_AFTER.test(t.slice(end, end + 4))) continue;
-      const after = t.slice(end, end + 3).replace(/\s+/g, '');
-      let score = 0;
-      while (score < g.next.length && after[score] === g.next[score]) score++;
-      if (!score && /[가-힣]/.test(t[end] || '')) continue; // 더 긴 낱말의 앞부분 (노부 → 노부부)
-      spots.push({ end, score });
-    }
-    const best = Math.max(-1, ...spots.map((s) => s.score));
-    const top = spots.filter((s) => s.score === best);
-    if (top.length !== 1) { left.push(g); continue; }
-    t = `${t.slice(0, top[0].end)}(${BOX})${t.slice(top[0].end)}`;
-    restored.push(g);
-  }
-  return { text: t, restored, left };
 }
