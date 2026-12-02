@@ -23,3 +23,9 @@ test('열어 본 때와 쪽을 넣은 때 중 늦은 때 기준', () => {
   assert.equal(lastUsed(null), 0);
   assert.equal(BOOK_MAX_AGE_MS, 48 * H);
 });
+
+test('기기에서 함께 쓰는 목차(toc:책번호)도 2일 동안 안 쓰면 지움', () => {
+  const now = Date.now();
+  const all = { 'toc:7': { toc: '@@1 가', lastOpened: now - 72 * 3600e3 }, 'toc:8': { toc: '@@1 나', lastOpened: now } };
+  assert.deepEqual(staleBookKeys(all, now), ['toc:7']);
+});

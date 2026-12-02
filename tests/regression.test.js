@@ -203,10 +203,8 @@ test('각주: 짝을 못 찾은 표시를 사실대로 (배정 범위 끝 / 범�
     },
     links: [{ label: '각주2', from: 10, to: 11, done: true }],
   };
-  assert.equal(markUnlinked(book), 2);
-  assert.match(book.pages[10].issues[0].text, /이어 붙임/, '이은 것은 그대로');
-  assert.match(book.pages[11].issues[0].text, /각주5 설명을 다음 쪽에서 찾지 못함/);
-  assert.match(book.pages[12].issues[0].text, /배정 범위 밖\(다음 쪽\)/);
+  assert.equal(markUnlinked(book), 3, '다음 쪽 설명 표시는 이었든 못 이었든 지움 (이을 것은 "쪽을 넘는 각주" 목록에 나옴)');
+  assert.deepEqual([10, 11, 12].map((p) => book.pages[p].issues.length), [0, 0, 0]);
   const b2 = { pages: { 30: { issues: [{ text: '[주석] 앞쪽 각주9의 설명 (자동 모드 끝에 앞쪽으로 옮김)' }] } } };
   markUnlinked(b2);
   assert.match(b2.pages[30].issues[0].text, /각주9 번호가 배정 범위 밖\(앞쪽\)/);

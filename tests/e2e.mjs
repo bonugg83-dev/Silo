@@ -335,10 +335,18 @@ assert.equal(tocCalls, 1);
 assert.deepEqual(tocPagesFetched, [1, 2]);
 await panel.click('#tgToc');
 assert.match(await panel.inputValue('#tocText'), /@@\[06\./);
+// 목차는 기기에서 계정과 상관없이 함께 씀: 이 계정의 책 기록에서 목차를 지워도(다른 계정처럼) 다시 읽지 않고 함께 쓰는 목차를 씀
+{
+  const k = `book:${pidA}:23584`;
+  const st = await panel.evaluate((k) => chrome.storage.local.get([k, 'toc:23584']), k);
+  assert.match(st['toc:23584']?.toc || '', /@@\{1\. 풀잎 145/, '기기 목차에 저장됨');
+  await panel.evaluate(([k, b]) => chrome.storage.local.set({ [k]: b }), [k, { ...st[k], toc: null, tocNotes: '', tocVersion: 0 }]);
+}
 await fix();
 await panel.waitForFunction(() => document.querySelector('#notes').textContent.includes('2차 검증') && !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
 assert.match(apiCalls.at(-2).body.system[1].text, /@@\{1\. 풀잎 145/);
 assert.equal(apiCalls.at(-1).body.system[1].text, apiCalls.at(-2).body.system[1].text, '2차 검증도 같은 책 블록(캐시)');
+assert.equal(tocCalls, 1, '함께 쓰는 목차가 있어 목차를 다시 읽지 않음');
 
 // 5. 복붙하기 (저장은 하지 않음): 흰 물이 차오름
 await panel.click('#btnApply');
@@ -461,7 +469,7 @@ await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-ro
 assert.deepEqual(await panel.$$eval('#reviewPages .rv-pg', (a) => a.map((x) => x.textContent)), ['151쪽', '152쪽', '153쪽']);
 assert.deepEqual(await panel.$$eval('#reviewPages .rv-row', (a) => a.map((r) => r.className.match(/\bt\d\b/)[0])), ['t1', 't2', 't3'], '152쪽(미주만)은 노랑');
 const book152 = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${pidA}:23584`))[`book:${pidA}:23584`].pages[152];
-assert.deepEqual(book152.issues.map((x) => [x.cls, x.text]), [['warn', '[주석] 다음 쪽에 미주가 보이지 않음'], ['warn', '[주석] 미주1 설명을 다음 쪽에서 찾지 못함']]);
+assert.deepEqual(book152.issues.map((x) => [x.cls, x.text]), [['warn', '[주석] 다음 쪽에 미주가 보이지 않음']], '모델이 단 주석 표시만 남고, 각주 잇기가 달던 "설명을 다음 쪽에서 찾지 못함"은 없음');
 await panel.click('#sortMenu [data-order="desc"]');
 await panel.waitForFunction(() => [...document.querySelectorAll('#reviewPages .rv-pg')].pop().textContent === '151쪽');
 if (process.env.SHOTS) { await panel.screenshot({ path: process.env.SHOTS }); }
