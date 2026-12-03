@@ -932,6 +932,10 @@ const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 
 const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey || unlocked?.gkey || '' });
 /** 한도에 걸린 AI를 쉬게 할 끝 시각 (이 창에서만 기억) */
 const limitedUntil = {};
+/** 그 AI를 왜 쉬게 했는지 (메모 문구용): '한도에 걸려서' | '답이 늦어서' | '바빠서' */
+const restWhy = {};
+/** 넘긴 까닭: 한도가 아닌데 '한도'라고 하지 않게 */
+const switchWhy = (e) => (e?.status === 504 ? '답이 늦어서' : [500, 502, 503, 529].includes(e?.status) ? '바빠서' : '한도에 걸려서');
 /** 이번에 쓸 AI 순서: 먼저 쓸 AI → 다른 AI (키 없는 AI는 빠짐, 한도로 쉬는 AI는 뒤로) */
 const aiPlan = () => aiOrder(applyTier(settings, myTier()), keysNow(), limitedUntil);
 /** 키가 하나라도 있으면 그 키 (교정을 시작할 수 있는지 볼 때) */
@@ -947,8 +951,10 @@ function aiNote(ai) {
   if (ai.provider === settings.priority) return '';
   const name = MODELS.find((m) => m.id === ai.model)?.label.split(' · ')[0] || ai.model;
   const first = AI_NAME[settings.priority];
-  if (ai.switchedFrom) return `${AI_NAME[ai.switchedFrom]} 한도에 걸려서 이 쪽은 ${name}로 처음부터 다시 교정했어요.`;
-  return keysNow()[settings.priority] ? `${first}가 한도에 걸려 쉬는 중이라 이 쪽은 ${name}로 교정했어요.` : `${first} 키가 없어서 이 쪽은 ${name}로 교정했어요.`;
+  if (ai.switchedFrom) return `${AI_NAME[ai.switchedFrom]} ${restWhy[ai.switchedFrom] || '한도에 걸려서'} 이 쪽은 ${name}로 처음부터 다시 교정했어요.`;
+  const why = restWhy[settings.priority];
+  const resting = !why || why === '한도에 걸려서' ? `${first}가 한도에 걸려 쉬는 중이라` : `${first}가 조금 전 ${why} 잠시 쉬는 중이라`;
+  return keysNow()[settings.priority] ? `${resting} 이 쪽은 ${name}로 교정했어요.` : `${first} 키가 없어서 이 쪽은 ${name}로 교정했어요.`;
 }
 async function withAi(task, { onSwitch } = {}) {
   const plan = aiPlan();
@@ -961,6 +967,7 @@ async function withAi(task, { onSwitch } = {}) {
     } catch (e) {
       if (!isLimitError(e) || i === plan.length - 1) throw e;
       limitedUntil[ai.provider] = Date.now() + limitRestMs(e);
+      restWhy[ai.provider] = switchWhy(e);
       from = ai.provider;
       onSwitch?.(ai, plan[i + 1], e);
     }
@@ -1632,7 +1639,7 @@ async function ensureToc(tab, info, book, signal) {
       });
       addCost(estimateCostUsd(ai.model, r.usage));
       return r;
-    }, { onSwitch: (a, b) => status(`${AI_NAME[a.provider]} 한도에 걸려서 목차를 ${AI_NAME[b.provider]}로 다시 읽는 중`) });
+    }, { onSwitch: (a, b, e) => status(`${AI_NAME[a.provider]} ${switchWhy(e)} 목차를 ${AI_NAME[b.provider]}로 다시 읽는 중`) });
     if (!/@@/.test(rt.result.toc || '')) throw new Error('정리 결과에 단계 표시가 없음');
     book.toc = rt.result.toc.trim();
     book.tocNotes = rt.result.notes || '';
@@ -1873,7 +1880,7 @@ async function analyze() {
   };
   return withAi(page, {
     // 한도에 걸리면 이 쪽에서 하던 것을 버리고 다음 AI로 처음부터 (이미 쓴 비용은 기록돼 있음)
-    onSwitch: (a, b) => status(`${AI_NAME[a.provider]} 한도에 걸려서 이 쪽을 ${AI_NAME[b.provider]}로 처음부터 다시 교정하는 중`),
+    onSwitch: (a, b, e) => status(`${AI_NAME[a.provider]} ${switchWhy(e)} 이 쪽을 ${AI_NAME[b.provider]}로 처음부터 다시 교정하는 중`),
   });
 }
 
