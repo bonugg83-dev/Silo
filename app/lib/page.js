@@ -395,3 +395,33 @@ export function pageMypickLogout() {
   }, 50);
   return { ok: true };
 }
+
+/**
+ * 지금 로그인된 마이픽 아이디 읽기 (사이트 창에서 실행). {id: 읽은 아이디 또는 '', hasBound: 화면에 묶인 아이디가 보이는지}
+ * 마이픽 화면 모양을 정확히 몰라서 몇 군데(첫 화면, 마이페이지, 회원정보 수정)를 읽어
+ * 아이디 칸(input name=user_id 등의 value), "아이디 : xxx" 꼴, "xxx님"을 찾는다. 못 찾으면 id는 ''.
+ */
+export async function pageMypickWho(bound) {
+  const urls = ['/', '/mypage/book.html', '/member/modify.html', '/mypage/modify.html', '/member/member_modify.html', '/mypage/info.html', '/member/mypage.html'];
+  const esc = (x) => String(x || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundRe = bound ? new RegExp('(^|[^A-Za-z0-9_.@-])' + esc(bound) + '($|[^A-Za-z0-9_.@-])', 'i') : null;
+  let hasBound = false;
+  for (const u of urls) {
+    let h = '';
+    try {
+      const res = await fetch(u, { credentials: 'include' });
+      if (!res.ok || (res.redirected && /member\/login/i.test(res.url))) continue;
+      h = await res.text();
+    } catch { continue; }
+    const doc = new DOMParser().parseFromString(h, 'text/html');
+    for (const s of doc.querySelectorAll('script, style')) s.remove();
+    const inp = doc.querySelector('input[name="user_id"][value], input[name="userid"][value], input[name="mem_id"][value], input[name="id"][readonly][value]');
+    const fromInput = inp && inp.getAttribute('value').trim();
+    if (fromInput && !inp.closest('form[action*="login" i]')) return { id: fromInput, hasBound: !!boundRe && boundRe.test(fromInput) };
+    const text = (doc.body && doc.body.textContent || '').replace(/\s+/g, ' ');
+    const m = /아이디\s*[:：]?\s*([A-Za-z0-9_.@-]{3,40})/.exec(text);
+    if (m && !/^(찾기|저장|입력)/.test(m[1])) return { id: m[1], hasBound: !!boundRe && boundRe.test(m[1]) };
+    if (boundRe && boundRe.test(text)) hasBound = true;
+  }
+  return { id: '', hasBound };
+}
