@@ -398,7 +398,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 마이픽 사이트와 사이트가 연 창
     @SuppressLint("SetJavaScriptEnabled")
-    private fun newSiteView(): WebView = WebView(this).apply {
+    private fun newSiteView(): WebView = SiloWebView(this).apply {
         setBackgroundColor(Color.WHITE)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -517,7 +517,7 @@ class MainActivity : Activity() {
     /** 앱 코드(assets)를 여는 웹뷰. 창구(silo_platform.js + SiloNative 다리)를 받는다. tabId: 테스트 화면이면 그 탭 번호, 패널이면 null */
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private fun buildAppView(tabId: Int?): WebView {
-        val web = WebView(this)
+        val web = SiloWebView(this)
         appViews[web] = tabId
         web.setBackgroundColor(if (tabId == null) Color.BLACK else Color.WHITE)
         web.settings.javaScriptEnabled = true
@@ -697,6 +697,7 @@ class MainActivity : Activity() {
             // 이 기기에 저장한 로그인 (Vault.kt). 패널만 쓸 수 있음
             "vault.get" -> if (owner !== panel) fail("권한 없음") else ok(vault.get()?.let { JSONObject.quote(it) } ?: "null")
             "vault.set" -> if (owner !== panel) fail("권한 없음") else try { vault.set(a.optString(0)); ok("null") } catch (e: Exception) { fail("안전 저장소에 쓰지 못했어요: ${e.message}") }
+            "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, "")); ok("null") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }
@@ -721,14 +722,61 @@ class MainActivity : Activity() {
         }, delayMs.coerceIn(0L, 60_000L))
     }
 
+    // ---------------------------------------------------------------- 앱을 내려도 교정 계속 (RunService.kt, SiloWebView.kt)
+    private var keeping = false
+    private var resumed = false
+    private var askedNotify = false
+
+    /**
+     * 패널이 교정을 시작하면 on=true, 끝나거나 멈추면 on=false (doneText: 끝난 이유, 앱을 내려 둔 상태면 알림으로).
+     * 켜는 동안: 알림줄 "Silo 교정 중" 서비스, 웹뷰가 가려져도 보이는 것처럼, 웹뷰 렌더러를 가려져도 중요하게.
+     */
+    private fun keepRunning(on: Boolean, doneText: String) {
+        if (on == keeping) return
+        keeping = on
+        SiloWebView.keepVisible = on
+        val views = tabs.values + appViews.keys
+        for (w in views) {
+            // 웹뷰의 화면 그리기 프로세스(렌더러)가 가려졌을 때 우선순위를 낮추지 않게 (안 그러면 시스템이 얼리거나 끔)
+            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !on)
+            (w as? SiloWebView)?.resync()
+        }
+        val svc = Intent(this, RunService::class.java)
+        if (on) {
+            askNotifyOnce()
+            try { startForegroundService(svc) } catch (e: Exception) { Log.w("Silo", "교정 중 서비스 시작 못 함", e) }
+        } else {
+            stopService(svc)
+            if (!resumed && doneText.isNotBlank()) RunService.doneNotice(this, doneText)
+        }
+    }
+
+    /** 안드로이드 13부터 알림을 띄우려면 한 번 허락받아야 함 (거절해도 교정은 계속 돎, 알림만 안 보임) */
+    private fun askNotifyOnce() {
+        if (askedNotify || Build.VERSION.SDK_INT < 33) return
+        askedNotify = true
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 77)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        // 돌아왔으면 "교정 끝" 알림은 치움 (화면에 결과가 보이므로)
+        getSystemService(android.app.NotificationManager::class.java).cancel(RunService.NOTICE_DONE)
+    }
+
     // ---------------------------------------------------------------- 수명
     override fun onPause() {
         super.onPause()
+        resumed = false
         store.flush()
         CookieManager.getInstance().flush()
     }
 
     override fun onDestroy() {
+        if (keeping) { SiloWebView.keepVisible = false; stopService(Intent(this, RunService::class.java)) }
         for (w in tabs.values) w.destroy()
         panel.destroy()
         super.onDestroy()
