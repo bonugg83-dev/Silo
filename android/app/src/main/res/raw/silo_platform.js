@@ -113,6 +113,8 @@
       onActivated: event('activated'),
     },
     windows: { update: (id, p, done) => cb(Promise.resolve({ id }), done) },
+    // 이 기기에 저장한 로그인: 안드로이드 Keystore로 잠근 글 한 덩어리 (Vault.kt). 패널에서만
+    vault: { get: () => call('vault.get'), set: (text) => call('vault.set', String(text)) },
     scripting: {
       // func 는 바깥 변수를 쓰지 않는 독립 함수(app/lib/page.js)라서 소스 문자열로 넘겨도 된다
       executeScript: ({ target, func, args }, done) =>

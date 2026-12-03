@@ -74,6 +74,7 @@ class MainActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var store: Store
+    private lateinit var vault: Vault
     private lateinit var frame: FrameLayout
     private lateinit var root: LinearLayout
     private lateinit var topBar: LinearLayout
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(filesDir)
+        vault = Vault(filesDir)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
         frame = FrameLayout(this)
@@ -692,6 +694,9 @@ class MainActivity : Activity() {
                 for (w in targets) w.evaluateJavascript(js, null)
                 main.postDelayed({ pendingMsgs.remove(reqId)?.let { resolve(it.owner, it.callId, "null") } }, 120_000)
             }
+            // 이 기기에 저장한 로그인 (Vault.kt). 패널만 쓸 수 있음
+            "vault.get" -> if (owner !== panel) fail("권한 없음") else ok(vault.get()?.let { JSONObject.quote(it) } ?: "null")
+            "vault.set" -> if (owner !== panel) fail("권한 없음") else try { vault.set(a.optString(0)); ok("null") } catch (e: Exception) { fail("안전 저장소에 쓰지 못했어요: ${e.message}") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }

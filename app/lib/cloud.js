@@ -72,7 +72,8 @@ export const fromFields = (f) => Object.fromEntries(Object.entries(f || {}).map(
 
 /** 계정 문서에 올리는 칸 (책 진행·풀린 키는 절대 넣지 않음) */
 // name: 아이디, displayName: 사람 이름 (관리자가 콘솔에서 누구 계정인지 알아보게)
-export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt']; // genc·gmask: Gemini 키(잠금)
+// genc·gmask: Gemini 키(잠금). tier: 계정 등급(premium·basic, 가입 때 서버가 가입 코드로 정함. 없으면 특별 계정)
+export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier'];
 export const pickProfile = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 /** 사람 이름: 앞뒤 빈칸을 없애고 1~20자 */
 export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -136,22 +137,31 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
 
   return {
     fresh,
-    /** 회원가입: 가입 코드가 틀리면 만든 로그인 계정을 바로 지운다 */
-    async signUp({ id, password, code, profile, settings }) {
+    /**
+     * 회원가입: 가입 코드가 틀리면 만든 로그인 계정을 바로 지운다.
+     * tiers: 시도할 등급 순서. 앱은 가입 코드가 어느 등급인지 모르므로(코드는 서버만 앎) 특별 → 일반 순으로
+     * 계정 문서를 만들어 보고, 서버 규칙이 받아 준 등급이 그 계정의 등급이 된다. 돌려주는 세션에 tier가 붙는다.
+     */
+    async signUp({ id, password, code, profile, settings, tiers = ['premium', 'basic'] }) {
       const r = await auth('signUp', { email: await idEmail(id), password: await authPassword(id, password), returnSecureToken: true });
       const s = toSession(r);
       // 로그인 계정에도 이름을 붙여 둔다 (실패해도 가입은 계속: 계정 문서의 displayName이 기준)
       if (profile?.displayName) await auth('update', { idToken: s.idToken, displayName: profile.displayName, returnSecureToken: false }).catch(() => {});
-      try {
-        await call(`${DOCS}/users?documentId=${s.uid}`, json('POST', {
-          fields: toFields({ ...pickProfile(profile), signupCode: (code || '').trim(), settings: settings ? JSON.stringify(pickSettings(settings)) : '' }),
-        }, s.idToken));
-      } catch (e) {
-        await auth('delete', { idToken: s.idToken }).catch(() => {});
-        if (e instanceof CloudError && (e.code === 'PERMISSION_DENIED' || e.code === '403')) throw new CloudError('가입 코드가 맞지 않아요.', 'BAD_CODE');
-        throw e;
+      const denied = (e) => e instanceof CloudError && (e.code === 'PERMISSION_DENIED' || e.code === '403');
+      for (const tier of tiers) {
+        try {
+          await call(`${DOCS}/users?documentId=${s.uid}`, json('POST', {
+            fields: toFields({ ...pickProfile(profile), tier, signupCode: (code || '').trim(), settings: settings ? JSON.stringify(pickSettings(settings)) : '' }),
+          }, s.idToken));
+          return Object.assign(s, { tier });
+        } catch (e) {
+          if (denied(e) && tier !== tiers[tiers.length - 1]) continue; // 다음 등급으로 다시
+          await auth('delete', { idToken: s.idToken }).catch(() => {});
+          if (denied(e)) throw new CloudError('가입 코드가 맞지 않아요.', 'BAD_CODE');
+          throw e;
+        }
       }
-      return s;
+      throw new CloudError('가입 코드가 맞지 않아요.', 'BAD_CODE');
     },
     /** 로그인: 세션과 계정 문서(없으면 null)를 돌려준다 */
     async signIn({ id, password }) {
@@ -164,7 +174,8 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       return d && { profile: pickProfile(d), settings: d.settings ? safeParse(d.settings) : null };
     },
     async saveProfile(s, p) {
-      const { genc, gmask, ...base } = pickProfile(p);
+      // 등급(tier)은 가입할 때 서버가 정한 것: 올리지 않는다 (서버 규칙도 바꾸기를 막음)
+      const { genc, gmask, tier, ...base } = pickProfile(p);
       await patch(s, '', base);
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 나머지 저장은 되게)
       if (genc !== undefined || gmask !== undefined) {

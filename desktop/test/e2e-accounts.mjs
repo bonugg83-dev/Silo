@@ -64,6 +64,20 @@ await sleep(300);
 let b = await bounds();
 assert.equal(b.panel.width, b.win[0], '로그인 전에는 패널이 창 전체');
 assert.equal(b.panel.y, 0, '위쪽 막대 숨김');
+// 이 기기에 저장한 로그인: 앱 본체가 암호화해 vault.bin 에 둠 (평문으로 남지 않음)
+if (!(await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable()))) {
+  // 리눅스 시험 환경(키링 없음): 평문으로 저장하지 않고 알기 쉬운 오류 (윈도는 늘 DPAPI라 됨)
+  const err = await panel.evaluate(() => siloPlatform.vault.set('[]').then(() => '', (e) => e.message));
+  assert.match(err, /안전 저장소/);
+  console.log('✓ 안전 저장소가 없으면 저장하지 않음 (이 환경엔 키링이 없어 암호화 저장은 건너뜀)');
+} else {
+  const back = await panel.evaluate(async () => { await siloPlatform.vault.set('[{"id":"vault-test","pw":"PLAINPW"}]'); return siloPlatform.vault.get(); });
+  assert.equal(back, '[{"id":"vault-test","pw":"PLAINPW"}]', 'vault 저장·읽기');
+  const ud = await app.evaluate(({ app: a }) => a.getPath('userData'));
+  assert.ok(!fs.readFileSync(path.join(ud, 'vault.bin')).toString('latin1').includes('PLAINPW'), 'vault.bin 은 암호화됨');
+  await panel.evaluate(() => siloPlatform.vault.set('[]'));
+  console.log('✓ 이 기기에 저장(vault) 암호화');
+}
 assert.equal(b.site.width, 0, '사이트 숨김');
 if (shots) await panel.screenshot({ path: path.join(shots, 'desk-signup.png') });
 console.log('✓ 시작 모션 → 회원가입 화면 (창 전체)');

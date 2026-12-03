@@ -19,6 +19,7 @@
 |---|---|
 | `app/src/main/java/org/silo/tablet/MainActivity.kt` | 화면 배치, 사이트·팝업 웹뷰, 패널 웹뷰, 플랫폼 창구의 실제 처리 |
 | `app/src/main/java/org/silo/tablet/Store.kt` | 창구 `storage.local`(앱 데이터 폴더의 `storage.json`) / `storage.session`(메모리) |
+| `app/src/main/java/org/silo/tablet/Vault.kt` | 창구 `vault`: 이 기기에 저장한 로그인을 안드로이드 Keystore 키(AES-GCM)로 잠가 `vault.bin`에 둠. 다른 기기·백업에서는 풀리지 않음 |
 | `app/src/main/res/raw/silo_platform.js` | 앱 페이지(패널, 테스트 화면)가 시작되기 전에 넣는 `window.siloPlatform` (모양은 `app/lib/platform.js`). 패널 ↔ 테스트 화면 메시지도 이 다리로 |
 
 - 앱 코드는 APK의 assets로 들어가 `https://appassets.androidplatform.net/assets/`에서 열립니다(테스트 예시 쪽 이미지는 뺌).

@@ -85,6 +85,7 @@
     </div>
     <!-- ① 교정: 모델 · 그 모델의 키 · 쪽당 비용 · 품질 옵션 -->
     <h3 class="sec-h">교정</h3>
+    <p id="tierNote" class="note tier-note hidden">일반 계정이라 회색 항목은 바꿀 수 없어요. Claude Sonnet·Opus 중에서만 고르고, 2차 검증과 확대 보기는 늘 켜져 있고, 쪽 넘김은 50~70초예요.</p>
     <label class="fld-t" for="aiPriority">먼저 쓸 AI</label>
     <select id="aiPriority">
       <option value="claude">Claude 먼저</option>
@@ -106,7 +107,7 @@
       <input type="password" id="changeKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
       <div class="r"><button type="button" id="btnSaveKey" class="pill">키 바꾸기</button></div>
     </div></div>
-    <div class="key-card">
+    <div class="key-card" id="gKeyCard">
       <span class="key-name">Gemini</span>
       <span id="meGKey" class="mono"></span>
       <button type="button" id="btnSetGKey" class="pill sm">키 넣기</button>
@@ -160,7 +161,23 @@
       <span class="opt-t">이름<span class="hint" id="meDisplayName"></span></span>
       <button type="button" id="btnChangeName" class="pill sm">바꾸기</button>
     </div>
-    <label class="opt">안 쓰면 자동 로그아웃<select id="lockAfter" class="sm"></select></label>
+    <div class="opt static">
+      <span class="opt-t">계정 등급<span class="hint" id="meTier"></span></span>
+    </div>
+    <div class="opt static">
+      <span class="opt-t">이 기기에 저장<span class="hint" id="savedInfo"></span></span>
+      <button type="button" id="btnSaveDevice" class="pill sm">저장하기</button>
+    </div>
+    <div id="saveDeviceBox" class="adv"><div class="adv-in">
+      <p class="note">저장하면 로그인 화면 왼쪽 목록에서 누르기만 해도 바로 들어와요. 이 기기를 쓰는 사람은 누구나 눌러서 이 계정(과 API 키)으로 교정할 수 있어요. 비밀번호는 이 기기의 보안 저장소에 잠가 두고, 다른 기기로는 옮겨지지 않아요.</p>
+      <label class="fld" id="saveSiloPwFld">Silo 비밀번호<input type="password" id="saveSiloPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
+      <label class="opt"><span class="opt-t">마이픽도 자동 로그인<span class="hint">Silo에 들어오면 마이픽에도 이 아이디로 로그인해요</span></span><input type="checkbox" id="mypickAuto" class="tg"></label>
+      <div id="mypickBox" class="adv"><div class="adv-in">
+        <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
+        <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
+      </div></div>
+      <div class="r gap6"><button type="button" id="btnForgetDevice" class="pill sm danger hidden">저장 지우기</button><button type="button" id="btnSaveDeviceGo" class="pill">이 기기에 저장</button></div>
+    </div></div>
     <div class="opt static">
       <span class="opt-t">관리자 피드백<span class="hint" id="feedbackInfo"></span></span>
       <button type="button" id="btnFeedback" class="pill sm">가져오기</button>
@@ -180,6 +197,11 @@
 
   <!-- 로그인 · 회원가입: 로그인해야 앱을 쓸 수 있음 -->
   <section id="gate" class="gate scroll" aria-label="로그인">
+    <aside id="savedList" class="saved-list hidden" aria-label="이 기기에 저장된 계정">
+      <h2 class="saved-h">이 기기에 저장된 계정</h2>
+      <p class="note">누르면 바로 들어가요.</p>
+      <div id="savedItems" class="saved-items"></div>
+    </aside>
     <div class="auth-card">
       <svg class="brand auth-brand" viewBox="0 -970 2005 1230" role="img" aria-label="Silo"><path class="ink" d="M502 -718 526 -771H559L569 -550H525Q475 -721 332 -721Q280 -721 251 -695.5Q222 -670 222 -626Q222 -596 241 -572.5Q260 -549 288.5 -532Q317 -515 367 -490Q439 -454 484.5 -423.5Q530 -393 563 -342.5Q596 -292 596 -218Q596 -154 560 -102.5Q524 -51 462 -21Q400 9 324 9Q277 9 233 -3Q189 -15 139 -41L104 0H73L53 -256L95 -263Q127 -150 180.5 -99.5Q234 -49 322 -49Q386 -49 423.5 -79.5Q461 -110 461 -163Q461 -193 441.5 -216Q422 -239 392 -256Q362 -273 309 -299Q234 -334 186 -365Q138 -396 104 -446.5Q70 -497 70 -569Q70 -629 103.5 -677Q137 -725 195.5 -752.5Q254 -780 326 -780Q428 -780 502 -718ZM991 0H671V-35L756 -55V-441L671 -468V-492L890 -540H911V-55L991 -35ZM1344 0H1024V-35L1109 -55V-731L1024 -758V-782L1243 -830H1264V-55L1344 -35ZM1969 -265Q1969 -188 1935.5 -125.5Q1902 -63 1837.5 -26.5Q1773 10 1684 10Q1595 10 1530.5 -26.5Q1466 -63 1432.5 -125.5Q1399 -188 1399 -265Q1399 -342 1432.5 -404.5Q1466 -467 1530.5 -503.5Q1595 -540 1684 -540Q1773 -540 1837.5 -503.5Q1902 -467 1935.5 -404.5Q1969 -342 1969 -265ZM1684 -41Q1749 -41 1775 -108Q1801 -175 1801 -265Q1801 -355 1775.5 -421.5Q1750 -488 1684 -488Q1618 -488 1592.5 -421.5Q1567 -355 1567 -265Q1567 -174 1592.5 -107.5Q1618 -41 1684 -41Z"/><path class="dot" d="M832 -780Q872 -780 896.5 -755.5Q921 -731 921 -697Q921 -664 897.5 -639.5Q874 -615 832 -615Q792 -615 769 -639.5Q746 -664 746 -697Q746 -731 769.5 -755.5Q793 -780 832 -780Z"/></svg>
 

@@ -307,3 +307,72 @@ export async function pageFetchMyFeedback(known = {}) {
   }
   return { lists, pops, counts };
 }
+
+// ---------- 마이픽 자동 로그인 (이 기기에 저장한 마이픽 아이디·비밀번호로) ----------
+
+/** 마이픽 로그인 상태 {loggedIn, loginPage} (사이트 창에서 실행). 마이페이지를 읽어 보고 로그인 화면으로 가면 로그아웃 상태 */
+export async function pageMypickState() {
+  const loginPage = /\/member\/login/i.test(location.pathname) || !!document.querySelector('input[type="password"]');
+  try {
+    const res = await fetch('/mypage/book.html', { credentials: 'include' });
+    const h = await res.text();
+    const out = (res.redirected && /member\/login/i.test(res.url))
+      || (/member\/login|name="user_id"|로그인\s*<\/h/i.test(h) && !/feed_btn|봉사실적/.test(h));
+    return { loggedIn: !out, loginPage };
+  } catch (e) {
+    return { loggedIn: false, loginPage, error: String((e && e.message) || e) };
+  }
+}
+
+/** 사이트 창을 다른 주소로 (마이픽 로그인 화면으로 갈 때) */
+export function pageOpenUrl(url) {
+  setTimeout(() => { location.href = url; }, 50);
+  return { ok: true };
+}
+
+/**
+ * 마이픽 로그인 화면에 아이디·비밀번호를 넣고 로그인 버튼을 누른다 (사이트 창에서 실행).
+ * 로그인 화면 모양을 몰라도 되게: 비밀번호 칸을 찾고, 그 칸을 감싼 폼(없으면 글 칸이 같이 든 가장 가까운 상자)에서
+ * 아이디 칸(user_id 또는 비밀번호 칸 앞의 글 칸), "로그인 상태 유지" 체크, 로그인 버튼을 찾는다.
+ * 쪽이 넘어가도 답을 잃지 않게 버튼은 잠깐 뒤에 누른다.
+ */
+export function pageMypickLogin(id, pw) {
+  const pwEl = [...document.querySelectorAll('input[type="password"]')].find((x) => x.offsetParent !== null)
+    || document.querySelector('input[type="password"]');
+  if (!pwEl) return { ok: false, error: '마이픽 로그인 칸을 찾지 못했어요.' };
+  const isText = (x) => /^(text|email|tel|)$/i.test(x.getAttribute('type') || '') && !x.disabled;
+  let scope = pwEl.form;
+  if (!scope) {
+    scope = pwEl.parentElement;
+    while (scope && scope !== document.body && ![...scope.querySelectorAll('input')].some(isText)) scope = scope.parentElement;
+    scope = scope || document.body;
+  }
+  const texts = [...scope.querySelectorAll('input')].filter(isText);
+  const before = texts.filter((x) => x.compareDocumentPosition(pwEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const idEl = scope.querySelector('input[name="user_id"]') || before[before.length - 1] || texts[0];
+  if (!idEl) return { ok: false, error: '마이픽 아이디 칸을 찾지 못했어요.' };
+  const setVal = (el, v) => {
+    const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    d.set.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  setVal(idEl, id);
+  setVal(pwEl, pw);
+  const labelOf = (c) => ((c.closest('label') && c.closest('label').textContent) || '')
+    + ((c.id && document.querySelector('label[for="' + c.id + '"]') && document.querySelector('label[for="' + c.id + '"]').textContent) || '');
+  const keep = [...scope.querySelectorAll('input[type="checkbox"]')].find((c) => /유지|자동\s*로그인/.test(labelOf(c)));
+  if (keep && !keep.checked) keep.click();
+  const words = (b) => [b.textContent, b.value, b.alt, b.title, ...[...b.querySelectorAll('img')].map((i) => i.alt)]
+    .filter(Boolean).join('').replace(/\s+/g, '');
+  const btn = scope.querySelector('button[type="submit"], input[type="submit"], input[type="image"]')
+    || (pwEl.form && pwEl.form.querySelector('button:not([type])'))
+    || [...scope.querySelectorAll('button, a, input[type="button"], [onclick]')]
+      .find((b) => /로그인|login/i.test(words(b)) && !/회원|가입|찾기|join|find/i.test(words(b)));
+  setTimeout(() => {
+    if (btn) btn.click();
+    else if (pwEl.form) { if (pwEl.form.requestSubmit) pwEl.form.requestSubmit(); else pwEl.form.submit(); }
+    else pwEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+  }, 80);
+  return { ok: true, how: btn ? 'button' : 'form' };
+}

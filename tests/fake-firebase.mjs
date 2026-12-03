@@ -1,7 +1,9 @@
 // e2e용 가짜 Firebase (로그인 + 저장소 REST 일부). context.route 로 googleapis 주소를 가로챈다.
 // 진짜 서버 규칙처럼 가입 코드가 맞아야 계정 문서를 만들 수 있다.
+// code: 글자 하나면 특별(A) 코드만, {premium, basic} 이면 A·B 코드 (등급 tier 가 코드와 맞아야 만들어짐)
 // saved: 앞에서 dump() 한 값 (데스크톱 앱을 껐다 켜도 계정이 남게)
 export function fakeFirebase(code = 'TESTCODE', saved = null) {
+  const codes = typeof code === 'string' ? { premium: code } : code;
   const users = new Map(saved?.users || []); // email -> {uid, password}
   const docs = new Map(saved?.docs || []); // path -> fields
   const tokens = new Map(saved?.tokens || []); // token -> uid
@@ -67,7 +69,8 @@ export function fakeFirebase(code = 'TESTCODE', saved = null) {
       }
       if (p === '/users' && method === 'POST') {
         const id = u.searchParams.get('documentId');
-        if (id !== uid || body.fields.signupCode?.stringValue !== code) return deny;
+        const tier = body.fields.tier?.stringValue;
+        if (id !== uid || !tier || !codes[tier] || body.fields.signupCode?.stringValue !== codes[tier]) return deny;
         docs.set(`/users/${id}`, body.fields);
         return { status: 200, body: { fields: body.fields } };
       }
@@ -77,7 +80,13 @@ export function fakeFirebase(code = 'TESTCODE', saved = null) {
       }
       if (!p.startsWith(`/users/${uid}`)) return deny;
       if (method === 'GET') return docs.has(p) ? { status: 200, body: { fields: docs.get(p) } } : err(404, 'not found', 'NOT_FOUND');
-      if (method === 'PATCH') { docs.set(p, { ...(docs.get(p) || {}), ...body.fields }); return { status: 200, body: {} }; }
+      if (method === 'PATCH') {
+        const before = docs.get(p) || {};
+        // 등급·가입 코드는 바꿀 수 없음 (진짜 규칙과 같게)
+        for (const k of ['tier', 'signupCode']) if (k in body.fields && JSON.stringify(body.fields[k]) !== JSON.stringify(before[k])) return deny;
+        docs.set(p, { ...before, ...body.fields });
+        return { status: 200, body: {} };
+      }
       if (method === 'DELETE') { docs.delete(p); return { status: 200, body: {} }; }
     }
     return err(404, 'unknown', 'NOT_FOUND');
