@@ -33,7 +33,7 @@ import {
   bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
-import { tierOf, applyTier, tierKeys, LOCKED_INPUTS, BASIC_MODELS, TIER_LABEL } from './lib/tier.js';
+import { tierOf, applyTier, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
 import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
 import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from './lib/avatars.js';
 
@@ -153,8 +153,8 @@ async function setLockState(on) {
 async function openProfile(p, apiKey, ses = null, gkey = '') {
   unlocked = { pid: p.id, key: apiKey, gkey, lastUsed: Date.now() };
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
-  if (tierOf(p) === 'basic') settings = applyTier(settings, 'basic'); // 일반 계정: 고정값 (Claude만, 2차 검증·확대 켬, 50~70초)
-  else if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
+  if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
+  settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 40~60초
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
@@ -380,9 +380,6 @@ function paintTierLocks() {
     (el.closest('.opt') || el).classList.toggle('locked', basic);
     document.querySelector(`label[for="${id}"]`)?.classList.toggle('locked', basic);
   }
-  // 일반 계정: 2순위 AI와 Gemini 키는 아예 안 보임 (Claude 1순위만)
-  $('ai2Row').classList.toggle('hidden', basic);
-  $('gemKeyArea').classList.toggle('hidden', basic);
 }
 
 // 로그인 · 회원가입 화면 (로그인해야 앱을 쓸 수 있음)
@@ -466,10 +463,10 @@ async function signup() {
   let ses;
   try {
     // 일반(B) 가입 코드는 Claude 키가 있어야 함: Gemini 키만 있으면 특별 계정으로만 시도
-    ses = await cloud.signUp({ id: name, password: pw, code, profile: p, settings, tiers: apiKey ? ['premium', 'basic'] : ['premium'] });
+    ses = await cloud.signUp({ id: name, password: pw, code, profile: p, settings, tiers: ['premium', 'basic'] });
   } catch (e) {
     $('gateMsg').textContent = e instanceof OfflineError ? NEED_NET
-      : e.code === 'BAD_CODE' && !apiKey ? '가입 코드가 맞지 않아요. 일반 가입 코드로 가입하려면 Claude 키(sk-ant-…)가 있어야 해요.' : e.message;
+      : e.message;
     return;
   }
   p.id = p.uid = ses.uid;
@@ -708,7 +705,7 @@ const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey 
 /** 한도에 걸린 AI를 쉬게 할 끝 시각 (이 창에서만 기억) */
 const limitedUntil = {};
 /** 이번에 쓸 AI 순서: 먼저 쓸 AI → 다른 AI (키 없는 AI는 빠짐, 한도로 쉬는 AI는 뒤로) */
-const aiPlan = () => aiOrder(applyTier(settings, myTier()), tierKeys(keysNow(), myTier()), limitedUntil);
+const aiPlan = () => aiOrder(applyTier(settings, myTier()), keysNow(), limitedUntil);
 /** 키가 하나라도 있으면 그 키 (교정을 시작할 수 있는지 볼 때) */
 function activeKey() {
   return aiPlan()[0]?.key || '';
@@ -946,12 +943,11 @@ async function clearPhoto() {
   msg('settingsMsg', '기본 그림으로 바꿨어요.');
 }
 
-/** 1순위·2순위 AI 고르기 칸. 일반 계정은 1순위에 Sonnet·Opus만 */
+/** 1순위·2순위 AI 고르기 칸 */
 function fillAiSelects() {
-  const basic = myTier() === 'basic';
   const s1 = $('ai1');
   s1.innerHTML = '';
-  for (const m of MODELS.filter((x) => !basic || BASIC_MODELS.includes(x.id))) s1.add(new Option(m.label, m.id));
+  for (const m of MODELS) s1.add(new Option(m.label, m.id));
   s1.value = settings.model;
   const other = settings.priority === 'gemini' ? 'claude' : 'gemini';
   const s2 = $('ai2');

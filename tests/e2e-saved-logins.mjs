@@ -1,5 +1,5 @@
 // 이 기기에 저장한 로그인과 계정 등급 테스트 (가짜 Firebase, 가짜 마이픽 로그인 화면).
-// - A 코드 = 특별 계정(설정 다 바꿈), B 코드 = 일반 계정(Sonnet·Opus만, 2차 검증·확대 켬, 50~70초, Gemini 안 씀, 회색)
+// - A 코드 = 특별 계정, B 코드 = 일반 계정(설정은 다 바꾸고 쪽 넘김만 40~60초 고정, 회색)
 // - 설정 → 이 기기에 저장 (마이픽 아이디·비밀번호 같이) → 로그인 화면 왼쪽 목록 → 누르면 Silo와 마이픽 둘 다 로그인
 // - 목록에서 누구나 지울 수 있음
 // 실행: node tests/e2e-saved-logins.mjs  (SHOTS=폴더 를 주면 스크린숏)
@@ -83,17 +83,15 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 assert.equal(docOf('basic1').tier.stringValue, 'basic', '서버에 일반 등급');
 let st = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(st.profiles[0].tier, 'basic');
-assert.deepEqual([st.settings.priority, st.settings.verify, st.settings.zoom, st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], ['claude', true, true, true, 50, 70]);
+assert.deepEqual([st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], [true, 40, 60], '일반 계정은 쪽 넘김 40~60초');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-for (const id of ['verify', 'zoom', 'pacing', 'paceMinSec', 'paceMaxSec']) {
-  assert.ok(await panel.isDisabled(`#${id}`), `${id} 잠김`);
-}
-assert.ok(!(await panel.isVisible('#ai2Row')), '일반 계정은 2순위 AI가 안 보임');
-assert.ok(!(await panel.isVisible('#gemKeyArea')), '일반 계정은 Gemini 키 칸도 안 보임');
-assert.deepEqual(await panel.$$eval('#ai1 option', (o) => o.map((x) => x.value)), ['claude-opus-5-5', 'claude-sonnet-5-5'], 'Sonnet·Opus만');
-assert.ok(!(await panel.isDisabled('#ai1')), 'Sonnet·Opus 사이는 고를 수 있음');
-assert.ok(!(await panel.isDisabled('#autoVisuals')), '나머지는 각자');
+for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(await panel.isDisabled(`#${id}`), `${id} 잠김`);
+for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
+assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');
+assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2, '모델도 다 고름');
+assert.equal(await panel.inputValue('#paceMinSec'), '40');
+assert.equal(await panel.inputValue('#paceMaxSec'), '60');
 assert.match(await panel.textContent('#meSub'), /일반 계정/);
 assert.equal(await panel.textContent('#claudeKeyState'), '키 유효', '키 글자 대신 상태만');
 assert.ok(!(await panel.textContent('#settings')).includes('TESTKEY'));
