@@ -73,7 +73,8 @@ export const fromFields = (f) => Object.fromEntries(Object.entries(f || {}).map(
 /** 계정 문서에 올리는 칸 (책 진행·풀린 키는 절대 넣지 않음) */
 // name: 아이디, displayName: 사람 이름 (관리자가 콘솔에서 누구 계정인지 알아보게)
 // genc·gmask: Gemini 키(잠금). tier: 계정 등급(premium·basic, 가입 때 서버가 가입 코드로 정함. 없으면 특별 계정)
-export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier'];
+// photo: 프로필 사진(작은 data URL), avatar: 기본 그림 파일 이름 (lib/avatars.js). 따로 올림(setPhoto)
+export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier', 'photo', 'avatar'];
 export const pickProfile = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 /** 사람 이름: 앞뒤 빈칸을 없애고 1~20자 */
 export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -175,7 +176,8 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
     },
     async saveProfile(s, p) {
       // 등급(tier)은 가입할 때 서버가 정한 것: 올리지 않는다 (서버 규칙도 바꾸기를 막음)
-      const { genc, gmask, tier, ...base } = pickProfile(p);
+      // 사진은 클 수 있어서 바뀔 때만 따로 올림 (setPhoto)
+      const { genc, gmask, tier, photo, avatar, ...base } = pickProfile(p);
       await patch(s, '', base);
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 나머지 저장은 되게)
       if (genc !== undefined || gmask !== undefined) {
@@ -187,6 +189,8 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       await patch(s, '', { displayName });
       await auth('update', { idToken: s.idToken, displayName, returnSecureToken: false }).catch(() => {});
     },
+    /** 프로필 사진·기본 그림 저장 (어느 기기에서나 보이게) */
+    setPhoto: (s, { photo = '', avatar = '' }) => patch(s, '', { photo, avatar }),
     saveSettings: (s, settings) => patch(s, '', { settings: JSON.stringify(pickSettings(settings)) }),
     /** 비밀번호 바꾸기 (로그인 비밀번호와 키 잠금을 같이) */
     async changePassword(s, { id, password, enc, genc }) {

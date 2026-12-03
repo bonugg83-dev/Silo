@@ -120,7 +120,7 @@ assert.equal(again.profiles[0].monthlyLimit, 1, '월 한도도 따라옴');
 assert.equal(again.settings.model, 'claude-opus-5-5', '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
-assert.match(await panel.textContent('#meKey'), /OLDKEY|sk-ant-a/);
+assert.notEqual(await panel.textContent('#claudeKeyState'), '키 없음');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
 
@@ -174,6 +174,8 @@ await panel.waitForFunction(() => [...document.querySelectorAll('#costMonth')].s
 // 계정 지우기: 온라인 계정도 지움
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(700);
+assert.ok(!(await panel.isVisible('#btnDeleteProfile')), '계정 지우기는 ▸ 안에 숨어 있음');
+await panel.click('.fold[data-fold="deleteBox"]');
 await panel.click('#btnDeleteProfile');
 // 브라우저 confirm 대신 앱 안 확인 창: 취소가 먼저 포커스, 빨간 지우기
 await panel.waitForSelector('#askDlg[open]');
@@ -213,8 +215,8 @@ assert.match(gst.settings.model, /^gemini-/, 'Gemini 모델로 시작');
 assert.ok(!JSON.stringify([...fb.docs.values()]).includes(GKEY), '서버에도 잠긴 키만');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-assert.equal(await panel.textContent('#meKey'), '없음');
-assert.equal(await panel.textContent('#btnChangeKey'), '키 넣기');
+assert.equal(await panel.textContent('#claudeKeyState'), '키 없음');
+await panel.click('.fold[data-fold="gKeyBox"]');
 await panel.click('#btnDelGKey');
 await panel.waitForFunction(() => /하나는 있어야/.test(document.querySelector('#settingsMsg').textContent));
 await panel.click('#btnLogout');

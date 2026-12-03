@@ -31,3 +31,9 @@ test('일반 계정은 Gemini 키가 있어도 쓰지 않음', () => {
   assert.deepEqual(plan.map((x) => x.provider), ['claude']);
   assert.deepEqual(aiOrder({}, tierKeys(keys, 'premium')).map((x) => x.provider), ['claude', 'gemini']);
 });
+
+test('2순위 AI 없음이면 1순위만', () => {
+  const keys = { claude: 'sk-ant-x', gemini: 'g' };
+  assert.deepEqual(aiOrder({ priority: 'gemini', fallback: false }, keys).map((x) => x.provider), ['gemini']);
+  assert.deepEqual(aiOrder({ priority: 'gemini' }, keys).map((x) => x.provider), ['gemini', 'claude']);
+});

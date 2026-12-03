@@ -25,6 +25,7 @@ await fakeFirebase('TESTCODE').install(context);
 await context.route(/mypickebook\.org/, (route) => { siteRequests.push(route.request().url()); return route.abort(); });
 let lastPage = 0;
 await context.route('https://api.anthropic.com/**', async (route) => {
+  if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"data":[]}' }); // 설정 화면 키 확인
   const body = JSON.parse(route.request().postData());
   const reply = (obj) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
     body: JSON.stringify({ model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(obj) }], usage: { input_tokens: 3000, output_tokens: 800 } }) });

@@ -1,5 +1,5 @@
 // 어느 AI(Claude / Gemini)로 교정할지 정하고, 한도에 걸리면 다음 AI로 넘기는 규칙.
-// 설정: priority(먼저 쓸 AI), claudeModel, geminiModel. settings.model 은 먼저 쓸 AI의 모델(비용 표시 등 예전 코드용).
+// 설정: priority(1순위 AI의 회사), claudeModel, geminiModel, fallback(false면 2순위 없음). settings.model 은 먼저 쓸 AI의 모델(비용 표시 등 예전 코드용).
 import { MODELS } from './claude.js';
 import { isGemini } from './gemini.js';
 
@@ -28,7 +28,8 @@ export function normalizeAiSettings(s = {}) {
 export function aiOrder(settings, keys, limitedUntil = {}, now = Date.now()) {
   const s = normalizeAiSettings(settings);
   const order = s.priority === 'gemini' ? ['gemini', 'claude'] : ['claude', 'gemini'];
-  const withKey = order.filter((p) => keys?.[p]);
+  // fallback === false: 2순위 없음 (1순위 AI만)
+  const withKey = (s.fallback === false ? order.slice(0, 1) : order).filter((p) => keys?.[p]);
   const resting = (p) => (limitedUntil[p] || 0) > now;
   return [...withKey.filter((p) => !resting(p)), ...withKey.filter(resting)]
     .map((p) => ({ provider: p, model: p === 'gemini' ? s.geminiModel : s.claudeModel, key: keys[p] }));
