@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseVisualBlocks, buildEditorData, existingFigureSrcs, existingFigures, figureFileKey, sharedFileGroups, overwrittenFigures,
+  parseVisualBlocks, buildEditorData, existingFigureSrcs, existingFigures, figureFileKey, sharedFileGroups, overwrittenFigures, boxToFraction,
 } from '../app/lib/visuals.js';
 import { applyFixes } from '../app/lib/fixes.js';
 import { editorHtmlToText } from '../app/lib/convert.js';
@@ -54,4 +54,19 @@ test('2차 검증 수정: 한 곳에만 있는 구절만 고침', () => {
   assert.equal(r.text, '가나다 라마바 가나');
   assert.equal(r.applied.length, 1);
   assert.deepEqual(r.failed.map((f) => f.why), ['같은 구절이 2곳에 있음', '고칠 구절을 찾지 못함', '고칠 구절을 찾지 못함']);
+});
+
+test('그림 영역: 픽셀·0~1 비율·0~1000 비율을 모두 0~1 비율로, 못 쓰는 영역은 null', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
+  const px = boxToFraction({ x: 200, y: 300, width: 800, height: 1000 }, 1400, 2000);
+  near(px.x, 200 / 1400); near(px.y, 0.15); near(px.w, 800 / 1400); near(px.h, 0.5);
+  const fr = boxToFraction({ x: 0.15, y: 0.1, width: 0.5, height: 0.45 }, 1400, 2000);
+  near(fr.x, 0.15); near(fr.y, 0.1); near(fr.w, 0.5); near(fr.h, 0.45);
+  // 작은 이미지에서 1000을 넘지 않는 좌표인데 이미지 밖으로 나가면 0~1000 비율로 본다
+  const k = boxToFraction({ x: 150, y: 100, width: 500, height: 450 }, 600, 800);
+  near(k.x, 0.15); near(k.w, 0.5); near(k.h, 0.45);
+  assert.equal(boxToFraction(null, 1400, 2000), null);
+  assert.equal(boxToFraction({ x: 0, y: 0, width: 0, height: 0 }, 1400, 2000), null);
+  assert.equal(boxToFraction({ x: 'a', y: 0, width: 10, height: 10 }, 1400, 2000), null);
+  assert.equal(boxToFraction({ x: 10, y: 10, width: 5, height: 5 }, 1400, 2000), null); // 1%도 안 되는 영역
 });

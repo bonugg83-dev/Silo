@@ -22,7 +22,7 @@ import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
 import {
-  parseVisualBlocks, buildEditorData, existingFigures, cropImage, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
+  parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
 import { isGemini, isGeminiKey, verifyGeminiKey } from './lib/gemini.js';
@@ -1658,15 +1658,11 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
   const list = [];
   for (let i = 0; i < blocks.length; i++) {
     const v = aiVisuals[i];
-    const ex = aligned && !(settings.autoVisuals && stale.has(i)) ? existing[i] : null;
+    // 편집기에 있던 그림이라도 주소가 비었으면(그림 자리만 있는 것) 없는 것으로 보고 새로 자른다
+    const ex = aligned && existing[i]?.src && !(settings.autoVisuals && stale.has(i)) ? existing[i] : null;
     const item = { kind: blocks[i].kind, include: settings.autoVisuals || !!ex, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
       error: ex && stale.has(i) ? staleFigureMsg() : '' };
-    if (v?.box && sent.width) {
-      item.box = {
-        x: clamp01(v.box.x / sent.width), y: clamp01(v.box.y / sent.height),
-        w: clamp01(v.box.width / sent.width), h: clamp01(v.box.height / sent.height),
-      };
-    }
+    item.box = boxToFraction(v?.box, sent.width, sent.height);
     list.push(item);
   }
   if (!settings.autoVisuals) return list;
@@ -1680,16 +1676,19 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
   for (const item of list) {
     item.original = original;
     if (item.reused) continue;
-    if (!item.box) { item.error = '영역 정보 없음 (그림을 눌러 지정)'; continue; }
+    if (!item.box) { item.error = 'AI가 그림 영역을 주지 않음 (그림을 눌러 지정)'; continue; }
     try {
       item.crop = await cropImage(original, item.box);
     } catch (e) {
-      item.error = e.message;
+      // 사이트 원본을 못 풀면(이미지가 아닌 답 등) AI에 보낸 이미지에서 다시 자른다
+      if (original !== sent.dataUrl) {
+        try { item.crop = await cropImage(sent.dataUrl, item.box); item.original = sent.dataUrl; continue; } catch { /* 아래 오류 */ }
+      }
+      item.error = `자르지 못함: ${e.message} (그림을 눌러 지정)`;
     }
   }
   return list;
 }
-const clamp01 = (n) => Math.max(0, Math.min(1, Number(n) || 0));
 /** 편집기에 있던 그림이 뒤 그림 파일을 가리킬 때(예전 버전) 알림 */
 function staleFigureMsg() {
   return `뒤 그림과 같은 사진이 들어 있음 (${settings.autoVisuals ? '이 쪽을 다시 교정하면 고쳐짐' : '사이트의 이미지 자르기로 다시 넣기'})`;
@@ -1741,18 +1740,36 @@ function decidePageNumber(info, result, book) {
 const KIND_LABEL = { omission: '[누락 의심]', visual: '[시각자료]', footnote: '[주석]', heading: '[제목 단계]', uncertain_text: '[불확실한 글자]', layout: '[배치]', other: '[기타]' };
 const PAGE_KIND = { book_cover: '책 표지', chapter_cover: '장 표지', visual_only: '사진·그림만 있는 쪽', blank: '빈 면', toc: '차례', endnotes: '미주 설명', index_ad: '색인·광고' };
 
+/**
+ * 편집기에 그림이 들어가지 않을(않은) @@i 자리마다 검수 항목 하나.
+ * 예전에는 잘라내다 오류가 난 것만 적어서, 자동 넣기가 꺼졌거나 그림 정보가 어긋난 쪽은
+ * 사진이 빠졌는데도 검수 탭에 아무것도 남지 않았다.
+ */
+function visualProblem(v) {
+  if (!v) return '그림 정보가 없어 넣지 못함 (이 쪽을 다시 교정)';
+  if (v.error) return v.error;
+  if (v.reused && v.src) return '';
+  if (v.crop || v.uploadedSrc) return '';
+  if (!v.include) return settings.autoVisuals ? '그림이 편집기에 없음' : '시각자료 자동 넣기가 꺼져 있어 넣지 않음';
+  return '잘라 둔 그림이 없어 넣지 못함 (그림을 눌러 지정)';
+}
+function visualIssues(c) {
+  return parseVisualBlocks(c.text || '').map((b, i) => visualProblem(c.visuals[i]))
+    .map((why, i) => (why ? { cls: 'review', text: `[그림 ${i + 1}] ${why}`, quote: '' } : null)).filter(Boolean);
+}
+
 function allIssues() {
   const items = [];
   const c = current;
   if (c.storedIssues) {
     items.push(...c.storedIssues);
-    c.visuals.forEach((v, i) => { if (v.include && v.error) items.push({ cls: 'review', text: `[그림 ${i + 1}] ${v.error}`, quote: '' }); });
+    items.push(...visualIssues(c));
     return items;
   }
   if (c.page.note) items.push({ cls: c.page.soft ? 'warn' : 'review', text: c.page.note, quote: '' });
   for (const f of c.flags) items.push({ cls: f.needs_review ? 'review' : 'warn', text: `${KIND_LABEL[f.kind] || '[확인]'} ${f.message}`, quote: f.quote || '' });
   for (const w of c.ruleWarnings) items.push({ cls: 'warn', text: `[규칙] ${tidyMessage(w.message)}`, quote: w.quote || '' });
-  c.visuals.forEach((v, i) => { if (v.include && v.error) items.push({ cls: 'review', text: `[그림 ${i + 1}] ${v.error}`, quote: '' }); });
+  items.push(...visualIssues(c));
   return items;
 }
 
@@ -1870,7 +1887,7 @@ function visualThumb(i) {
   const v = current.visuals[i];
   const span = document.createElement('span');
   span.className = 'vthumb';
-  if (!v) return span;
+  if (!v) { span.textContent = `[그림 없음: ${visualProblem(v)}]`; span.classList.add('missing'); return span; }
   const src = v.crop ? v.crop.dataUrl : (v.src ? new URL(v.src, 'https://www.mypickebook.org/').href : '');
   if (src && v.include) {
     const im = document.createElement('img');
@@ -1879,9 +1896,11 @@ function visualThumb(i) {
     im.title = v.reused ? '이미 들어 있는 그림' : (current.sentImage ? '눌러서 영역 고치기' : '');
     span.append(im);
   } else {
-    span.textContent = '[그림 없음]';
+    // 태블릿에는 마우스 말풍선이 없으니 이유를 바로 옆에 적는다
+    const why = visualProblem(v);
+    span.textContent = why ? `[그림 없음: ${why}]` : '[그림 없음]';
     span.classList.add('missing');
-    span.title = v.error || '';
+    span.title = why;
   }
   if (!v.reused && current.sentImage) span.addEventListener('click', () => openCropEditor(i));
   return span;
@@ -2146,7 +2165,7 @@ function needsStop() {
   const reasons = [];
   if (settings.runThrough) return ''; // 끝까지 진행하고 검수 탭에서 한 번에 확인
   if (c.flags.some((f) => f.needs_review)) reasons.push('확인할 항목이 있어요');
-  if (c.visuals.some((v) => v.include && v.error)) reasons.push('잘라내지 못한 시각자료가 있어요');
+  if (visualIssues(c).length) reasons.push('잘라내지 못한 시각자료가 있어요');
   if (settings.stopOnPageGuess && c.page.guessed) reasons.push('쪽 번호를 추정했어요');
   if (settings.stopOnSpecial && PAGE_KIND[c.result.page_kind]) reasons.push(`특수한 쪽(${PAGE_KIND[c.result.page_kind]})이에요`);
   if (settings.stopOnVisuals && c.visuals.length) reasons.push('시각자료가 있어요');
@@ -2675,7 +2694,7 @@ function showStoredPage(tab, info, book) {
   const aligned = figs.length === blocks.length;
   const stale = new Set(aligned ? overwrittenFigures(figs) : []);
   const visuals = blocks.map((b, i) => {
-    const f = aligned ? figs[i] : null;
+    const f = aligned && figs[i]?.src ? figs[i] : null;
     return { kind: b.kind, include: !!f, crop: null, src: f?.src || '', width: f?.width || 0, reused: !!f, box: null,
       error: !f ? '그림이 편집기에 없음' : stale.has(i) ? staleFigureMsg() : '' };
   });

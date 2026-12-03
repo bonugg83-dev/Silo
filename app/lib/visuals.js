@@ -129,6 +129,33 @@ export function overwrittenFigures(figures) {
 }
 
 /**
+ * AI가 준 시각자료 영역(box) → 0~1 비율 영역. 쓸 수 없으면 null.
+ * 모델에 따라 픽셀 대신 0~1 비율이나 0~1000 비율로 답하는 일이 있어 같이 받아 준다
+ * (0~1 비율을 픽셀로 나누면 몇 픽셀짜리 영역이 되어 "잘라낼 영역이 너무 작아요"로 그림이 빠졌다).
+ * @param {{x:number,y:number,width:number,height:number}} box
+ * @param {number} W 보낸 이미지 가로(px)
+ * @param {number} H 보낸 이미지 세로(px)
+ */
+export function boxToFraction(box, W, H) {
+  if (!box || !(W > 0) || !(H > 0)) return null;
+  const v = [box.x, box.y, box.width, box.height].map(Number);
+  if (v.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  let [x, y, w, h] = v;
+  let scaleX = W;
+  let scaleY = H;
+  const fits = (sx, sy) => (x + w) / sx <= 1.02 && (y + h) / sy <= 1.02;
+  if (x + w <= 1.0001 && y + h <= 1.0001) { scaleX = 1; scaleY = 1; } // 0~1 비율
+  else if (!fits(W, H) && fits(1000, 1000)) { scaleX = 1000; scaleY = 1000; } // 0~1000 비율
+  const c = (n) => Math.max(0, Math.min(1, n));
+  const fx = c(x / scaleX);
+  const fy = c(y / scaleY);
+  const fw = c(Math.min(w / scaleX, 1 - fx));
+  const fh = c(Math.min(h / scaleY, 1 - fy));
+  if (fw < 0.01 || fh < 0.01) return null;
+  return { x: fx, y: fy, w: fw, h: fh };
+}
+
+/**
  * 원본 이미지에서 영역을 잘라 PNG data URL로 만든다.
  * @param {string} dataUrl 원본 이미지
  * @param {{x:number,y:number,w:number,h:number}} box 0~1 비율
