@@ -333,7 +333,7 @@ export function pageOpenUrl(url) {
 /**
  * 마이픽 로그인 화면에 아이디·비밀번호를 넣고 로그인 버튼을 누른다 (사이트 창에서 실행).
  * 로그인 화면 모양을 몰라도 되게: 비밀번호 칸을 찾고, 그 칸을 감싼 폼(없으면 글 칸이 같이 든 가장 가까운 상자)에서
- * 아이디 칸(user_id 또는 비밀번호 칸 앞의 글 칸), "로그인 상태 유지" 체크, 로그인 버튼을 찾는다.
+ * 아이디 칸(user_id 또는 비밀번호 칸 앞의 글 칸), "로그인 상태 유지" 체크(켜져 있으면 끔), 로그인 버튼을 찾는다.
  * 쪽이 넘어가도 답을 잃지 않게 버튼은 잠깐 뒤에 누른다.
  */
 export function pageMypickLogin(id, pw) {
@@ -362,7 +362,8 @@ export function pageMypickLogin(id, pw) {
   const labelOf = (c) => ((c.closest('label') && c.closest('label').textContent) || '')
     + ((c.id && document.querySelector('label[for="' + c.id + '"]') && document.querySelector('label[for="' + c.id + '"]').textContent) || '');
   const keep = [...scope.querySelectorAll('input[type="checkbox"]')].find((c) => /유지|자동\s*로그인/.test(labelOf(c)));
-  if (keep && !keep.checked) keep.click();
+  // "로그인 상태 유지"는 끈 채로 (여러 사람이 같은 기기를 쓰므로 마이픽 로그인을 남기지 않게. 사용자 결정 2026-12-03)
+  if (keep && keep.checked) keep.click();
   const words = (b) => [b.textContent, b.value, b.alt, b.title, ...[...b.querySelectorAll('img')].map((i) => i.alt)]
     .filter(Boolean).join('').replace(/\s+/g, '');
   const btn = scope.querySelector('button[type="submit"], input[type="submit"], input[type="image"]')

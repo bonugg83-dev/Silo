@@ -99,7 +99,19 @@ test('답이 너무 늦으면 시간 제한에서 끊고 504(다음 AI로 넘길
   assert.ok(err instanceof ClaudeError);
   assert.equal(err.status, 504);
   assert.ok(isLimitError(err), '2순위 AI로 넘김');
-  assert.ok(Date.now() - t0 < 1000, '한 번만 기다림');
+  assert.ok(Date.now() - t0 < 1000, '두 번 기다리고 끝');
+});
+
+test('한 번 늦으면 바로 새로 보내고, 두 번째에 되면 그 답을 씀', async () => {
+  let n = 0;
+  const waits = [];
+  const f = (_u, init) => (++n === 1
+    ? new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))))
+    : Promise.resolve(reply({ text: '고친 글' })));
+  const r = await withFetch(f, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50, onWait: (m) => waits.push(m) }));
+  assert.equal(n, 2);
+  assert.equal(r.result.text, '고친 글');
+  assert.match(waits[0], /새로 보내는 중/);
 });
 
 test('사용자가 멈추면 시간 제한 오류가 아니라 그대로 멈춤', async () => {

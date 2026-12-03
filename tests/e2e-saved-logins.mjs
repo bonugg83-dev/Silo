@@ -151,7 +151,7 @@ if (process.env.SHOTS) {
 
 // 일반 계정: 마이픽 아이디는 회색으로 못 바꿈, 서버도 거절
 assert.equal(logins.at(-1).id, 'mp-user');
-assert.equal(logins.at(-1).keep, 'on', '로그인 상태 유지도 체크');
+assert.equal(logins.at(-1).keep, null, '로그인 상태 유지는 체크하지 않음');
 await panel.click('.fold[data-fold="mypickAcctBox"]');
 assert.match(await panel.textContent('#mypickInfo'), /mp-user/);
 assert.ok(await panel.isDisabled('#mypickId'), '일반 계정은 마이픽 아이디 잠김');
