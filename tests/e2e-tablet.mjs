@@ -61,6 +61,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
 
 let claudeCalls = 0;
 await context.route('https://api.anthropic.com/**', async (route) => {
+  if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"data":[]}' }); // 설정 화면 키 확인
   const body = JSON.parse(route.request().postData());
   claudeCalls++;
   const reply = (obj) => route.fulfill({

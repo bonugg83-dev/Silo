@@ -270,6 +270,8 @@ body.review-open { overflow: hidden; }
 .adv { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s var(--ease-out), margin .35s var(--ease-out); margin-top: -14px; }
 .adv.open { grid-template-rows: 1fr; margin-top: 0; }
 .adv-in { overflow: hidden; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+/* 접힌 칸 안은 키보드로도 못 들어가게 (접히는 움직임이 끝난 뒤 숨김) */
+.adv:not(.open) > .adv-in { visibility: hidden; transition: visibility 0s linear .35s; }
 .adv-in > :first-child { margin-top: 2px; }
 .opt { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--sub); font-size: var(--fs-md); min-height: var(--h-sm); cursor: pointer; }
 .opt.sub { cursor: default; margin-top: -4px; }
@@ -392,3 +394,23 @@ dialog.ask::backdrop { background: rgba(0,0,0,.6); }
   .opt { min-height: 48px; }
   .icon svg { width: 24px; height: 24px; }
 }
+
+/* 설정: ▸ 를 눌러야 펼쳐지는 칸 (0.5.1) */
+.folds { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
+.fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 2px; background: none; border: 0; color: var(--sub); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; border-radius: 8px; }
+.fold:hover, .fold:focus-visible { color: var(--fg); }
+.fold .fold-arrow { width: 10px; height: 10px; fill: currentColor; flex: none; transition: transform .2s var(--ease-out); }
+.fold[aria-expanded="true"] .fold-arrow { transform: rotate(90deg); }
+.fold-t { flex: none; }
+.fold-hint { margin-left: auto; font-size: var(--fs-sm); color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folds > .adv { margin-top: 0; padding-left: 14px; }
+.folds > .adv.open { margin-bottom: 8px; }
+.key-state { flex: 1; text-align: right; font-size: var(--fs-sm); color: var(--sub); }
+.key-state[data-state="ok"] { color: var(--ok, #8fe0a9); }
+.key-state[data-state="bad"], .key-state[data-state="none"] { color: var(--warn); }
+
+/* 프로필 사진 */
+.avatar { overflow: hidden; background-size: cover; background-position: center; }
+.avatar.big { width: 52px; height: 52px; font-size: 20px; }
+.avatar-btn { padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; flex: none; }
+.avatar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

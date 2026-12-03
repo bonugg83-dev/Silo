@@ -114,6 +114,8 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
 let lastPage = NaN;
 await context.route('https://api.anthropic.com/**', async (route) => {
   const req = route.request();
+  // 설정 화면의 키 확인 (모델 목록, 비용 없음)
+  if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"data":[]}' });
   const body = JSON.parse(req.postData());
   const headers = req.headers();
   const reply = (obj, usage = { input_tokens: 3000, output_tokens: 1500, cache_read_input_tokens: 5000 }) => route.fulfill({
@@ -211,9 +213,10 @@ const pidA = all.profiles[0].id;
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 assert.equal(await panel.textContent('#meName'), '홍길동', '이름이 먼저 보임');
-assert.match(await panel.textContent('#meSub'), /아이디 교정A/);
+assert.match(await panel.textContent('#meSub'), /특별 계정/, '계정 칸에는 이름·등급만');
 assert.equal(all.profiles[0].displayName, '홍길동', '가입할 때 넣은 이름');
-assert.equal(await panel.textContent('#meKey'), 'sk-ant-a…1234');
+await panel.waitForFunction(() => document.querySelector('#claudeKeyState').textContent === '키 유효');
+assert.ok(!(await panel.textContent('#settings')).includes('sk-ant-a…'), '키 글자는 안 보임');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open') && !document.body.classList.contains('settings-open'));
 assert.ok(await panel.isVisible('#gateLogin'), '계정이 있으면 로그인');
@@ -231,7 +234,7 @@ all = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(all.profiles.length, 2);
 assert.ok(!JSON.stringify(all).includes('OTHERKEY'));
 await panel.click('#btnOpenSettings');
-assert.match(await panel.textContent('#meSub'), /아이디 교정B/);
+assert.notEqual((await panel.evaluate(() => chrome.storage.local.get('activeProfileId'))).activeProfileId, pidA, '교정B로 바뀜');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
 await panel.fill('#loginId', '교정A');
@@ -559,10 +562,11 @@ await context.route(/generativelanguage\.googleapis\.com/, (route) => {
 });
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
-assert.equal(await panel.inputValue('#aiPriority'), 'claude', '예전 설정(Claude 모델)은 Claude 먼저');
-assert.equal(await panel.inputValue('#geminiModel'), 'gemini-3-flash-preview', 'Gemini 기본은 무료 키로 되는 3 Flash');
-await panel.selectOption('#aiPriority', 'gemini');
-await panel.waitForFunction(() => /Gemini 키가 없어서 지금은 Claude/.test(document.querySelector('#settingsMsg').textContent));
+assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-5', '예전 설정(Claude 모델)은 Claude가 1순위');
+assert.equal(await panel.inputValue('#ai2'), 'gemini-3-flash-preview', '2순위 Gemini 기본은 무료 키로 되는 3 Flash');
+await panel.selectOption('#ai1', 'gemini-3-flash-preview');
+await panel.waitForFunction(() => /Gemini 키가 없어요/.test(document.querySelector('#settingsMsg').textContent));
+assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '1순위를 Gemini로 바꾸면 2순위는 Claude');
 let st11 = await panel.evaluate(() => chrome.storage.local.get('settings'));
 assert.equal(st11.settings.priority, 'gemini');
 assert.equal(st11.settings.model, 'gemini-3-flash-preview', '비용 표시는 먼저 쓸 AI 모델로');

@@ -25,9 +25,8 @@ import {
   parseVisualBlocks, buildEditorData, existingFigures, cropImage, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
-import { optionCosts, costLabel } from './lib/costs.js';
 import { isGemini, isGeminiKey, verifyGeminiKey } from './lib/gemini.js';
-import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, AI_NAME } from './lib/routing.js';
+import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, providerOf, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
   AVATAR_COLORS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
@@ -36,6 +35,7 @@ import {
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 import { tierOf, applyTier, tierKeys, LOCKED_INPUTS, BASIC_MODELS, TIER_LABEL } from './lib/tier.js';
 import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
+import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from './lib/avatars.js';
 
 const $ = (id) => document.getElementById(id);
 const TOC_VERSION = 2;
@@ -133,12 +133,17 @@ async function saveProfiles() {
   const p = me();
   if (p?.uid) quietly((s) => cloud.saveProfile(s, p));
 }
+/** 동그라미: 프로필 사진 → 기본 그림 → 이름 첫 글자 + 색 */
 function paintAvatar(el, p) {
   if (!el) return;
   const [bg, fg] = AVATAR_COLORS[(p?.color || 0) % AVATAR_COLORS.length];
+  const pic = isPhoto(p?.photo) ? p.photo : p?.avatar ? platform.runtime.getURL(`avatars/${p.avatar}`) : '';
   el.style.background = bg;
   el.style.color = fg;
-  el.textContent = (p?.displayName || p?.name || '?').trim().slice(0, 1);
+  el.style.backgroundImage = pic ? `url("${pic}")` : '';
+  el.style.backgroundSize = 'cover';
+  el.style.backgroundPosition = 'center';
+  el.textContent = pic ? '' : (p?.displayName || p?.name || '?').trim().slice(0, 1);
 }
 async function setLockState(on) {
   const st = on ? { activeProfileId: unlocked.pid, lockState: { pid: unlocked.pid, unlocked: true, at: Date.now() } }
@@ -164,6 +169,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '') {
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
   refreshShared({ force: true }).catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
+  if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
   loginCheckAt = 0;
   (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
     const [t] = (await platform.tabs.query({})).filter((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || ''));
@@ -227,7 +233,7 @@ function renderSavedList() {
     const av = document.createElement('span');
     av.className = 'avatar';
     av.setAttribute('aria-hidden', 'true');
-    paintAvatar(av, { displayName: e.name, name: e.id, color: e.color });
+    paintAvatar(av, { displayName: e.name, name: e.id, color: e.color, photo: e.photo, avatar: e.avatar });
     const txt = document.createElement('span');
     txt.className = 'saved-txt';
     const nm = document.createElement('b');
@@ -276,7 +282,7 @@ async function afterLoginSaved(p) {
   const e = findSaved(saved, p.name);
   if (!e) return;
   const name = p.displayName || p.name;
-  await storeSaved(upsertSaved(touchSaved(saved, p.name), { ...e, name, color: p.color || 0 }));
+  await storeSaved(upsertSaved(touchSaved(saved, p.name), { ...e, name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '' }));
   if (e.mypick.auto) mypickAutoLogin(e.mypick);
 }
 function renderSavedInfo() {
@@ -286,8 +292,7 @@ function renderSavedInfo() {
   const can = !!vault();
   $('savedInfo').textContent = !can ? '이 기기에서는 저장할 수 없어요'
     : !e ? '저장 안 함' : e.mypick.auto ? '저장함 · 마이픽도 자동 로그인' : '저장함';
-  $('btnSaveDevice').disabled = !can;
-  $('btnSaveDevice').textContent = e ? '바꾸기' : '저장하기';
+  $('btnSaveDeviceGo').disabled = !can;
   $('btnForgetDevice').classList.toggle('hidden', !e);
   $('saveSiloPwFld').classList.toggle('hidden', !!e);
   $('mypickAuto').checked = e ? e.mypick.auto : false;
@@ -310,13 +315,13 @@ async function saveDevice() {
   const mpw = $('mypickPw').value || (cur && cur.mypick.id === mid ? cur.mypick.pw : '');
   if (auto && (!mid || !mpw)) { msg('settingsMsg', '마이픽 아이디와 비밀번호를 넣어 주세요.'); return; }
   try {
-    await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, pw, mypick: { auto, id: mid, pw: mpw } }));
+    await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '', pw, mypick: { auto, id: mid, pw: mpw } }));
   } catch (e) {
     msg('settingsMsg', `저장하지 못했어요: ${e.message || e}`);
     return;
   }
   $('saveSiloPw').value = '';
-  toggleBox('saveDeviceBox', 'btnSaveDevice', false);
+  toggleBox('saveDeviceBox', null, false);
   renderSavedInfo();
   msg('settingsMsg', auto ? '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
   if (auto && cur?.mypick.auto !== true) mypickAutoLogin({ id: mid, pw: mpw });
@@ -325,7 +330,7 @@ async function forgetDevice() {
   const p = me();
   if (!p) return;
   try { await storeSaved(removeSaved(saved, p.name)); } catch (e) { msg('settingsMsg', e.message); return; }
-  toggleBox('saveDeviceBox', 'btnSaveDevice', false);
+  toggleBox('saveDeviceBox', null, false);
   renderSavedInfo();
   msg('settingsMsg', '이 기기에서 저장을 지웠어요.');
 }
@@ -375,10 +380,9 @@ function paintTierLocks() {
     (el.closest('.opt') || el).classList.toggle('locked', basic);
     document.querySelector(`label[for="${id}"]`)?.classList.toggle('locked', basic);
   }
-  for (const id of ['btnSetGKey', 'btnDelGKey']) $(id).disabled = basic;
-  $('gKeyCard').classList.toggle('locked', basic);
-  if (basic) $('gKeyBox').classList.remove('open');
-  $('tierNote').classList.toggle('hidden', !basic);
+  // 일반 계정: 2순위 AI와 Gemini 키는 아예 안 보임 (Claude 1순위만)
+  $('ai2Row').classList.toggle('hidden', basic);
+  $('gemKeyArea').classList.toggle('hidden', basic);
 }
 
 // 로그인 · 회원가입 화면 (로그인해야 앱을 쓸 수 있음)
@@ -458,6 +462,7 @@ async function signup() {
   const first = !profiles.length;
   const p = await makeProfile({ name, apiKey, geminiKey, password: pw, index: profiles.length });
   p.displayName = displayName;
+  p.avatar = pickDefaultAvatar(); // 사진을 고르기 전까지 쓸 기본 그림 (계정에 저장)
   let ses;
   try {
     // 일반(B) 가입 코드는 Claude 키가 있어야 함: Gemini 키만 있으면 특별 계정으로만 시도
@@ -742,15 +747,11 @@ function renderMe() {
   if (!p) return;
   paintAvatar($('meAvatar'), p);
   $('meName').textContent = p.displayName || p.name;
-  $('meSub').textContent = `${p.displayName ? `아이디 ${p.name} · ` : ''}${TIER_LABEL[tierOf(p)]}`;
-  $('meDisplayName').textContent = p.displayName || '아직 안 넣었어요';
-  $('meKey').textContent = p.mask || '없음';
-  $('btnChangeKey').textContent = p.mask ? '키 바꾸기' : '키 넣기';
-  $('meGKey').textContent = p.gmask || '없음';
-  $('btnSetGKey').textContent = p.gmask ? '키 바꾸기' : '키 넣기';
+  $('meSub').textContent = TIER_LABEL[tierOf(p)];
+  if (!$('nameInline').matches(':focus')) $('nameInline').value = p.displayName || '';
+  paintKeyStates();
   $('btnDelGKey').classList.toggle('hidden', !p.gmask);
   $('monthlyLimit').value = p.monthlyLimit || '';
-  $('meTier').textContent = TIER_LABEL[tierOf(p)];
   renderSavedInfo();
 }
 /** 이름 넣기·바꾸기 창: 계정 문서(displayName)와 로그인 계정에 같이 저장 */
@@ -765,32 +766,48 @@ function askName() {
   dlg.showModal();
   setTimeout(() => $('nameInput').focus(), 30);
 }
-async function saveName(e) {
-  e.preventDefault();
+/** 이름 저장 (계정 문서와 로그인 계정). 안 되면 까닭, 되면 '' */
+async function setDisplayName(raw, say) {
   const p = me();
-  const n = cleanName($('nameInput').value);
-  if (!n) { $('nameMsg').textContent = '이름을 넣어 주세요.'; return; }
+  const n = cleanName(raw);
+  if (!n) return '이름을 넣어 주세요.';
   const s = online();
-  if (!s) { $('nameMsg').textContent = NEED_NET; return; }
-  $('nameMsg').textContent = '저장하는 중…';
+  if (!s) return NEED_NET;
+  say?.('저장하는 중…');
   try {
     await cloud.setName(s, n);
     await keepSession();
   } catch (err) {
-    $('nameMsg').textContent = err instanceof OfflineError ? NEED_NET : err.message;
-    return;
+    return err instanceof OfflineError ? NEED_NET : err.message;
   }
   p.displayName = n;
   await platform.storage.local.set({ profiles });
+  // 이 기기에 저장한 목록의 이름도
+  const sv = findSaved(saved, p.name);
+  if (sv) await storeSaved(upsertSaved(saved, { ...sv, name: n })).catch(() => {});
   renderMe();
+  return '';
+}
+async function saveName(e) {
+  e.preventDefault();
+  const err = await setDisplayName($('nameInput').value, (t) => { $('nameMsg').textContent = t; });
+  if (err) { $('nameMsg').textContent = err; return; }
   $('nameDlg').close('ok');
   msg('settingsMsg', '이름을 저장했어요.');
 }
+async function saveNameInline() {
+  const err = await setDisplayName($('nameInline').value);
+  msg('settingsMsg', err || '이름을 저장했어요.');
+  if (!err) toggleBox('nameBox', null, false);
+}
+/** 접힌 칸 펼치기·접기. ▸ 버튼(.fold[data-fold=칸 id])의 화살표도 같이 */
 function toggleBox(box, btn, on = !$(box).classList.contains('open')) {
   $(box).classList.toggle('open', on);
   if (btn) $(btn).classList.toggle('white', on);
-  if (on) setTimeout(() => $(box).querySelector('input')?.focus(), 50);
+  for (const b of document.querySelectorAll(`.fold[data-fold="${box}"]`)) b.setAttribute('aria-expanded', String(on));
+  if (on) setTimeout(() => $(box).querySelector('input:not([type=file]):not([type=checkbox])')?.focus(), 50);
 }
+for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListener('click', () => toggleBox(b.dataset.fold));
 async function changeKey() {
   const p = me();
   const apiKey = $('newKeyValue').value.trim();
@@ -805,9 +822,10 @@ async function changeKey() {
   await platform.storage.session.set({ unlock: unlocked });
   $('newKeyValue').value = '';
   $('changeKeyPw').value = '';
-  toggleBox('changeKeyBox', 'btnChangeKey', false);
+  toggleBox('changeKeyBox', null, false);
+  keyCheck.pid = ''; // 새 키를 다시 확인
   renderMe();
-  msg('settingsMsg', had ? '키를 바꿨어요.' : 'Claude 키를 넣었어요. AI 모델에서 Claude를 고르면 써요.');
+  msg('settingsMsg', had ? '키를 바꿨어요.' : 'Claude 키를 넣었어요.');
 }
 /** Gemini 키 넣기·바꾸기: Claude 키처럼 로그인 비밀번호로 잠가 저장 (온라인 계정에도) */
 async function setGeminiKey() {
@@ -830,9 +848,10 @@ async function setGeminiKey() {
   await platform.storage.session.set({ unlock: unlocked });
   $('newGKey').value = '';
   $('gKeyPw').value = '';
-  toggleBox('gKeyBox', 'btnSetGKey', false);
+  toggleBox('gKeyBox', null, false);
+  keyCheck.pid = '';
   renderMe();
-  msg('settingsMsg', 'Gemini 키를 넣었어요. AI 모델에서 Gemini를 고르면 써요.');
+  msg('settingsMsg', 'Gemini 키를 넣었어요. 1순위나 2순위 AI에서 Gemini를 고르면 써요.');
 }
 async function deleteGeminiKey() {
   const p = me();
@@ -843,6 +862,7 @@ async function deleteGeminiKey() {
   await saveProfiles();
   unlocked.gkey = '';
   await platform.storage.session.set({ unlock: unlocked });
+  keyCheck.pid = '';
   renderMe();
   msg('settingsMsg', 'Gemini 키를 지웠어요.');
 }
@@ -873,7 +893,7 @@ async function changePassword() {
   const sv = findSaved(saved, p.name);
   if (sv) await storeSaved(upsertSaved(saved, { ...sv, pw: $('newPw').value })).catch(() => {});
   for (const id of ['oldPw', 'newPw', 'newPw2']) $(id).value = '';
-  toggleBox('changePwBox', 'btnChangePw', false);
+  toggleBox('changePwBox', null, false);
   msg('settingsMsg', '비밀번호를 바꿨어요.');
 }
 async function deleteProfile() {
@@ -895,20 +915,95 @@ async function deleteProfile() {
 const ADV_FIELDS = {
   verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
 };
-function fillForms() {
-  $('aiPriority').value = settings.priority;
-  for (const [id, prov] of [['claudeModel', 'claude'], ['geminiModel', 'gemini']]) {
-    const sel = $(id);
-    sel.innerHTML = '';
-    const basic = myTier() === 'basic' && prov === 'claude';
-    for (const m of MODELS.filter((x) => isGemini(x.id) === (prov === 'gemini') && (!basic || BASIC_MODELS.includes(x.id)))) sel.add(new Option(m.label, m.id));
-    sel.value = settings[id];
+/** 프로필 사진 바꾸기: 계정 문서에 올려 어느 기기에서나 보이게, 이 기기에 저장한 목록에도 */
+async function setPhoto({ photo, avatar }) {
+  const p = me();
+  if (!p) return;
+  p.photo = photo;
+  p.avatar = avatar;
+  await platform.storage.local.set({ profiles });
+  const s = online();
+  if (s) await cloud.setPhoto(s, { photo, avatar }).then(keepSession).catch((e) => console.warn('사진 온라인 저장 실패', e));
+  const sv = findSaved(saved, p.name);
+  if (sv) await storeSaved(upsertSaved(saved, { ...sv, photo, avatar })).catch(() => {});
+  renderMe();
+  return !!s;
+}
+async function pickPhoto() {
+  const f = $('photoFile').files?.[0];
+  $('photoFile').value = '';
+  if (!f) return;
+  if (!online()) { msg('settingsMsg', NEED_NET); return; }
+  let photo;
+  try { photo = await photoFromFile(f); } catch (e) { msg('settingsMsg', e.message); return; }
+  await setPhoto({ photo, avatar: me().avatar || '' });
+  msg('settingsMsg', '프로필 사진을 바꿨어요.');
+}
+async function clearPhoto() {
+  if (!online()) { msg('settingsMsg', NEED_NET); return; }
+  const p = me();
+  await setPhoto({ photo: '', avatar: needsDefaultAvatar({ ...p, photo: '' }) ? pickDefaultAvatar() : p.avatar || '' });
+  msg('settingsMsg', '기본 그림으로 바꿨어요.');
+}
+
+/** 1순위·2순위 AI 고르기 칸. 일반 계정은 1순위에 Sonnet·Opus만 */
+function fillAiSelects() {
+  const basic = myTier() === 'basic';
+  const s1 = $('ai1');
+  s1.innerHTML = '';
+  for (const m of MODELS.filter((x) => !basic || BASIC_MODELS.includes(x.id))) s1.add(new Option(m.label, m.id));
+  s1.value = settings.model;
+  const other = settings.priority === 'gemini' ? 'claude' : 'gemini';
+  const s2 = $('ai2');
+  s2.innerHTML = '';
+  s2.add(new Option('없음 (1순위만 씀)', ''));
+  for (const m of MODELS.filter((x) => providerOf(x.id) === other)) s2.add(new Option(m.label, m.id));
+  s2.value = settings.fallback === false ? '' : settings[`${other}Model`];
+}
+// 키 상태: 키 글자 대신 "키 유효 / 키 없음"만. 유효한지는 로그인한 뒤 한 번 회사에 물어봄 (비용 없음)
+const keyCheck = { pid: '', claude: '', gemini: '' }; // '', 'checking', 'ok', 'bad', 'unknown'
+const KEY_LABEL = { '': '키 있음', checking: '확인하는 중…', ok: '키 유효', bad: '키가 맞지 않아요', unknown: '키 있음 (확인 못 함)' };
+function paintKeyStates() {
+  const p = me();
+  if (!p) return;
+  const one = (el, has, st) => {
+    $(el).textContent = has ? KEY_LABEL[st] : '키 없음';
+    $(el).dataset.state = has ? (st || 'has') : 'none';
+  };
+  one('claudeKeyState', !!p.mask, keyCheck.claude);
+  one('geminiKeyState', !!p.gmask, keyCheck.gemini);
+  if (keyCheck.pid !== p.id) checkKeys();
+}
+async function verifyClaudeKey(key) {
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/models?limit=1', {
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    });
+    if (res.ok) return 'ok';
+    return res.status === 401 || res.status === 403 ? 'bad' : 'unknown';
+  } catch {
+    return 'unknown';
   }
+}
+async function checkKeys() {
+  const p = me();
+  if (!p || !unlocked) return;
+  Object.assign(keyCheck, { pid: p.id, claude: unlocked.key ? 'checking' : '', gemini: unlocked.gkey ? 'checking' : '' });
+  paintKeyStates();
+  const [c, g] = await Promise.all([
+    unlocked.key ? verifyClaudeKey(unlocked.key) : '',
+    unlocked.gkey ? verifyGeminiKey(unlocked.gkey).then((v) => (v.ok ? 'ok' : v.offline ? 'unknown' : 'bad')) : '',
+  ]);
+  if (keyCheck.pid !== p.id) return;
+  Object.assign(keyCheck, { claude: c, gemini: g });
+  paintKeyStates();
+}
+function fillForms() {
+  fillAiSelects();
   for (const [id, prop] of Object.entries(ADV_FIELDS)) $(id)[prop] = settings[id];
   $('paceBox').classList.toggle('open', !!settings.pacing);
   $('verifyFull').disabled = !settings.verify; // 2차 검증을 켜야 의미가 있음
   paintTierLocks();
-  showOptionCosts();
   renderMe();
 }
 /**
@@ -925,21 +1020,6 @@ async function saveAdvanced({ typing = false } = {}) {
   if (!typing) fillForms();
   await persist();
   msg('advancedMsg', '저장했어요.');
-  showOptionCosts();
-}
-/** 상세 설정 옵션 옆에 한 쪽에 더 드는 비용, 맨 위에 지금 설정의 쪽당 합계 */
-async function showOptionCosts() {
-  let log = [];
-  try { log = (await platform.storage.local.get('usageLog')).usageLog || []; } catch {}
-  const c = optionCosts(settings.model, settings, log);
-  const tag = (m) => (m ? ' · 실제 기록' : '');
-  $('costVerify').textContent = `켜면 한 쪽에 ${costLabel(c.verify)}${tag(c.measured.verify)}`;
-  $('costFull').textContent = `2차 검증을 켰을 때 한 쪽에 ${costLabel(c.full)} 더${tag(c.measured.full)}`;
-  $('costZoom').textContent = `필요한 쪽(약 ${Math.round(c.zoomShare * 100)}%)만 ${costLabel(c.zoom + (settings.verify ? 0 : c.verify))}${tag(c.measured.zoom)}`;
-  const anyMeasured = Object.values(c.measured).some(Boolean);
-  $('costTotal').innerHTML = '';
-  $('costTotal').append('지금 설정이면 한 쪽에 약 ', Object.assign(document.createElement('b'), { textContent: costLabel(c.total, { plus: false }) }),
-    anyMeasured ? ` (최근 ${c.samples}쪽 기록 반영)` : ' (예상값, 교정한 쪽이 쌓이면 실제 기록으로 바뀜)');
 }
 let advTimer;
 for (const [id, prop] of Object.entries(ADV_FIELDS)) {
@@ -964,6 +1044,7 @@ function setError(text) {
 /** 교정 중이면 결과 칸 한 줄로, 아니면 작은 알림 줄로 */
 function status(text) {
   if (stepper.active) stepper.note(text);
+  else if ($('result').dataset.state === 'busy') showStepLine(text); // 자동 모드 시작 전 목차 읽기: 결과 칸에
   else setProgress(text);
 }
 function setBusy(busy) {
@@ -2112,10 +2193,14 @@ async function autoLoop() {
     abort = new AbortController();
     const book0 = await getBook(st0.info.bookIdx);
     if (!book0.toc) {
-      setProgress('목차를 읽는 중…');
-      await ensureToc(st0.tab, st0.info, book0, abort.signal);
-      if (!book0.toc) await ensureToc(st0.tab, st0.info, book0, abort.signal); // 한 번 더
-      setProgress('');
+      // 결과 칸의 "교정하기를 눌러 주세요"를 바로 "목차 인식 중…"으로 (목차를 읽는 동안 멈춘 것처럼 보이지 않게)
+      showStepLine('목차 인식 중');
+      try {
+        await ensureToc(st0.tab, st0.info, book0, abort.signal);
+        if (!book0.toc) await ensureToc(st0.tab, st0.info, book0, abort.signal); // 한 번 더
+      } finally {
+        restoreBox();
+      }
       if (!book0.toc && !(await ask({ title: '목차 없이 계속할까요?', body: `목차를 읽지 못했어요(${book0.tocError || '이유 모름'}). 이대로 교정하면 제목 단계가 틀릴 수 있어요.`, ok: '계속하기' }))) return;
     }
   }
@@ -2314,17 +2399,13 @@ function setSettingsOpen(on) {
 $('btnOpenSettings').addEventListener('click', () => { setSettingsOpen(true); loadFeedback().then(paintFeedback); });
 $('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
-$('btnChangeKey').addEventListener('click', () => toggleBox('changeKeyBox', 'btnChangeKey'));
-$('btnSetGKey').addEventListener('click', () => toggleBox('gKeyBox', 'btnSetGKey'));
 $('btnSaveGKey').addEventListener('click', setGeminiKey);
 $('gKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGeminiKey(); });
 $('btnDelGKey').addEventListener('click', deleteGeminiKey);
 $('btnSaveKey').addEventListener('click', changeKey);
 $('changeKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') changeKey(); });
-$('btnChangePw').addEventListener('click', () => toggleBox('changePwBox', 'btnChangePw'));
 $('btnSavePw').addEventListener('click', changePassword);
 $('btnLogout').addEventListener('click', lock);
-$('btnSaveDevice').addEventListener('click', () => toggleBox('saveDeviceBox', 'btnSaveDevice'));
 $('btnSaveDeviceGo').addEventListener('click', saveDevice);
 $('btnForgetDevice').addEventListener('click', forgetDevice);
 $('mypickAuto').addEventListener('change', () => $('mypickBox').classList.toggle('open', $('mypickAuto').checked));
@@ -2341,7 +2422,12 @@ $('gateLogin').addEventListener('submit', (e) => { e.preventDefault(); login(); 
 $('gateSignup').addEventListener('submit', (e) => { e.preventDefault(); signup(); });
 $('toSignup').addEventListener('click', () => gateStep('signup'));
 $('nameForm').addEventListener('submit', saveName);
-$('btnChangeName').addEventListener('click', askName);
+$('btnSaveNameInline').addEventListener('click', saveNameInline);
+$('btnPickPhoto').addEventListener('click', () => $('photoFile').click());
+$('meAvatarBtn').addEventListener('click', () => $('photoFile').click());
+$('photoFile').addEventListener('change', pickPhoto);
+$('btnClearPhoto').addEventListener('click', clearPhoto);
+$('nameInline').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNameInline(); });
 $('nameLater').addEventListener('click', () => $('nameDlg').close());
 $('toLogin').addEventListener('click', () => gateStep('login'));
 $('btnForgot').addEventListener('click', () => toggleBox('forgotBox'));
@@ -2357,20 +2443,25 @@ platform.storage.onChanged.addListener((ch, area) => {
   unlocked = u && profiles.some((p) => p.id === u.pid) ? u : null;
   if (unlocked) { showGate(false); fillForms(); showTodayCost(); } else if (!running) { setSettingsOpen(false); showGate(true); }
 });
-// 먼저 쓸 AI와 회사별 모델: 먼저 쓸 AI가 한도에 걸리면 그 쪽을 다른 AI로 처음부터 다시 교정
-for (const id of ['aiPriority', 'claudeModel', 'geminiModel']) {
-  $(id).addEventListener('change', async () => {
-    settings = normalizeAiSettings({ ...settings, priority: $('aiPriority').value, claudeModel: $('claudeModel').value, geminiModel: $('geminiModel').value });
-    await persist();
-    showOptionCosts();
-    const first = settings.priority;
-    const other = first === 'gemini' ? 'claude' : 'gemini';
-    const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
-    msg('settingsMsg', !has[first] ? `${AI_NAME[first]} 키가 없어서 지금은 ${AI_NAME[other]}로 교정해요. 바로 아래 ${AI_NAME[first]} 칸에서 키를 넣어 주세요.`
-      : !has[other] ? `바꿨어요. ${AI_NAME[other]} 키도 넣어 두면 ${AI_NAME[first]}가 한도에 걸릴 때 이어서 교정해요.`
-        : `바꿨어요. ${AI_NAME[first]}가 한도에 걸리면 그 쪽을 ${AI_NAME[other]}로 처음부터 다시 교정해요.`);
-  });
-}
+// 1순위·2순위 AI: 1순위가 한도에 걸리면 그 쪽을 2순위로 처음부터 다시 교정 (2순위는 다른 회사 AI 또는 없음)
+$('ai1').addEventListener('change', async () => {
+  const v = $('ai1').value;
+  const prov = providerOf(v);
+  settings = normalizeAiSettings({ ...settings, priority: prov, [`${prov}Model`]: v });
+  await persist();
+  fillAiSelects();
+  paintKeyStates();
+  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
+  msg('settingsMsg', has[prov] ? '1순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
+});
+$('ai2').addEventListener('change', async () => {
+  const v = $('ai2').value;
+  const prov = v ? providerOf(v) : '';
+  settings = normalizeAiSettings({ ...settings, fallback: !!v, ...(v ? { [`${prov}Model`]: v } : {}) });
+  await persist();
+  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
+  msg('settingsMsg', !v ? '2순위 AI를 없앴어요. 1순위가 한도에 걸리면 멈춰요.' : has[prov] ? '2순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
+});
 
 async function editorBook() {
   const tab = await getEditorTab();

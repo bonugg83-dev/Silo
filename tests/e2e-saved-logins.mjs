@@ -47,6 +47,8 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   return html(/mp=/.test(cookie) ? '<a href="/member/logout.php">로그아웃</a> 마이픽 홈' : '<a href="/member/login.html">로그인</a> 마이픽 홈');
 });
 
+// 키 확인 (설정 화면): 모델 목록 조회
+await context.route('https://api.anthropic.com/**', (route) => route.fulfill({ status: route.request().headers()['x-api-key'] === KEY ? 200 : 401, contentType: 'application/json', body: '{"data":[]}' }));
 let [sw] = context.serviceWorkers();
 if (!sw) sw = await context.waitForEvent('serviceworker');
 const extId = new URL(sw.url()).host;
@@ -84,14 +86,27 @@ assert.equal(st.profiles[0].tier, 'basic');
 assert.deepEqual([st.settings.priority, st.settings.verify, st.settings.zoom, st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], ['claude', true, true, true, 50, 70]);
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-assert.ok(await panel.isVisible('#tierNote'), '일반 계정 안내');
-for (const id of ['aiPriority', 'geminiModel', 'verify', 'zoom', 'pacing', 'paceMinSec', 'paceMaxSec', 'btnSetGKey']) {
+for (const id of ['verify', 'zoom', 'pacing', 'paceMinSec', 'paceMaxSec']) {
   assert.ok(await panel.isDisabled(`#${id}`), `${id} 잠김`);
 }
-assert.deepEqual(await panel.$$eval('#claudeModel option', (o) => o.map((x) => x.value)), ['claude-opus-5-5', 'claude-sonnet-5-5'], 'Sonnet·Opus만');
-assert.ok(!(await panel.isDisabled('#claudeModel')), 'Sonnet·Opus 사이는 고를 수 있음');
+assert.ok(!(await panel.isVisible('#ai2Row')), '일반 계정은 2순위 AI가 안 보임');
+assert.ok(!(await panel.isVisible('#gemKeyArea')), '일반 계정은 Gemini 키 칸도 안 보임');
+assert.deepEqual(await panel.$$eval('#ai1 option', (o) => o.map((x) => x.value)), ['claude-opus-5-5', 'claude-sonnet-5-5'], 'Sonnet·Opus만');
+assert.ok(!(await panel.isDisabled('#ai1')), 'Sonnet·Opus 사이는 고를 수 있음');
 assert.ok(!(await panel.isDisabled('#autoVisuals')), '나머지는 각자');
-assert.match(await panel.textContent('#meTier'), /일반 계정/);
+assert.match(await panel.textContent('#meSub'), /일반 계정/);
+assert.equal(await panel.textContent('#claudeKeyState'), '키 유효', '키 글자 대신 상태만');
+assert.ok(!(await panel.textContent('#settings')).includes('TESTKEY'));
+for (const id of ['changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
+assert.ok(!(await panel.textContent('#settings')).includes('한 쪽에 약'), '옵션별 비용 안내 없음');
+
+// 프로필 사진: 가운데를 잘라 작게, 계정(서버)에 저장
+const png = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../app/icon128.png'));
+await panel.click('.fold[data-fold="photoBox"]');
+await panel.setInputFiles('#photoFile', { name: 'me.png', mimeType: 'image/png', buffer: png });
+await panel.waitForFunction(() => /프로필 사진을 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
+assert.match(docOf('basic1').photo?.stringValue || '', /^data:image\/jpeg;base64,/, '사진이 계정 문서에 저장됨');
+assert.match(await panel.evaluate(() => document.getElementById('meAvatar').style.backgroundImage), /data:image\/jpeg/);
 assert.ok(!(await panel.isVisible('#lockAfter')), '자동 로그아웃 설정은 없어짐');
 // 등급은 본인이 못 바꿈 (서버 규칙)
 const ses = (await panel.evaluate(() => chrome.storage.session.get('cloud'))).cloud;
@@ -105,7 +120,7 @@ if (process.env.SHOTS) {
 }
 
 // 이 기기에 저장 + 마이픽도 자동 로그인
-await panel.click('#btnSaveDevice');
+await panel.click('.fold[data-fold="saveDeviceBox"]');
 await panel.fill('#saveSiloPw', 'nope');
 await panel.click('#btnSaveDeviceGo');
 await panel.waitForFunction(() => /비밀번호가 맞지 않아요/.test(document.querySelector('#settingsMsg').textContent));
@@ -141,6 +156,7 @@ if (process.env.SHOTS) {
   }
 }
 assert.match(await panel.textContent('#savedItems'), /basic1/);
+assert.match(await panel.evaluate(() => document.querySelector('#savedItems .avatar').style.backgroundImage), /data:image\/jpeg/, '목록에도 프로필 사진');
 await panel.click('#savedItems .saved-go');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
 await site.waitForFunction(() => /mp=mp-user/.test(document.cookie), null, { timeout: 25000 });
@@ -172,10 +188,18 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 assert.equal(docOf('prem1').tier.stringValue, 'premium');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
-assert.ok(!(await panel.isVisible('#tierNote')));
-for (const id of ['aiPriority', 'verify', 'zoom', 'pacing']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id} 바꿀 수 있음`);
-assert.ok((await panel.$$eval('#claudeModel option', (o) => o.length)) > 2);
-assert.match(await panel.textContent('#meTier'), /특별 계정/);
+for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'pacing']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id} 바꿀 수 있음`);
+assert.ok(await panel.isVisible('#ai2Row'), '특별 계정은 2순위 AI');
+assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2);
+assert.match(await panel.textContent('#meSub'), /특별 계정/);
+if (process.env.SHOTS) {
+  await panel.click('.fold[data-fold="changePwBox"]');
+  await panel.setViewportSize({ width: 420, height: 1300 });
+  await panel.waitForTimeout(600);
+  await panel.screenshot({ path: path.join(process.env.SHOTS, 'premium-settings.png') });
+}
+await panel.selectOption('#ai2', '');
+assert.equal((await panel.evaluate(() => chrome.storage.local.get('settings'))).settings.fallback, false, '2순위 없음');
 
 // 등급 칸이 없는 예전 계정 = 특별 계정
 const { tierOf } = await import('../app/lib/tier.js');

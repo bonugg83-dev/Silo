@@ -15,7 +15,8 @@ export const BASIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'];
 export const BASIC_FIXED = { priority: 'claude', verify: true, zoom: true, pacing: true, paceMinSec: 50, paceMaxSec: 70 };
 
 /** 일반 계정에서 잠기는 설정 칸 (sidepanel.html id) */
-export const LOCKED_INPUTS = ['aiPriority', 'geminiModel', 'verify', 'zoom', 'pacing', 'paceMinSec', 'paceMaxSec'];
+// (2순위 AI와 Gemini 키 칸은 일반 계정에서 아예 숨김)
+export const LOCKED_INPUTS = ['verify', 'zoom', 'pacing', 'paceMinSec', 'paceMaxSec'];
 
 /** 등급에 맞춘 설정 (특별 계정이면 그대로) */
 export function applyTier(settings, tier) {

@@ -94,6 +94,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   return route.fulfill({ status: 404, body: '' }); // 목차·피드백 등은 이 테스트에서 안 봄
 });
 await context.route('https://api.anthropic.com/**', async (route) => {
+  if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"data":[]}' }); // 설정 화면 키 확인
   const body = JSON.parse(route.request().postData());
   const userText = body.messages.at(-1).content.at(-1).text || '';
   const obj = /2차 검수/.test(userText) ? { fixes: [], flags: [] } : RESULT;
