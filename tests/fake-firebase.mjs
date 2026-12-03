@@ -84,6 +84,9 @@ export function fakeFirebase(code = 'TESTCODE', saved = null) {
         const before = docs.get(p) || {};
         // 등급·가입 코드는 바꿀 수 없음 (진짜 규칙과 같게)
         for (const k of ['tier', 'signupCode']) if (k in body.fields && JSON.stringify(body.fields[k]) !== JSON.stringify(before[k])) return deny;
+        // 일반 계정은 한 번 넣은 마이픽 아이디를 못 바꿈
+        const oldMp = before.mypickId?.stringValue || '';
+        if (before.tier?.stringValue === 'basic' && oldMp && 'mypickId' in body.fields && body.fields.mypickId.stringValue !== oldMp) return deny;
         docs.set(p, { ...before, ...body.fields });
         return { status: 200, body: {} };
       }

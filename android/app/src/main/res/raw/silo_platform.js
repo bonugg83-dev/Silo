@@ -116,6 +116,7 @@
     // 이 기기에 저장한 로그인: 안드로이드 Keystore로 잠근 글 한 덩어리 (Vault.kt). 패널에서만
     vault: { get: () => call('vault.get'), set: (text) => call('vault.set', String(text)) },
     // 교정 중 앱을 내려도 계속 (RunService.kt): keep(true) 시작, keep(false, 끝난 이유) 끝. 패널에서만
+    mypickCheck: () => call('mypick.check'), // 마이픽 계정 확인을 할지 (앱은 항상 true, 테스트에서 끔)
     run: { keep: (on, text) => call('run.keep', !!on, String(text || '')) },
     scripting: {
       // func 는 바깥 변수를 쓰지 않는 독립 함수(app/lib/page.js)라서 소스 문자열로 넘겨도 된다

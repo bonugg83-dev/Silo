@@ -7,7 +7,7 @@ import {
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
-  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl,
+  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout,
 } from './lib/page.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
@@ -150,8 +150,10 @@ async function setLockState(on) {
     : { lockState: { pid: (await platform.storage.local.get('activeProfileId')).activeProfileId || '', unlocked: false, at: Date.now() } };
   await platform.storage.local.set(st);
 }
-async function openProfile(p, apiKey, ses = null, gkey = '') {
-  unlocked = { pid: p.id, key: apiKey, gkey, lastUsed: Date.now() };
+async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = '') {
+  unlocked = { pid: p.id, key: apiKey, gkey, mpw, lastUsed: Date.now() };
+  siloPwHeld = siloPw; // 마이픽 계정이 없으면 바로 물어볼 때 다시 묻지 않게 (화면에만, 저장 안 함)
+  mypickVerified = '';
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
   settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 40~60초
@@ -169,6 +171,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '') {
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
   refreshShared({ force: true }).catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
+  afterLoginMypick(p).catch((e) => console.warn('마이픽 로그인 처리 실패', e));
   if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
   loginCheckAt = 0;
   (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
@@ -180,6 +183,9 @@ async function lock() {
   if (running) { msg('settingsMsg', '교정이 끝난 뒤 로그아웃할 수 있어요.'); return; }
   unlocked = null;
   cloudSes = null;
+  siloPwHeld = '';
+  mypickVerified = '';
+  if ($('mypickDlg').open) $('mypickDlg').close();
   await platform.storage.session.remove(['unlock', 'cloud']);
   await setLockState(false);
   setSettingsOpen(false);
@@ -276,30 +282,24 @@ async function forgetSaved(e) {
   if (!(await ask({ title: `“${e.name || e.id}” 저장을 지울까요?`, body: '이 기기의 목록에서만 빠져요. 계정과 기록은 그대로이고, 다음에는 아이디와 비밀번호로 로그인하면 돼요.', ok: '지우기', danger: true }))) return;
   try { await storeSaved(removeSaved(saved, e.id)); } catch (err) { $('gateMsg').textContent = err.message; }
 }
-/** 로그인한 뒤: 저장한 계정이면 목록 맨 위로, 마이픽도 자동 로그인이면 마이픽 로그인 */
+/** 로그인한 뒤: 저장한 계정이면 목록 맨 위로 (이름·사진도 새것으로) */
 async function afterLoginSaved(p) {
   await loadSaved();
   const e = findSaved(saved, p.name);
   if (!e) return;
   const name = p.displayName || p.name;
-  await storeSaved(upsertSaved(touchSaved(saved, p.name), { ...e, name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '' }));
-  if (e.mypick.auto) mypickAutoLogin(e.mypick);
+  await storeSaved(upsertSaved(touchSaved(saved, p.name), { ...e, name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '', mypick: { auto: !!p.mypickId, id: '', pw: '' } }));
 }
 function renderSavedInfo() {
   const p = me();
   if (!p) return;
   const e = findSaved(saved, p.name);
   const can = !!vault();
-  $('savedInfo').textContent = !can ? '이 기기에서는 저장할 수 없어요'
-    : !e ? '저장 안 함' : e.mypick.auto ? '저장함 · 마이픽도 자동 로그인' : '저장함';
+  $('savedInfo').textContent = !can ? '이 기기에서는 저장할 수 없어요' : !e ? '저장 안 함' : '저장함';
   $('btnSaveDeviceGo').disabled = !can;
   $('btnForgetDevice').classList.toggle('hidden', !e);
   $('saveSiloPwFld').classList.toggle('hidden', !!e);
-  $('mypickAuto').checked = e ? e.mypick.auto : false;
-  $('mypickId').value = e?.mypick.id || '';
-  $('mypickPw').value = '';
-  $('mypickPw').placeholder = e?.mypick.pw ? '마이픽 비밀번호 (바꿀 때만)' : '마이픽 비밀번호';
-  $('mypickBox').classList.toggle('open', $('mypickAuto').checked);
+  renderMypickInfo();
 }
 async function saveDevice() {
   const p = me();
@@ -310,12 +310,9 @@ async function saveDevice() {
     if (!pw) { msg('settingsMsg', 'Silo 비밀번호를 넣어 주세요.'); return; }
     if (!(await unlockKeys(p, pw))) { msg('settingsMsg', 'Silo 비밀번호가 맞지 않아요.'); return; }
   } else pw = cur.pw;
-  const auto = $('mypickAuto').checked;
-  const mid = $('mypickId').value.trim();
-  const mpw = $('mypickPw').value || (cur && cur.mypick.id === mid ? cur.mypick.pw : '');
-  if (auto && (!mid || !mpw)) { msg('settingsMsg', '마이픽 아이디와 비밀번호를 넣어 주세요.'); return; }
   try {
-    await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '', pw, mypick: { auto, id: mid, pw: mpw } }));
+    // 마이픽 아이디·비밀번호는 계정(서버)에 있으므로 여기에는 Silo 로그인만
+    await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '', pw, mypick: { auto: !!p.mypickId, id: '', pw: '' } }));
   } catch (e) {
     msg('settingsMsg', `저장하지 못했어요: ${e.message || e}`);
     return;
@@ -323,8 +320,7 @@ async function saveDevice() {
   $('saveSiloPw').value = '';
   toggleBox('saveDeviceBox', null, false);
   renderSavedInfo();
-  msg('settingsMsg', auto ? '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
-  if (auto && cur?.mypick.auto !== true) mypickAutoLogin({ id: mid, pw: mpw });
+  msg('settingsMsg', p.mypickId ? '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
 }
 async function forgetDevice() {
   const p = me();
@@ -335,40 +331,225 @@ async function forgetDevice() {
   msg('settingsMsg', '이 기기에서 저장을 지웠어요.');
 }
 
+// ---------- 마이픽 계정 (Silo 계정 하나에 마이픽 계정 하나) ----------
+// 계정 문서에 마이픽 아이디(mypickId)와 Silo 비밀번호로 잠근 마이픽 비밀번호(menc)를 둔다. 어느 기기에서나 같음.
+// 넣을 때는 마이픽에 실제로 로그아웃 → 로그인해 보고 맞을 때만 저장한다.
+// 일반 계정: 한 번 묶은 마이픽 아이디는 못 바꾸고(서버 규칙도 막음), 교정하기 전에 앱이 그 마이픽으로 직접 로그인한
+//   상태인지 본다. 누가 사이트에서 로그아웃·다른 아이디로 로그인하면(로그인·로그아웃 주소로 가면) 다시 로그인한다.
+//   → 남이 저장된 목록으로 들어와 자기 마이픽으로 바꿔 이 계정의 AI 키로 교정할 수 없음
+const MYPICK_HOME = 'https://www.mypickebook.org/';
+const MYPICK_LOGIN_URL = 'https://www.mypickebook.org/member/login.html';
+const MYPICK_RE = /^https:\/\/(www\.)?mypickebook\.org\//;
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+let mypickBusy = 0;       // 앱이 직접 마이픽 로그인·로그아웃하는 중 (그동안 주소가 바뀌어도 사용자가 한 것으로 보지 않음)
+let mypickQuietUntil = 0; // 끝난 뒤 늦게 오는 주소 바뀜도 잠깐은 무시
+let mypickVerified = '';  // 앱이 이 Silo 계정(pid)의 마이픽으로 직접 로그인한 상태면 그 pid
+let siloPwHeld = '';      // 방금 로그인할 때 쓴 Silo 비밀번호 (마이픽 비밀번호를 잠그려고 잠깐만, 화면에만 둠)
+const mustCheckMypick = async () => { try { return platform.mypickCheck ? !!(await platform.mypickCheck()) : true; } catch { return true; } };
+const mypickSiteTab = async () => (await platform.tabs.query({}))
+  .find((x) => MYPICK_RE.test(x.url || '') && !/make_book\.html/.test(x.url || ''));
+// 사이트에서 로그인·로그아웃 주소로 가면 → 앱이 확인한 로그인이 아님
+platform.tabs.onUpdated.addListener((id, change) => {
+  if (!mypickVerified || mypickBusy || Date.now() < mypickQuietUntil) return;
+  if (change.url && MYPICK_RE.test(change.url) && /log_?in|log_?out/i.test(change.url)) mypickVerified = '';
+});
+
 /**
  * 마이픽 자동 로그인: 사이트 창이 로그아웃 상태면 로그인 화면으로 가서 아이디·비밀번호를 넣고 로그인을 누른다.
  * Silo 계정을 바꾸면 앱이 마이픽 창을 새로 여니(계정마다 마이픽 로그인이 따로), 창이 다 열릴 때까지 기다리며 몇 번 본다.
+ * anyone: 로그인 전(가입 화면)에도 하기. quiet: 결과를 알림 줄에 적지 않기
  */
-const MYPICK_LOGIN_URL = 'https://www.mypickebook.org/member/login.html';
 let mypickJob = 0;
-async function mypickAutoLogin(cred) {
+async function mypickAutoLogin(cred, { anyone = false, quiet = false } = {}) {
   const job = ++mypickJob;
   const who = pid();
-  const alive = () => job === mypickJob && unlocked && pid() === who;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const siteTab = async () => (await platform.tabs.query({}))
-    .find((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || '') && !/make_book\.html/.test(x.url || ''));
-  let submits = 0;
-  for (let i = 0; i < 14 && alive(); i++) {
-    await sleep(i ? 2500 : 1500);
-    if (!alive()) return false;
-    const t = await siteTab().catch(() => null);
-    if (!t || t.status === 'loading') continue;
-    let st;
-    try { st = await runInPageNow(t.id, pageMypickState); } catch { continue; }
-    if (!st) continue;
-    if (st.loggedIn) {
-      if (submits) setProgress('마이픽에도 로그인했어요.');
-      return true;
+  const alive = () => job === mypickJob && (anyone || (unlocked && pid() === who));
+  mypickBusy++;
+  try {
+    let submits = 0;
+    for (let i = 0; i < 14 && alive(); i++) {
+      await nap(i ? 2500 : 1500);
+      if (!alive()) return false;
+      const t = await mypickSiteTab().catch(() => null);
+      if (!t || t.status === 'loading') continue;
+      let st;
+      try { st = await runInPageNow(t.id, pageMypickState); } catch { continue; }
+      if (!st) continue;
+      if (st.loggedIn) {
+        if (submits && !quiet) setProgress('마이픽에도 로그인했어요.');
+        return true;
+      }
+      if (!st.loginPage) { await runInPageNow(t.id, pageOpenUrl, [MYPICK_LOGIN_URL]).catch(() => {}); continue; }
+      if (submits >= 2) break;
+      const r = await runInPageNow(t.id, pageMypickLogin, [cred.id, cred.pw]).catch((e) => ({ ok: false, error: e.message }));
+      if (r?.ok) submits++;
+      else if (r?.error) console.debug('마이픽 자동 로그인:', r.error);
     }
-    if (!st.loginPage) { await runInPageNow(t.id, pageOpenUrl, [MYPICK_LOGIN_URL]).catch(() => {}); continue; }
-    if (submits >= 2) break;
-    const r = await runInPageNow(t.id, pageMypickLogin, [cred.id, cred.pw]).catch((e) => ({ ok: false, error: e.message }));
-    if (r?.ok) submits++;
-    else if (r?.error) console.debug('마이픽 자동 로그인:', r.error);
+    if (alive() && !quiet) setProgress('마이픽 자동 로그인을 못 했어요. 설정 → 계정 → 마이픽 계정에서 아이디·비밀번호를 확인해 주세요.');
+    return false;
+  } finally {
+    mypickBusy--;
+    mypickQuietUntil = Date.now() + 3000;
   }
-  if (alive()) setProgress('마이픽 자동 로그인을 못 했어요. 설정 → 이 기기에 저장에서 마이픽 아이디·비밀번호를 확인해 주세요.');
+}
+/** 마이픽 로그아웃 (이미 로그아웃이면 바로 true) */
+async function mypickLogout(alive) {
+  for (let i = 0; i < 10 && alive(); i++) {
+    const t = await mypickSiteTab().catch(() => null);
+    if (!t || t.status === 'loading') { await nap(1000); continue; }
+    let st;
+    try { st = await runInPageNow(t.id, pageMypickState); } catch { await nap(1000); continue; }
+    if (!st) { await nap(1000); continue; }
+    if (!st.loggedIn) return true;
+    const r = await runInPageNow(t.id, pageMypickLogout).catch(() => null);
+    if (!r?.ok) await runInPageNow(t.id, pageOpenUrl, [MYPICK_HOME]).catch(() => {}); // 이 화면엔 로그아웃이 없음: 첫 화면에서 다시
+    await nap(2000);
+  }
   return false;
+}
+/** 마이픽을 이 아이디로: 로그아웃한 뒤 그 아이디·비밀번호로 로그인. 맞으면 {ok: true} */
+async function mypickSwitch(cred, { anyone = false } = {}) {
+  const who = pid();
+  const alive = () => anyone || (unlocked && pid() === who);
+  mypickBusy++;
+  try {
+    if (!(await mypickSiteTab().catch(() => null))) return { ok: false, error: '마이픽 화면이 열려 있지 않아요.' };
+    if (!(await mypickLogout(alive))) return { ok: false, error: '마이픽에서 로그아웃하지 못했어요. 잠시 뒤 다시 해 주세요.' };
+    if (!alive()) return { ok: false, error: '' };
+    return (await mypickAutoLogin(cred, { anyone, quiet: true })) ? { ok: true } : { ok: false, error: '마이픽 아이디나 비밀번호가 맞지 않아요.' };
+  } finally {
+    mypickBusy--;
+    mypickQuietUntil = Date.now() + 3000;
+  }
+}
+/** 로그인한 뒤: 마이픽 계정이 없으면 물어보고, 있으면 마이픽도 로그인 (일반 계정은 늘 묶인 아이디로 다시) */
+async function afterLoginMypick(p) {
+  const check = await mustCheckMypick();
+  if (!p.mypickId || !unlocked?.mpw) {
+    if (check && online()) setTimeout(() => { if (me()?.id === p.id && !me().mypickId) askMypick(); }, 500);
+    return;
+  }
+  if (!check) return;
+  if (tierOf(p) === 'basic') {
+    const r = await mypickSwitch({ id: p.mypickId, pw: unlocked.mpw });
+    if (me()?.id !== p.id) return;
+    if (r.ok) { mypickVerified = p.id; setProgress('마이픽에도 로그인했어요.'); } else if (r.error) setProgress(`마이픽 자동 로그인을 못 했어요: ${r.error}`);
+  } else if (settings.mypickAuto !== false) mypickAutoLogin({ id: p.mypickId, pw: unlocked.mpw });
+}
+/** 교정하기 전 (일반 계정): 이 계정에 묶인 마이픽으로 앱이 직접 로그인한 상태여야 함. 아니면 다시 로그인 */
+async function ensureMypickForRun() {
+  const p = me();
+  if (!p || tierOf(p) !== 'basic' || !(await mustCheckMypick())) return true;
+  if (!p.mypickId || !unlocked?.mpw) {
+    setError('마이픽 계정을 먼저 연결해 주세요.');
+    askMypick();
+    return false;
+  }
+  if (mypickVerified === p.id) return true;
+  setProgress(`이 계정에 연결된 마이픽(${p.mypickId})으로 로그인하는 중…`);
+  const r = await mypickSwitch({ id: p.mypickId, pw: unlocked.mpw });
+  setProgress('');
+  if (!r.ok) { setError(`이 계정에 연결된 마이픽(${p.mypickId})으로 로그인하지 못했어요. ${r.error}`); return false; }
+  mypickVerified = p.id;
+  return true;
+}
+/**
+ * 마이픽 계정 넣기·바꾸기: 마이픽에 로그인해 확인한 뒤 계정에 저장. 안 되면 까닭, 되면 ''.
+ * siloPw: 마이픽 비밀번호를 잠글 Silo 비밀번호 (방금 로그인했으면 그때 것)
+ */
+async function linkMypick({ id, pw, siloPw }, say) {
+  const p = me();
+  if (!p) return '로그인해 주세요.';
+  id = (id || '').trim();
+  if (!id || !pw) return '마이픽 아이디와 비밀번호를 넣어 주세요.';
+  if (tierOf(p) === 'basic' && p.mypickId && p.mypickId !== id) return `일반 계정은 연결한 마이픽 아이디(${p.mypickId})를 바꿀 수 없어요.`;
+  const s = online();
+  if (!s) return NEED_NET;
+  siloPw = siloPw || siloPwHeld;
+  if (!siloPw) return 'Silo 비밀번호를 넣어 주세요.';
+  if (!(await unlockKeys(p, siloPw))) return 'Silo 비밀번호가 맞지 않아요.';
+  if (await mustCheckMypick()) {
+    say?.('마이픽에 로그인해 확인하는 중… (몇 초 걸려요)');
+    const r = await mypickSwitch({ id, pw });
+    if (!r.ok) return r.error || '마이픽 확인이 끊겼어요.';
+    mypickVerified = p.id;
+  }
+  const menc = await encryptKey(pw, siloPw);
+  try {
+    await cloud.setMypick(s, { mypickId: id, menc });
+    await keepSession();
+  } catch (e) {
+    return e instanceof OfflineError ? NEED_NET
+      : e instanceof CloudError && /PERMISSION|403/.test(e.code) ? '서버가 받아 주지 않았어요. 일반 계정은 마이픽 아이디를 바꿀 수 없어요.' : e.message;
+  }
+  p.mypickId = id;
+  p.menc = menc;
+  unlocked.mpw = pw;
+  await platform.storage.local.set({ profiles });
+  await platform.storage.session.set({ unlock: unlocked });
+  siloPwHeld = '';
+  renderMypickInfo();
+  // 이 기기에 저장한 목록의 "마이픽도 로그인" 표시도
+  const sv = findSaved(saved, p.name);
+  if (sv) await storeSaved(upsertSaved(saved, { ...sv, mypick: { auto: true, id: '', pw: '' } })).catch(() => {});
+  return '';
+}
+function askMypick() {
+  const dlg = $('mypickDlg');
+  const p = me();
+  if (dlg.open || !p) return;
+  const basic = tierOf(p) === 'basic';
+  $('mypickBody').textContent = basic
+    ? '일반 계정은 여기서 연결한 마이픽 계정으로만 교정할 수 있고, 연결한 뒤에는 바꿀 수 없어요. 본인 마이픽 아이디와 비밀번호를 넣어 주세요. 마이픽에 로그인해 맞는지 확인해요.'
+    : '연결해 두면 Silo에 로그인할 때 마이픽도 같이 로그인해요. 마이픽에 로그인해 맞는지 확인해요.';
+  // 예전 버전에서 이 기기에 저장해 둔 마이픽 아이디가 있으면 미리 채움
+  const old = findSaved(saved, p.name)?.mypick;
+  $('mypickDlgId').value = old?.id || '';
+  $('mypickDlgPw').value = old?.pw || '';
+  $('mypickDlgSiloPw').value = '';
+  $('mypickDlgSiloPw').classList.toggle('hidden', !!siloPwHeld);
+  $('mypickMsg').textContent = '';
+  dlg.showModal();
+  setTimeout(() => $(old?.id ? 'mypickDlgPw' : 'mypickDlgId').focus(), 30);
+}
+async function saveMypickDlg(e) {
+  e.preventDefault();
+  $('mypickOk').disabled = true;
+  try {
+    const err = await linkMypick({ id: $('mypickDlgId').value, pw: $('mypickDlgPw').value, siloPw: $('mypickDlgSiloPw').value }, (t) => { $('mypickMsg').textContent = t; });
+    if (err) { $('mypickMsg').textContent = err; if (/Silo 비밀번호/.test(err)) $('mypickDlgSiloPw').classList.remove('hidden'); return; }
+    $('mypickDlg').close('ok');
+    setProgress('마이픽 계정을 연결했어요.');
+  } finally { $('mypickOk').disabled = false; }
+}
+/** 설정 → 계정 → 마이픽 계정 */
+function renderMypickInfo() {
+  const p = me();
+  if (!p) return;
+  const basic = tierOf(p) === 'basic';
+  $('mypickInfo').textContent = p.mypickId || '연결 안 함';
+  $('mypickNote').textContent = !p.mypickId ? '마이픽 아이디와 비밀번호를 넣으면 마이픽에 로그인해 맞는지 확인하고 계정에 저장해요. 어느 기기에서나 같아요.'
+    : basic ? '일반 계정은 연결한 마이픽 아이디를 바꿀 수 없어요. 마이픽 비밀번호를 바꿨을 때만 새 비밀번호를 넣어 주세요.'
+      : '다른 마이픽 계정으로 바꾸거나, 마이픽 비밀번호를 바꿨을 때 넣어 주세요.';
+  if (!$('mypickId').matches(':focus')) $('mypickId').value = p.mypickId || '';
+  const lockId = basic && !!p.mypickId;
+  $('mypickId').disabled = lockId;
+  $('mypickId').classList.toggle('locked', lockId);
+  $('mypickPw').placeholder = p.mypickId ? '마이픽 비밀번호 (바꿀 때만)' : '마이픽 비밀번호';
+  $('mypickAutoOpt').classList.toggle('hidden', basic || !p.mypickId); // 일반 계정은 늘 자동 로그인
+  $('mypickAuto').checked = settings.mypickAuto !== false;
+}
+async function saveMypickSettings() {
+  const b = $('btnSaveMypick');
+  b.disabled = true;
+  try {
+    const err = await linkMypick({ id: $('mypickId').value, pw: $('mypickPw').value, siloPw: $('mypickSiloPw').value }, (t) => msg('settingsMsg', t));
+    if (err) { msg('settingsMsg', err); return; }
+    $('mypickPw').value = '';
+    $('mypickSiloPw').value = '';
+    toggleBox('mypickAcctBox', null, false);
+    msg('settingsMsg', '마이픽 계정을 확인하고 저장했어요.');
+  } finally { b.disabled = false; }
 }
 
 /** 일반 계정: 고정된 설정은 회색으로, 바꿀 수 없게 */
@@ -423,7 +604,8 @@ async function unlockKeys(p, pw) {
   const key = p.enc ? await decryptKey(p.enc, pw) : '';
   const gkey = p.genc ? await decryptKey(p.genc, pw) : '';
   if (p.enc ? !key : !gkey) return null;
-  return { key: key || '', gkey: gkey || '' };
+  const mpw = p.menc ? await decryptKey(p.menc, pw) : '';
+  return { key: key || '', gkey: gkey || '', mpw: mpw || '' };
 }
 /** 처음 계정일 때: 계정이 없던 때의 책·비용 기록을 이 계정 것으로 */
 async function adoptLegacy(p) {
@@ -441,12 +623,16 @@ async function signup() {
   const apiKey = isApiKey(typed) ? typed : '';
   const geminiKey = !apiKey && isGeminiKey(typed) ? typed : '';
   const pw = $('newPw1').value;
+  const mypickId = $('newMypickId').value.trim();
+  const mypickPw = $('newMypickPw').value;
+  const checkMypick = await mustCheckMypick();
   const bad = !displayName ? '이름을 넣어 주세요.'
     : !/^[A-Za-z0-9가-힣_.-]{2,20}$/.test(name) ? '아이디는 영문, 숫자, 한글로 2~20자예요.'
     : findAccount(name) ? '이 컴퓨터에 이미 있는 아이디예요. 로그인해 주세요.'
       : checkPassword(pw, $('newPw1b').value)
         || (!code ? '가입 코드를 넣어 주세요.' : '')
-        || (!apiKey && !geminiKey ? 'API 키 형식이 아니에요. Claude 키(sk-ant-…)나 Gemini 키를 띄어쓰기 없이 붙여 넣어 주세요.' : '');
+        || (!apiKey && !geminiKey ? 'API 키 형식이 아니에요. Claude 키(sk-ant-…)나 Gemini 키를 띄어쓰기 없이 붙여 넣어 주세요.' : '')
+        || (checkMypick && (!mypickId || !mypickPw) ? '마이픽 아이디와 비밀번호를 넣어 주세요.' : '');
   if (bad) { $('gateMsg').textContent = bad; return; }
   if (geminiKey) {
     // Gemini 키는 진짜 되는지 구글에 물어봄 (비용 없음)
@@ -455,9 +641,18 @@ async function signup() {
     if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `구글이 이 키를 받지 않아요: ${v.reason}`; return; }
     settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); // Claude 키가 없으니 처음부터 Gemini 먼저
   }
+  if (checkMypick) {
+    // 마이픽에 실제로 로그인해 보고 맞을 때만 가입 (오타로 엉뚱한 아이디가 묶이면 일반 계정은 못 바꿈)
+    $('gateMsg').textContent = '마이픽에 로그인해 확인하는 중… (몇 초 걸려요)';
+    const r = await mypickSwitch({ id: mypickId, pw: mypickPw }, { anyone: true });
+    if (!r.ok) { $('gateMsg').textContent = r.error || '마이픽 확인이 끊겼어요. 다시 해 주세요.'; return; }
+    // 확인용 로그인은 지금 열린 마이픽 창(앞사람 것일 수 있음)에 남기지 않음. 가입이 끝나면 새 계정으로 다시 로그인
+    await mypickLogout(() => true).catch(() => {});
+  }
   $('gateMsg').textContent = '계정을 만드는 중…';
   const first = !profiles.length;
   const p = await makeProfile({ name, apiKey, geminiKey, password: pw, index: profiles.length });
+  if (mypickId && mypickPw) { p.mypickId = mypickId; p.menc = await encryptKey(mypickPw, pw); }
   p.displayName = displayName;
   p.avatar = pickDefaultAvatar(); // 사진을 고르기 전까지 쓸 기본 그림 (계정에 저장)
   let ses;
@@ -478,9 +673,9 @@ async function signup() {
     settings.keys = settings.keys.filter((k) => k.id !== legacy.id);
     await platform.storage.local.set({ settings });
   }
-  for (const id of ['newDisplayName', 'newName', 'newPw1', 'newPw1b', 'newKey', 'newCode']) $(id).value = '';
+  for (const id of ['newDisplayName', 'newName', 'newPw1', 'newPw1b', 'newKey', 'newCode', 'newMypickId', 'newMypickPw']) $(id).value = '';
   if (geminiKey) await platform.storage.local.set({ settings });
-  await openProfile(p, apiKey, ses, geminiKey);
+  await openProfile(p, apiKey, ses, geminiKey, p.mypickId ? mypickPw : '', pw);
 }
 /** 서버의 계정 기록을 이 컴퓨터에 반영 (없으면 새로 둠) */
 function mergeCloudProfile(local, remote, uid) {
@@ -505,7 +700,7 @@ async function login(cred = null) {
       if (!local) { $('gateMsg').textContent = `${NEED_NET} (이 컴퓨터에서 처음 로그인하는 아이디예요)`; return; }
       const k = await unlockKeys(local, pw);
       if (!k) { $('gateMsg').textContent = '비밀번호가 맞지 않아요.'; $('loginPw').select(); return; }
-      await openProfile(local, k.key, null, k.gkey);
+      await openProfile(local, k.key, null, k.gkey, k.mpw);
       msg('settingsMsg', '인터넷이 안 돼서 이 컴퓨터에 남은 기록으로 들어왔어요.');
       return;
     }
@@ -524,7 +719,7 @@ async function login(cred = null) {
     settings = normalizeAiSettings({ ...settings, ...r.settings, keys: settings.keys });
     await platform.storage.local.set({ settings });
   }
-  await openProfile(p, k.key, r.session, k.gkey);
+  await openProfile(p, k.key, r.session, k.gkey, k.mpw, pw);
 }
 /** 예전에 이 컴퓨터에만 만든 계정: 비밀번호가 맞으면 가입 코드를 받아 온라인으로 옮김 */
 async function moveOnline(p, pw) {
@@ -551,7 +746,7 @@ async function moveOnline(p, pw) {
   $('loginCode').value = '';
   $('loginCodeFld').classList.add('hidden');
   await uploadLocalCosts(p, ses);
-  await openProfile(p, k, ses);
+  await openProfile(p, k, ses, '', '', pw);
 }
 /** 이 컴퓨터에만 쌓인 비용 기록을 서버로 (온라인으로 옮길 때 한 번) */
 async function uploadLocalCosts(p, ses) {
@@ -872,11 +1067,13 @@ async function changePassword() {
   const encNew = ks.key ? await encryptKey(ks.key, $('newPw').value) : undefined;
   // Gemini 키도 새 비밀번호로 다시 잠금
   const gencNew = ks.gkey ? await encryptKey(ks.gkey, $('newPw').value) : '';
+  // 마이픽 비밀번호도
+  const mencNew = ks.mpw ? await encryptKey(ks.mpw, $('newPw').value) : '';
   if (p.uid) {
     // 온라인 계정은 서버 비밀번호도 같이 바꿔야 함 (인터넷 필요)
     if (!online()) { msg('settingsMsg', '비밀번호를 바꾸려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
     try {
-      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined });
+      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined, menc: mencNew || undefined });
       await keepSession();
     } catch (e) {
       msg('settingsMsg', e instanceof OfflineError ? NEED_NET : e.message);
@@ -885,6 +1082,7 @@ async function changePassword() {
   }
   if (encNew) p.enc = encNew;
   if (gencNew) p.genc = gencNew;
+  if (mencNew) p.menc = mencNew;
   await saveProfiles();
   // 이 기기에 저장해 둔 비밀번호도 새것으로
   const sv = findSaved(saved, p.name);
@@ -2178,8 +2376,10 @@ async function waitPace(openedAt, targetSec) {
     w.hidden = true;
   }
 }
+let mypickLocked = false; // 이번 교정은 일반 계정이라 마이픽 계정이 바뀌면 멈춤
 async function autoLoop() {
   autoRunning = true;
+  mypickLocked = myTier() === 'basic' && !!me()?.mypickId && (await mustCheckMypick());
   await showReview(false);
   // 시작 전에 목차부터 (없으면 제목 단계가 틀리기 쉬움)
   const st0 = await refreshStatus();
@@ -2213,6 +2413,10 @@ async function autoLoop() {
       break;
     }
     if (!(await waitPace(openedAt, paceSec))) break;
+    if (mypickLocked && mypickVerified !== pid()) {
+      setProgress(`${current.info.currPage}쪽에서 멈췄어요: 마이픽 계정이 바뀌었어요. 교정하기를 다시 누르면 연결된 마이픽으로 다시 로그인해요.`);
+      break;
+    }
     showStepLine(STEPS[STEP_AT.insert][1]);
     const r = await save('next', { reviewed: false });
     resetBox();
@@ -2249,6 +2453,9 @@ async function startRun() {
   const lockKey = runLockKey(unlocked.pid);
   const other = (await platform.storage.session.get(lockKey))[lockKey];
   if (runLockedByOther(other, PANEL_ID)) { setError('다른 창에서 이 계정으로 교정하고 있어요. 그 창의 교정이 끝난 뒤 눌러 주세요.'); return; }
+  // 일반 계정: 이 계정에 묶인 마이픽으로 로그인된 상태에서만 (남의 마이픽으로 이 계정의 키를 쓰지 못하게)
+  setError('');
+  if (!(await ensureMypickForRun())) return;
   if (overLimit(me(), await monthUsd())) { setError(`이번 달 한도($${me().monthlyLimit})를 다 썼어요. 설정에서 한도를 바꿀 수 있어요.`); return; }
   // 이미 교정한 쪽이면 한 번 묻기 (실수로 다시 눌러 비용이 또 나가지 않게)
   const st = await refreshStatus();
@@ -2410,7 +2617,10 @@ $('btnSavePw').addEventListener('click', changePassword);
 $('btnLogout').addEventListener('click', lock);
 $('btnSaveDeviceGo').addEventListener('click', saveDevice);
 $('btnForgetDevice').addEventListener('click', forgetDevice);
-$('mypickAuto').addEventListener('change', () => $('mypickBox').classList.toggle('open', $('mypickAuto').checked));
+$('mypickAuto').addEventListener('change', () => { settings.mypickAuto = $('mypickAuto').checked; persist(); });
+$('btnSaveMypick').addEventListener('click', saveMypickSettings);
+$('mypickForm').addEventListener('submit', saveMypickDlg);
+$('mypickLater').addEventListener('click', () => { $('mypickDlg').close(); siloPwHeld = ''; });
 $('btnDeleteProfile').addEventListener('click', deleteProfile);
 $('monthlyLimit').addEventListener('change', async () => {
   me().monthlyLimit = Math.max(0, Number($('monthlyLimit').value) || 0);

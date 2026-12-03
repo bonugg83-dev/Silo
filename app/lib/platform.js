@@ -24,6 +24,8 @@
 //   데스크톱: 윈도 암호화(safeStorage)  태블릿: 안드로이드 Keystore(AES-GCM). 없는 플랫폼에서는 저장 목록을 안 보여 줌
 // run (없을 수 있음, 태블릿만): 교정이 도는 동안 앱을 내려도 멈추지 않게
 //   keep(true) 교정 시작 → 알림줄 "Silo 교정 중"     keep(false, 끝난 이유) 끝 → 앱을 내려 둔 상태면 "끝" 알림
+// mypickCheck (없을 수 있음) → true|false: 마이픽 계정 확인(로그아웃·로그인해 보기)을 할지. 없으면 함.
+//   테스트에서만 false (가짜 마이픽 화면이 없는 테스트가 가입·로그인할 수 있게)
 // runtime.getURL(path) → 앱 안 파일 주소
 // runtime.sendMessage(msg) → 응답     runtime.onMessage.addListener((msg, sender, sendResponse) => true|undefined)
 //   패널 ↔ 테스트 화면 사이 (테스트 화면은 사이트가 아니라 앱 페이지라 함수 실행을 메시지로 부탁함)
@@ -47,7 +49,9 @@ function chromeForTests() {
     get: () => c.storage.local.get('__testVault').then((r) => r.__testVault ?? null),
     set: (text) => c.storage.local.set({ __testVault: String(text) }),
   };
-  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault };
+  // 마이픽 계정 확인: 테스트가 __testMypickCheck 를 켰을 때만
+  const mypickCheck = () => c.storage.local.get('__testMypickCheck').then((r) => !!r.__testMypickCheck);
+  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault, mypickCheck };
 }
 
 const platform = globalThis.siloPlatform || chromeForTests();

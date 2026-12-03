@@ -376,3 +376,22 @@ export function pageMypickLogin(id, pw) {
   }, 80);
   return { ok: true, how: btn ? 'button' : 'form' };
 }
+
+/**
+ * 마이픽 로그아웃 (사이트 창에서 실행). 화면에서 "로그아웃" 링크·버튼을 찾아 누르거나 그 주소로 간다.
+ * 이 화면에 없으면 {ok: false} → 앱이 마이픽 첫 화면으로 옮긴 뒤 다시 부른다.
+ * 일반 계정이 남의 마이픽으로 교정하지 못하게, 묶인 마이픽으로 다시 로그인하기 전에 쓴다.
+ */
+export function pageMypickLogout() {
+  const say = (el) => [el.textContent, el.value, el.title, el.alt, el.getAttribute('href'), el.getAttribute('onclick'),
+    ...[...el.querySelectorAll('img')].map((i) => i.alt)].filter(Boolean).join(' ');
+  const el = [...document.querySelectorAll('a, button, input[type="button"], [onclick]')]
+    .find((x) => /로그아웃|log\s*-?out/i.test(say(x)));
+  if (!el) return { ok: false };
+  const h = el.getAttribute('href');
+  setTimeout(() => {
+    if (h && !/^\s*(javascript:|#)/i.test(h)) location.href = new URL(h, location.href).href;
+    else el.click();
+  }, 50);
+  return { ok: true };
+}

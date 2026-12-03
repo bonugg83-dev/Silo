@@ -109,15 +109,19 @@
         <input type="password" id="newPw2" placeholder="새 비밀번호 한 번 더" autocomplete="new-password" aria-label="새 비밀번호 한 번 더">
         <div class="r"><button type="button" id="btnSavePw" class="pill">비밀번호 바꾸기</button></div>
       </div></div>
+      <button type="button" class="fold" data-fold="mypickAcctBox" aria-expanded="false" aria-controls="mypickAcctBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">마이픽 계정</span><span class="fold-hint" id="mypickInfo"></span></button>
+      <div id="mypickAcctBox" class="adv"><div class="adv-in">
+        <p class="note" id="mypickNote"></p>
+        <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
+        <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
+        <input type="password" id="mypickSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
+        <label class="opt" id="mypickAutoOpt"><span class="opt-t">Silo에 로그인하면 마이픽도 자동 로그인</span><input type="checkbox" id="mypickAuto" class="tg"></label>
+        <div class="r"><button type="button" id="btnSaveMypick" class="pill">마이픽에 로그인해 확인하고 저장</button></div>
+      </div></div>
       <button type="button" class="fold" data-fold="saveDeviceBox" aria-expanded="false" aria-controls="saveDeviceBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">이 기기에 저장</span><span class="fold-hint" id="savedInfo"></span></button>
       <div id="saveDeviceBox" class="adv"><div class="adv-in">
         <p class="note">저장하면 로그인 화면 왼쪽 목록에서 누르기만 해도 바로 들어와요. 이 기기를 쓰는 사람은 누구나 눌러서 이 계정(과 API 키)으로 교정할 수 있어요.</p>
         <label class="fld" id="saveSiloPwFld">Silo 비밀번호<input type="password" id="saveSiloPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
-        <label class="opt"><span class="opt-t">마이픽도 자동 로그인</span><input type="checkbox" id="mypickAuto" class="tg"></label>
-        <div id="mypickBox" class="adv"><div class="adv-in">
-          <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
-          <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
-        </div></div>
         <div class="r gap6"><button type="button" id="btnForgetDevice" class="pill sm danger hidden">저장 지우기</button><button type="button" id="btnSaveDeviceGo" class="pill">이 기기에 저장</button></div>
       </div></div>
       <button type="button" class="fold" data-fold="deleteBox" aria-expanded="false" aria-controls="deleteBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">계정 지우기</span></button>
@@ -143,7 +147,7 @@
     <div class="folds">
       <button type="button" class="fold" data-fold="changeKeyBox" aria-expanded="false" aria-controls="changeKeyBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">Claude 키 넣기·바꾸기</span></button>
       <div id="changeKeyBox" class="adv"><div class="adv-in">
-        <input type="password" id="newKeyValue" placeholder="새 키 sk-ant-..." autocomplete="off" aria-label="새 API 키">
+        <input type="text" id="newKeyValue" placeholder="새 키 sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="새 API 키">
         <input type="password" id="changeKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
         <div class="r"><button type="button" id="btnSaveKey" class="pill">키 저장</button></div>
       </div></div>
@@ -156,7 +160,7 @@
       <div class="folds">
         <button type="button" class="fold" data-fold="gKeyBox" aria-expanded="false" aria-controls="gKeyBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">Gemini 키 넣기·바꾸기</span></button>
         <div id="gKeyBox" class="adv"><div class="adv-in">
-          <input type="password" id="newGKey" placeholder="Gemini 키" autocomplete="off" aria-label="Gemini API 키">
+          <input type="text" id="newGKey" placeholder="Gemini 키" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API 키">
           <input type="password" id="gKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
           <div class="r gap6"><button type="button" id="btnDelGKey" class="pill sm danger hidden">키 지우기</button><button type="button" id="btnSaveGKey" class="pill">키 저장</button></div>
         </div></div>
@@ -218,7 +222,7 @@
         <div id="forgotBox" class="adv"><div class="adv-in">
           <p class="note">비밀번호는 찾을 수 없어요. 관리자에게 계정 삭제를 부탁한 뒤 같은 아이디로 다시 가입해 주세요. API 키는 다시 넣어야 해요.</p>
         </div></div>
-        <label class="fld hidden" id="loginCodeFld">가입 코드<input type="text" id="loginCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="이 계정을 온라인으로 옮길 때 한 번만"></label>
+        <label class="fld hidden" id="loginCodeFld">가입 코드<input type="password" id="loginCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="이 계정을 온라인으로 옮길 때 한 번만"></label>
       </form>
 
       <form id="gateSignup" class="stack hidden" autocomplete="off">
@@ -228,8 +232,10 @@
         <label class="fld">비밀번호<input type="password" id="newPw1" autocomplete="new-password" placeholder="4자 이상"></label>
         <label class="fld">비밀번호 확인<input type="password" id="newPw1b" autocomplete="new-password"></label>
         <label class="fld hidden" id="legacyFld">API 키<select id="legacyKey"></select></label>
-        <label class="fld">가입 코드<input type="text" id="newCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="받은 가입 코드"></label>
-        <label class="fld" id="newKeyFld">API 키 (Claude 또는 Gemini)<input type="password" id="newKey" placeholder="sk-ant-... 또는 Gemini 키" autocomplete="off"></label>
+        <label class="fld">가입 코드<input type="password" id="newCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="받은 가입 코드"></label>
+        <label class="fld" id="newKeyFld">API 키 (Claude 또는 Gemini)<input type="text" id="newKey" placeholder="sk-ant-... 또는 Gemini 키" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label class="fld">마이픽 아이디<input type="text" id="newMypickId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="이 계정으로 교정할 마이픽 아이디"></label>
+        <label class="fld">마이픽 비밀번호<input type="password" id="newMypickPw" autocomplete="off" placeholder="가입할 때 마이픽에 로그인해 확인해요"></label>
         <button type="submit" id="btnSignup" class="pill white block">가입하고 시작하기</button>
         <p class="note swap">이미 계정이 있나요? <button type="button" id="toLogin" class="link">로그인</button></p>
       </form>
@@ -292,6 +298,19 @@
       <input type="text" id="nameInput" maxlength="20" autocomplete="name" spellcheck="false" placeholder="이름" aria-label="이름">
       <div id="nameMsg" class="note" role="status"></div>
       <div class="ask-btns"><button type="button" id="nameLater" class="pill">나중에</button><button type="submit" value="ok" id="nameOk" class="pill white">저장</button></div>
+    </form>
+  </dialog>
+
+  <!-- 마이픽 계정 연결: 마이픽 계정이 없는 계정은 로그인한 뒤 바로 물어봄 (설정 → 계정 → 마이픽 계정에서도) -->
+  <dialog id="mypickDlg" class="ask" aria-labelledby="mypickTitle" aria-describedby="mypickBody">
+    <form method="dialog" class="ask-in" id="mypickForm">
+      <h2 id="mypickTitle">마이픽 계정을 연결해 주세요</h2>
+      <p id="mypickBody"></p>
+      <input type="text" id="mypickDlgId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="마이픽 아이디" aria-label="마이픽 아이디">
+      <input type="password" id="mypickDlgPw" autocomplete="off" placeholder="마이픽 비밀번호" aria-label="마이픽 비밀번호">
+      <input type="password" id="mypickDlgSiloPw" autocomplete="current-password" placeholder="Silo 비밀번호" aria-label="Silo 비밀번호">
+      <div id="mypickMsg" class="note" role="status"></div>
+      <div class="ask-btns"><button type="button" id="mypickLater" class="pill">나중에</button><button type="submit" value="ok" id="mypickOk" class="pill white">연결하기</button></div>
     </form>
   </dialog>
 
