@@ -2,6 +2,7 @@
 // 0.5.0: 가입 코드 두 개 (A = 특별 계정 premium, B = 일반 계정 basic)
 //   코드 값은 콘솔의 config/signup 문서 codeA, codeB 칸에만 둔다 (앱·저장소에는 없음, 아무도 못 읽음).
 //   계정 문서의 tier 와 signupCode 는 가입한 뒤 본인이 바꿀 수 없다. tier 가 없는 예전 계정은 앱이 특별 계정으로 본다.
+// 0.5.4: 일반 계정은 한 번 넣은 마이픽 아이디(mypickId)를 바꿀 수 없다 (비어 있을 때 처음 넣기만 됨). 비밀번호(menc)는 바꿀 수 있음.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,7 +17,10 @@ service cloud.firestore {
          || (request.resource.data.tier == 'basic' && request.resource.data.signupCode == signup().codeB));
       allow update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.get('tier', null) == resource.data.get('tier', null)
-        && request.resource.data.get('signupCode', null) == resource.data.get('signupCode', null);
+        && request.resource.data.get('signupCode', null) == resource.data.get('signupCode', null)
+        && (resource.data.get('tier', null) != 'basic'
+         || resource.data.get('mypickId', '') == ''
+         || request.resource.data.get('mypickId', '') == resource.data.get('mypickId', ''));
       // {coll}/{rest=**}: 하위 컬렉션만 (/{sub=**} 는 빈 경로도 맞아서 계정 문서 자신까지 열어 버림 → 등급을 바꿀 수 있었음)
       match /{coll}/{rest=**} {
         allow read, write: if request.auth != null && request.auth.uid == uid

@@ -74,7 +74,8 @@ export const fromFields = (f) => Object.fromEntries(Object.entries(f || {}).map(
 // name: 아이디, displayName: 사람 이름 (관리자가 콘솔에서 누구 계정인지 알아보게)
 // genc·gmask: Gemini 키(잠금). tier: 계정 등급(premium·basic, 가입 때 서버가 가입 코드로 정함. 없으면 특별 계정)
 // photo: 프로필 사진(작은 data URL), avatar: 기본 그림 파일 이름 (lib/avatars.js). 따로 올림(setPhoto)
-export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier', 'photo', 'avatar'];
+// mypickId·menc: 이 계정에 묶인 마이픽 아이디와 (Silo 비밀번호로 잠근) 마이픽 비밀번호. 일반 계정은 한 번 묶으면 아이디를 못 바꿈(서버 규칙)
+export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier', 'photo', 'avatar', 'mypickId', 'menc'];
 export const pickProfile = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 /** 사람 이름: 앞뒤 빈칸을 없애고 1~20자 */
 export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -177,7 +178,8 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
     async saveProfile(s, p) {
       // 등급(tier)은 가입할 때 서버가 정한 것: 올리지 않는다 (서버 규칙도 바꾸기를 막음)
       // 사진은 클 수 있어서 바뀔 때만 따로 올림 (setPhoto)
-      const { genc, gmask, tier, photo, avatar, ...base } = pickProfile(p);
+      // 마이픽 계정은 바뀔 때만 따로 (setMypick)
+      const { genc, gmask, tier, photo, avatar, mypickId, menc, ...base } = pickProfile(p);
       await patch(s, '', base);
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 나머지 저장은 되게)
       if (genc !== undefined || gmask !== undefined) {
@@ -191,15 +193,18 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
     },
     /** 프로필 사진·기본 그림 저장 (어느 기기에서나 보이게) */
     setPhoto: (s, { photo = '', avatar = '' }) => patch(s, '', { photo, avatar }),
+    /** 마이픽 계정 묶기·비밀번호 바꾸기 (일반 계정은 아이디가 이미 있으면 서버가 다른 아이디를 거절) */
+    setMypick: (s, { mypickId, menc }) => patch(s, '', { mypickId, menc }),
     saveSettings: (s, settings) => patch(s, '', { settings: JSON.stringify(pickSettings(settings)) }),
     /** 비밀번호 바꾸기 (로그인 비밀번호와 키 잠금을 같이) */
-    async changePassword(s, { id, password, enc, genc }) {
+    async changePassword(s, { id, password, enc, genc, menc }) {
       await fresh(s);
       const r = await auth('update', { idToken: s.idToken, password: await authPassword(id, password), returnSecureToken: true });
       Object.assign(s, toSession({ ...r, localId: s.uid }));
       if (enc) await patch(s, '', { enc }); // Gemini 키만 있는 계정은 Claude 키 칸이 없음
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 비밀번호 바꾸기는 끝나게)
       if (genc) await patch(s, '', { genc }).catch((e) => console.warn('Gemini 키 온라인 저장 실패', e));
+      if (menc) await patch(s, '', { menc }).catch((e) => console.warn('마이픽 비밀번호 온라인 저장 실패', e));
     },
     /** 비용 더하기: 여러 컴퓨터에서 동시에 더해도 안 섞이게 서버에서 더한다 */
     async addCost(s, { usd = 0, pages = 0, day }) {

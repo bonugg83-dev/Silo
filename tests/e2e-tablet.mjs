@@ -114,6 +114,7 @@ async function webEval(script) {
 }
 
 const handlers = {
+  'mypick.check'(ok) { ok(false); }, // 가짜 마이픽 로그인 화면이 없는 테스트
   'storage.get'(ok, [area, keys]) {
     const a = store[area === 'session' ? 'session' : 'local'];
     if (keys === null || keys === undefined) return ok({ ...a });

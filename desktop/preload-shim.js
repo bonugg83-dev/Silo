@@ -60,6 +60,8 @@ window.siloPlatform = {
     update: (id, p, done) => cb(ipcRenderer.invoke('windows:update', id, p), done),
   },
   // 이 기기에 저장한 로그인: 윈도 암호화로 잠근 글 한 덩어리 (main.js vault:get / vault:set)
+  // 마이픽 계정 확인을 할지 (테스트 실행에서만 끔: main.js platform:mypickCheck)
+  mypickCheck: () => ipcRenderer.invoke('platform:mypickCheck'),
   vault: {
     get: () => ipcRenderer.invoke('vault:get'),
     set: (text) => ipcRenderer.invoke('vault:set', text),

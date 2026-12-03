@@ -122,6 +122,8 @@ ipcMain.handle('storage:clear', (_e, area) => {
 // 윈도 암호화(safeStorage = DPAPI)로 잠가 userData/vault.bin 에 둔다. 이 컴퓨터의 이 윈도 사용자만 풀 수 있다.
 // 앱 페이지(패널)만 부를 수 있다 (사이트 페이지에는 창구가 없음).
 const vaultFile = () => path.join(app.getPath('userData'), 'vault.bin');
+// 마이픽 계정 확인: 가짜 서버로 도는 테스트(SILO_MOCK)에서만 끔 (SILO_MYPICK_CHECK=1 이면 테스트에서도 켬)
+ipcMain.handle('platform:mypickCheck', () => !process.env.SILO_MOCK || process.env.SILO_MYPICK_CHECK === '1');
 ipcMain.handle('vault:get', (e) => {
   if (!shimmed.has(e.sender)) throw new Error('권한 없음');
   let buf;

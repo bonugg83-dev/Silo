@@ -697,6 +697,7 @@ class MainActivity : Activity() {
             // 이 기기에 저장한 로그인 (Vault.kt). 패널만 쓸 수 있음
             "vault.get" -> if (owner !== panel) fail("권한 없음") else ok(vault.get()?.let { JSONObject.quote(it) } ?: "null")
             "vault.set" -> if (owner !== panel) fail("권한 없음") else try { vault.set(a.optString(0)); ok("null") } catch (e: Exception) { fail("안전 저장소에 쓰지 못했어요: ${e.message}") }
+            "mypick.check" -> ok("true")
             "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, "")); ok("null") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
