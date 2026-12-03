@@ -7,7 +7,7 @@ import {
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
-  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout,
+  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
 } from './lib/page.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
@@ -431,12 +431,36 @@ async function afterLoginMypick(p) {
   }
   if (!check) return;
   if (tierOf(p) === 'basic') {
+    // 이미 이 계정의 마이픽이면 그대로, 로그아웃이면 로그인만, 다른(또는 모르는) 마이픽이면 Silo 로그인 때 한 번 바꿔 로그인
+    const w = await mypickWho(p);
+    if (w.state === 'same') { mypickVerified = p.id; return; }
+    if (w.state === 'out') {
+      if (await mypickAutoLogin({ id: p.mypickId, pw: unlocked.mpw }) && me()?.id === p.id) mypickVerified = p.id;
+      return;
+    }
     const r = await mypickSwitch({ id: p.mypickId, pw: unlocked.mpw });
     if (me()?.id !== p.id) return;
     if (r.ok) { mypickVerified = p.id; setProgress('마이픽에도 로그인했어요.'); } else if (r.error) setProgress(`마이픽 자동 로그인을 못 했어요: ${r.error}`);
   } else if (settings.mypickAuto !== false) mypickAutoLogin({ id: p.mypickId, pw: unlocked.mpw });
 }
-/** 교정하기 전 (일반 계정): 이 계정에 묶인 마이픽으로 앱이 직접 로그인한 상태여야 함. 아니면 다시 로그인 */
+/** 지금 사이트에 로그인된 마이픽이 이 계정에 묶인 것인지: same·other(id)·out(로그아웃)·unknown(아이디를 못 읽음)·nosite */
+async function mypickWho(p) {
+  const t = await mypickSiteTab().catch(() => null);
+  if (!t) return { state: 'nosite' };
+  let st;
+  try { st = await runInPageNow(t.id, pageMypickState); } catch { return { state: 'unknown' }; }
+  if (!st) return { state: 'unknown' };
+  if (!st.loggedIn) return { state: 'out' };
+  let w = null;
+  try { w = await runInPageNow(t.id, pageMypickWho, [p.mypickId]); } catch { /* 못 읽음 */ }
+  if (w?.hasBound || (w?.id && w.id.toLowerCase() === p.mypickId.toLowerCase())) return { state: 'same' };
+  if (w?.id) return { state: 'other', id: w.id };
+  return { state: 'unknown' };
+}
+/**
+ * 교정하기 전 (일반 계정): 이 계정에 묶인 마이픽으로 로그인된 상태여야 함.
+ * 다른 마이픽이면 다시 로그인하지 않고 막기만 한다 (사용자 결정 2026-12-03). 로그아웃 상태면 묶인 마이픽으로 로그인만.
+ */
 async function ensureMypickForRun() {
   const p = me();
   if (!p || tierOf(p) !== 'basic' || !(await mustCheckMypick())) return true;
@@ -445,13 +469,22 @@ async function ensureMypickForRun() {
     askMypick();
     return false;
   }
+  const differ = () => '등록된 마이픽 아이디와 달라 교정할 수 없어요.';
+  const w = await mypickWho(p);
+  if (w.state === 'same') { mypickVerified = p.id; return true; }
+  if (w.state === 'other') { mypickVerified = ''; setError(differ()); return false; }
+  if (w.state === 'out') {
+    setProgress(`연결된 마이픽(${p.mypickId})으로 로그인하는 중…`);
+    const ok = await mypickAutoLogin({ id: p.mypickId, pw: unlocked.mpw }, { quiet: true });
+    setProgress('');
+    if (!ok) { setError(`연결된 마이픽(${p.mypickId})으로 로그인하지 못했어요. 설정 → 계정 → 마이픽 계정에서 비밀번호를 확인해 주세요.`); return false; }
+    mypickVerified = p.id;
+    return true;
+  }
+  // 아이디를 못 읽었으면: Silo가 직접 로그인한 그대로일 때만
   if (mypickVerified === p.id) return true;
-  setProgress(`이 계정에 연결된 마이픽(${p.mypickId})으로 로그인하는 중…`);
-  const r = await mypickSwitch({ id: p.mypickId, pw: unlocked.mpw });
-  setProgress('');
-  if (!r.ok) { setError(`이 계정에 연결된 마이픽(${p.mypickId})으로 로그인하지 못했어요. ${r.error}`); return false; }
-  mypickVerified = p.id;
-  return true;
+  setError(`${differ()} 마이픽에서 로그아웃한 뒤 다시 누르면 등록된 마이픽으로 로그인해요.`);
+  return false;
 }
 /**
  * 마이픽 계정 넣기·바꾸기: 마이픽에 로그인해 확인한 뒤 계정에 저장. 안 되면 까닭, 되면 ''.
@@ -2433,7 +2466,7 @@ async function autoLoop() {
     }
     if (!(await waitPace(openedAt, paceSec))) break;
     if (mypickLocked && mypickVerified !== pid()) {
-      setProgress(`${current.info.currPage}쪽에서 멈췄어요: 마이픽 계정이 바뀌었어요. 교정하기를 다시 누르면 연결된 마이픽으로 다시 로그인해요.`);
+      setProgress(`${current.info.currPage}쪽에서 멈췄어요: 등록된 마이픽 아이디와 달라 교정할 수 없어요.`);
       break;
     }
     showStepLine(STEPS[STEP_AT.insert][1]);

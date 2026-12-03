@@ -3,7 +3,7 @@
 // - 설정 → 이 기기에 저장 (마이픽 아이디·비밀번호 같이) → 로그인 화면 왼쪽 목록 → 누르면 Silo와 마이픽 둘 다 로그인
 // - 목록에서 누구나 지울 수 있음
 // - 마이픽 계정: 가입할 때 마이픽에 로그인해 확인하고 계정에 묶음. 일반 계정은 못 바꾸고, 사이트에서 다른 마이픽으로
-//   로그인하면 교정하기 전에 묶인 마이픽으로 다시 로그인. 마이픽이 없는 계정은 로그인하자마자 물어봄
+//   로그인돼 있으면 교정하기를 막음(아이디가 달라서 교정할 수 없어요). 마이픽이 없는 계정은 로그인하자마자 물어봄
 // - 가입 코드는 가려지고(***) API 키는 보임
 // 실행: node tests/e2e-saved-logins.mjs  (SHOTS=폴더 를 주면 스크린숏)
 import { appForChrome } from './harness.mjs';
@@ -43,6 +43,10 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
     logins.push({ id: f.get('user_id'), pw: f.get('user_pw'), keep: f.get('keep') });
     if (f.get('user_pw') !== 'mp-pass') return html('<script>alert("비밀번호가 틀렸습니다");history.back()</script>');
     return html(`<script>document.cookie='mp=${f.get('user_id')};path=/';location.href='/'</script>`);
+  }
+  if (url.pathname === '/member/modify.html') { // 회원정보 수정: 로그인한 아이디가 보임
+    const m = /mp=([^;]+)/.exec(cookie);
+    return m ? html(`<form action="/member/modify_ok.php"><input name="user_id" value="${m[1]}" readonly></form>`) : html('<h2>로그인</h2><input name="user_id">');
   }
   if (url.pathname === '/member/logout.php') {
     return html(`<script>document.cookie='mp=; Max-Age=0; path=/';location.href='/'</script>`);
@@ -157,7 +161,7 @@ const r2 = fb.handle(`https://firestore.googleapis.com/v1/projects/p/databases/(
   { fields: { mypickId: { stringValue: 'mp-other' } } }, `Bearer ${ses.idToken}`);
 assert.equal(r2.status, 403, '일반 계정은 마이픽 아이디를 서버에서도 못 바꿈');
 
-// 남이 사이트에서 다른 마이픽으로 로그인 → 교정하기를 누르면 묶인 마이픽으로 다시 로그인
+// 남이 사이트에서 다른 마이픽으로 로그인 → 교정하기를 누르면 다시 로그인하지 않고 막기만
 await site.goto('https://www.mypickebook.org/member/logout.php');
 await site.goto('https://www.mypickebook.org/member/login.html');
 await site.fill('input[name="user_id"]', 'mp-other');
@@ -167,8 +171,14 @@ await waitMypick('mp-other');
 await panel.click('#btnCloseSettings');
 await panel.waitForTimeout(400);
 await panel.click('#btnAnalyze');
+await panel.waitForFunction(() => /^등록된 마이픽 아이디와 달라 교정할 수 없어요\.$/.test(document.querySelector('#error').textContent), null, { timeout: 20000 });
+assert.match(await siteCookie(), /mp=mp-other/, '남의 마이픽을 로그아웃시키지 않음');
+// 마이픽에서 로그아웃한 뒤 누르면 연결된 마이픽으로 로그인만 하고 교정 시작
+await site.goto('https://www.mypickebook.org/member/logout.php');
+await site.waitForFunction(() => !/mp=/.test(document.cookie));
+await panel.click('#btnAnalyze');
 await waitMypick('mp-user', 40000);
-await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 20000 });
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on') && !/달라/.test(document.querySelector('#error').textContent), null, { timeout: 20000 });
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
 
@@ -276,5 +286,5 @@ const { tierOf } = await import('../app/lib/tier.js');
 assert.equal(tierOf({ name: 'old' }), 'premium');
 
 assert.deepEqual(errors, []);
-console.log('통과: A·B 가입 코드 등급, 가입 때 마이픽 확인·묶기, 일반 계정 마이픽 못 바꿈·다른 마이픽이면 다시 로그인, 마이픽 없는 계정 연결 창, 이 기기에 저장, 목록 눌러 Silo·마이픽 자동 로그인, 틀린 저장 비밀번호, 목록에서 지우기');
+console.log('통과: A·B 가입 코드 등급, 가입 때 마이픽 확인·묶기, 일반 계정 마이픽 못 바꿈·다른 마이픽이면 교정 막음, 마이픽 없는 계정 연결 창, 이 기기에 저장, 목록 눌러 Silo·마이픽 자동 로그인, 틀린 저장 비밀번호, 목록에서 지우기');
 await context.close();
