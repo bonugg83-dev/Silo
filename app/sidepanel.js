@@ -2286,6 +2286,8 @@ async function startRun() {
   stopReq = false;
   setError('');
   setProgress('');
+  // 태블릿: 앱을 내려도(유튜브를 봐도, 화면이 꺼져도) 교정이 계속 돌게. 알림줄에 "Silo 교정 중"
+  platform.run?.keep(true).catch(() => {});
   $('btnAnalyze').classList.add('on');
   $('btnReview').classList.add('hidden');
   updateEmphasis();
@@ -2299,6 +2301,10 @@ async function startRun() {
     if (e.name !== 'AbortError') setError(e.message || String(e));
   } finally {
     clearInterval(beatTimer);
+    // 앱을 내려 둔 사이 끝났으면 태블릿이 이 글로 알림을 띄움 (화면을 보고 있으면 알림 없음)
+    const why = $('error').textContent || $('progress').textContent
+      || (current?.info?.currPage ? `${current.info.currPage}쪽까지 교정했어요.` : '교정이 끝났어요.');
+    platform.run?.keep(false, why).catch(() => {});
     platform.storage.session.remove(lockKey);
     if (unlocked) { unlocked.lastUsed = Date.now(); platform.storage.session.set({ unlock: unlocked }); }
     runPid = '';
