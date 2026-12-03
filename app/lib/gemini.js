@@ -122,7 +122,12 @@ export async function callGemini(params, ErrorClass) {
       res = new Response(await res.arrayBuffer(), { status: res.status, headers: res.headers });
     } catch (e) {
       if (t.timedOut()) {
-        throw new ErrorClass(`Gemini가 ${Math.round(timeoutMs / 1000)}초 넘게 답하지 않아 끊었어요. 구글이 바쁘거나 이 키의 한도가 거의 찬 것 같아요.`, { status: 504, retryable: true });
+        // 구글이 요청 하나를 붙잡고 있는 경우가 많아, 새로 보내면 금방 되는 때가 많다 → 한 번은 바로 다시 보냄
+        if (attempt < TRIES - 1) {
+          onWait?.(`Gemini 답이 ${Math.round(timeoutMs / 1000)}초 넘게 없어 새로 보내는 중`);
+          continue;
+        }
+        throw new ErrorClass(`Gemini가 ${Math.round(timeoutMs / 1000)}초 넘게 답하지 않아 끊었어요. 구글이 바쁘거나 이 키의 한도가 거의 찬 것 같아요(두 번 시도함).`, { status: 504, retryable: true });
       }
       if (e?.name === 'AbortError') throw e;
       if (attempt === TRIES - 1) throw new ErrorClass(`Gemini에 연결하지 못했어요: ${e?.message || e}`, { retryable: true });
