@@ -33,6 +33,23 @@ function parseDataUrl(dataUrl, ErrorClass) {
   return { mimeType: m[1], data: m[2] };
 }
 
+/** 한 번 부를 때 기다리는 최대 시간. 보통 쪽은 6~30초 (2026-12-01 무료 키 시험) */
+export const GEMINI_TIMEOUT_MS = 60000;
+
+/** 바깥 signal(사용자 멈춤)과 시간 제한을 합친 signal */
+function withTimeout(outer, ms) {
+  const ctl = new AbortController();
+  let timedOut = false;
+  const onAbort = () => ctl.abort(outer.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (outer?.aborted) onAbort(); else outer?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(new DOMException('Timeout', 'AbortError')); }, ms);
+  return {
+    signal: ctl.signal,
+    timedOut: () => timedOut && !outer?.aborted,
+    done: () => { clearTimeout(timer); outer?.removeEventListener('abort', onAbort); },
+  };
+}
+
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason ?? new DOMException('Aborted', 'AbortError')); return; }
@@ -67,7 +84,8 @@ export function usageFromGemini(u = {}) {
  * @param {typeof Error} ErrorClass  ClaudeError (status, retryable 를 받는 오류)
  */
 export async function callGemini(params, ErrorClass) {
-  const { apiKey, model, effort, imageDataUrl, userText, signal, schema, system, bookBlock = '', prior = null } = params;
+  const { apiKey, model, effort, imageDataUrl, userText, signal, schema, system, bookBlock = '', prior = null,
+    onWait = null, timeoutMs = GEMINI_TIMEOUT_MS } = params;
   const images = params.images || (imageDataUrl ? [imageDataUrl] : []);
   if (!apiKey) throw new ErrorClass('설정에서 Gemini 키를 넣어 주세요.');
   const userParts = [
@@ -91,21 +109,37 @@ export async function callGemini(params, ErrorClass) {
   const headers = { 'content-type': 'application/json', 'x-goog-api-key': apiKey };
   const url = `${ENDPOINT}/${encodeURIComponent(model)}:generateContent`;
 
+  // 무료 키는 구글이 뒤로 미뤄 답이 한없이 늦거나(503·멈춤) 생각이 끝없이 길어질 때가 있다.
+  // 그래서 한 번 부를 때 TIMEOUT_MS 까지만 기다리고, 바쁨·분당 한도는 한 번만 다시 보낸 뒤
+  // 오류로 돌려서 2순위 AI로 넘기게 한다 (예전: 시간 제한 없이 4번까지 조용히 다시 시도 → 무한 대기처럼 보임)
   let res;
-  const TRIES = 4;
+  const TRIES = 2;
   for (let attempt = 0; attempt < TRIES; attempt++) {
+    const t = withTimeout(signal, timeoutMs);
     try {
-      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
+      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: t.signal });
+      // 본문을 다 받을 때까지가 한 번 부르기 (생각이 길면 본문이 늦게 옴)
+      res = new Response(await res.arrayBuffer(), { status: res.status, headers: res.headers });
     } catch (e) {
+      if (t.timedOut()) {
+        throw new ErrorClass(`Gemini가 ${Math.round(timeoutMs / 1000)}초 넘게 답하지 않아 끊었어요. 구글이 바쁘거나 이 키의 한도가 거의 찬 것 같아요.`, { status: 504, retryable: true });
+      }
       if (e?.name === 'AbortError') throw e;
       if (attempt === TRIES - 1) throw new ErrorClass(`Gemini에 연결하지 못했어요: ${e?.message || e}`, { retryable: true });
-      await sleep(2000 * 2 ** attempt, signal);
+      onWait?.('Gemini에 연결이 안 돼 2초 뒤 다시 보내는 중');
+      await sleep(2000, signal);
       continue;
+    } finally {
+      t.done();
     }
     // 하루 한도는 기다려도 안 풀리므로 다시 시도하지 않음 (바로 다음 AI로 넘기게)
     if (res.status === 429 && quotaInfo(await res.clone().json().catch(() => ({}))).perDay) break;
     if ((res.status === 429 || res.status >= 500) && attempt < TRIES - 1) {
-      await sleep(Math.min(2000 * 2 ** attempt, 30000), signal);
+      const hint = res.status === 429 ? quotaInfo(await res.clone().json().catch(() => ({}))).retryAfterMs : 0;
+      if (hint > 15000) break; // 오래 기다려야 하면 기다리지 않고 다음 AI로
+      const wait = Math.max(2000, hint);
+      onWait?.(`Gemini가 ${res.status === 429 ? '분당 한도에 걸려' : '바빠서'} ${Math.round(wait / 1000)}초 뒤 한 번 더 보내는 중`);
+      await sleep(wait, signal);
       continue;
     }
     break;

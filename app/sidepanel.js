@@ -1627,7 +1627,7 @@ async function ensureToc(tab, info, book, signal) {
     const rt = await withAi(async (ai) => {
       const r = await callClaude({
         apiKey: ai.key, model: ai.model, effort: settings.effort,
-        images: imgs, userText: buildTocMessage(info.bookInfo, toc.text), signal,
+        images: imgs, userText: buildTocMessage(info.bookInfo, toc.text), signal, onWait: status,
         system: TOC_SYSTEM_PROMPT, schema: TOC_SCHEMA,
       });
       addCost(estimateCostUsd(ai.model, r.usage));
@@ -1714,7 +1714,7 @@ async function analyze() {
     };
     const bookBlock = buildBookBlock(ctx);
     const call = (extra) => callClaude({
-      apiKey: ai.key, model: ai.model, effort: settings.effort, signal: abort.signal, bookBlock, ...extra,
+      apiKey: ai.key, model: ai.model, effort: settings.effort, signal: abort.signal, bookBlock, onWait: status, ...extra,
     });
 
     let cost = 0;

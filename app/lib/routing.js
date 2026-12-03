@@ -38,7 +38,7 @@ export function aiOrder(settings, keys, limitedUntil = {}, now = Date.now()) {
 /** 한도·크레딧·과부하처럼 다른 AI로 넘기면 되는 오류인지 */
 export function isLimitError(e) {
   if (!e || e.name === 'AbortError') return false;
-  if ([402, 429, 503, 529].includes(e.status)) return true;
+  if ([402, 429, 500, 502, 503, 504, 529].includes(e.status)) return true; // 504: 답이 너무 늦어 끊음
   return /크레딧|credit balance|quota|rate.?limit|overloaded/i.test(e.message || '');
 }
 
