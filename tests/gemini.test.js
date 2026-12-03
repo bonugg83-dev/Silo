@@ -90,3 +90,33 @@ test('키 확인: 구글이 받으면 ok, 거절하면 그 이유, 연결이 안
   const off = await withFetch(async () => { throw new TypeError('Failed to fetch'); }, () => verifyGeminiKey(KEY));
   assert.equal(off.offline, true);
 });
+
+test('답이 너무 늦으면 시간 제한에서 끊고 504(다음 AI로 넘길 오류)로', async () => {
+  const { isLimitError } = await import('../app/lib/routing.js');
+  const hang = (_u, init) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))));
+  const t0 = Date.now();
+  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50 })).catch((e) => e);
+  assert.ok(err instanceof ClaudeError);
+  assert.equal(err.status, 504);
+  assert.ok(isLimitError(err), '2순위 AI로 넘김');
+  assert.ok(Date.now() - t0 < 1000, '한 번만 기다림');
+});
+
+test('사용자가 멈추면 시간 제한 오류가 아니라 그대로 멈춤', async () => {
+  const ctl = new AbortController();
+  const hang = (_u, init) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))));
+  setTimeout(() => ctl.abort(), 20);
+  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', signal: ctl.signal, timeoutMs: 5000 })).catch((e) => e);
+  assert.equal(err.name, 'AbortError');
+});
+
+test('바쁨(503)은 한 번만 다시 보내고, 기다리는 동안 알림', async () => {
+  let n = 0;
+  const waits = [];
+  const err = await withFetch(async () => { n++; return new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 503 }); },
+    () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', onWait: (m) => waits.push(m) })).catch((e) => e);
+  assert.equal(n, 2);
+  assert.equal(err.status, 503);
+  assert.equal(waits.length, 1);
+  assert.match(waits[0], /바빠서/);
+});
