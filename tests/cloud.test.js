@@ -81,3 +81,29 @@ test('이름 다듬기', () => {
   assert.equal(cleanName('  김   교정 '), '김 교정');
   assert.equal(cleanName(''), '');
 });
+
+test('가입 등급: 특별(A)로 먼저 만들어 보고, 서버가 거절하면 일반(B)으로', async () => {
+  const tiers = [];
+  const c = createCloud({
+    fetch: async (url, init) => {
+      if (url.includes(':signUp')) return res(200, { localId: 'U', idToken: 'T', refreshToken: 'R', expiresIn: '3600' });
+      if (url.includes('/users?documentId=U')) {
+        const t = JSON.parse(init.body).fields.tier.stringValue;
+        tiers.push(t);
+        return t === 'basic' ? res(200, {}) : res(403, { error: { code: 403, message: 'x', status: 'PERMISSION_DENIED' } });
+      }
+      return res(200, {});
+    },
+  });
+  const s = await c.signUp({ id: 'kim', password: '1234', code: 'B코드', profile: { name: 'kim' } });
+  assert.deepEqual(tiers, ['premium', 'basic']);
+  assert.equal(s.tier, 'basic');
+});
+
+test('등급은 계정 저장 때 올리지 않음 (서버가 정한 값)', async () => {
+  const calls = [];
+  const c = createCloud({ fetch: async (url, init) => { calls.push({ url, body: init?.body ? JSON.parse(init.body) : null }); return res(200, {}); } });
+  await c.saveProfile({ uid: 'U', idToken: 'T', exp: Date.now() + 3600e3 }, { name: 'kim', tier: 'basic', monthlyLimit: 5 });
+  assert.ok(calls.length && calls.every((x) => !x.url.includes('fieldPaths=tier') && !('tier' in (x.body?.fields || {}))));
+  assert.equal(pickProfile({ name: 'kim', tier: 'basic' }).tier, 'basic');
+});

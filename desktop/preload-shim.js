@@ -59,6 +59,11 @@ window.siloPlatform = {
   windows: {
     update: (id, p, done) => cb(ipcRenderer.invoke('windows:update', id, p), done),
   },
+  // 이 기기에 저장한 로그인: 윈도 암호화로 잠근 글 한 덩어리 (main.js vault:get / vault:set)
+  vault: {
+    get: () => ipcRenderer.invoke('vault:get'),
+    set: (text) => ipcRenderer.invoke('vault:set', text),
+  },
   scripting: {
     // func 는 바깥 변수를 쓰지 않는 독립 함수(lib/page.js 규칙)라서 소스 문자열로 넘겨도 된다
     executeScript: ({ target, func, args }, done) =>

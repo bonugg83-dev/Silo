@@ -7,7 +7,7 @@ import {
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
-  pageFetchMyFeedback,
+  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl,
 } from './lib/page.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
@@ -30,10 +30,12 @@ import { isGemini, isGeminiKey, verifyGeminiKey } from './lib/gemini.js';
 import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
-  AVATAR_COLORS, LOCK_OPTIONS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
-  bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, lockExpired, overLimit, runLockedByOther,
+  AVATAR_COLORS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
+  bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
+import { tierOf, applyTier, tierKeys, LOCKED_INPUTS, BASIC_MODELS, TIER_LABEL } from './lib/tier.js';
+import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
 
 const $ = (id) => document.getElementById(id);
 const TOC_VERSION = 2;
@@ -113,6 +115,8 @@ const PANEL_ID = crypto.randomUUID();
 
 const pid = () => runPid || unlocked?.pid || '';
 const me = () => profiles.find((p) => p.id === pid());
+/** 지금 계정의 등급 (lib/tier.js). 등급이 생기기 전 계정은 특별 계정 */
+const myTier = () => tierOf(me());
 // 온라인 계정 (lib/cloud.js). 로그인 세션은 platform.storage.session "cloud" 에 (브라우저를 닫으면 사라짐)
 const cloud = createCloud();
 let cloudSes = null; // {pid, uid, idToken, refreshToken, exp}
@@ -144,7 +148,9 @@ async function setLockState(on) {
 async function openProfile(p, apiKey, ses = null, gkey = '') {
   unlocked = { pid: p.id, key: apiKey, gkey, lastUsed: Date.now() };
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
-  if (!apiKey && gkey && settings.priority !== 'gemini') { settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); await persist(); }
+  if (tierOf(p) === 'basic') settings = applyTier(settings, 'basic'); // 일반 계정: 고정값 (Claude만, 2차 검증·확대 켬, 50~70초)
+  else if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
+  await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
   await setLockState(true);
@@ -157,6 +163,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '') {
   // 이름 없이 가입한 예전 계정: 로그인한 뒤 한 번 물어봄 ('나중에'를 누르면 다음 로그인 때 다시)
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
   refreshShared({ force: true }).catch(() => {});
+  afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
   loginCheckAt = 0;
   (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
     const [t] = (await platform.tabs.query({})).filter((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || ''));
@@ -183,8 +190,195 @@ async function restoreUnlock() {
   const r = await platform.storage.session.get(['unlock', 'cloud']);
   const u = r.unlock;
   const p = profiles.find((x) => x.id === u?.pid);
-  if (u && p && !lockExpired(u, p)) { unlocked = u; cloudSes = r.cloud?.pid === u.pid ? r.cloud : null; }
+  if (u && p) { unlocked = u; cloudSes = r.cloud?.pid === u.pid ? r.cloud : null; }
   else if (u) await platform.storage.session.remove(['unlock', 'cloud']);
+}
+
+// ---------- 이 기기에 저장한 로그인 (lib/saved-logins.js) ----------
+// 설정의 "이 기기에 저장"을 누른 계정만 로그인 화면 왼쪽 목록에 뜨고, 누르면 비밀번호 없이 바로 들어온다.
+// 마이픽 아이디·비밀번호도 같이 저장해 두면(마이픽도 자동 로그인) 마이픽까지 로그인한다.
+// 목록은 기기의 안전 저장소(platform.vault)에만 있다. 이 기기를 쓰는 사람은 누구나 목록에서 지울 수 있다.
+let saved = [];
+const vault = () => platform.vault || null;
+async function loadSaved() {
+  const v = vault();
+  if (!v) { saved = []; return saved; }
+  try { saved = parseSaved(await v.get()); } catch (e) { console.warn('저장한 로그인 읽기 실패', e); saved = []; }
+  return saved;
+}
+async function storeSaved(list) {
+  const v = vault();
+  if (!v) throw new Error('이 기기에서는 로그인을 저장할 수 없어요.');
+  await v.set(JSON.stringify(list));
+  saved = list;
+  renderSavedList();
+}
+function renderSavedList() {
+  const box = $('savedList');
+  if (!box) return;
+  const items = $('savedItems');
+  items.innerHTML = '';
+  for (const e of saved) {
+    const row = document.createElement('div');
+    row.className = 'saved-row';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'saved-go';
+    const av = document.createElement('span');
+    av.className = 'avatar';
+    av.setAttribute('aria-hidden', 'true');
+    paintAvatar(av, { displayName: e.name, name: e.id, color: e.color });
+    const txt = document.createElement('span');
+    txt.className = 'saved-txt';
+    const nm = document.createElement('b');
+    nm.textContent = e.name || e.id;
+    const sub = document.createElement('span');
+    sub.className = 'note';
+    sub.textContent = e.mypick.auto ? `${e.id} · 마이픽도 로그인` : e.id;
+    txt.append(nm, sub);
+    go.append(av, txt);
+    go.setAttribute('aria-label', `${e.name || e.id}(으)로 로그인`);
+    go.addEventListener('click', () => quickLogin(e));
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'icon saved-del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', `${e.name || e.id} 저장 지우기`);
+    del.addEventListener('click', () => forgetSaved(e));
+    row.append(go, del);
+    items.append(row);
+  }
+  box.classList.toggle('hidden', !saved.length);
+  document.body.classList.toggle('has-saved', !!saved.length);
+}
+let quickBusy = false;
+async function quickLogin(e) {
+  if (quickBusy) return;
+  quickBusy = true;
+  try {
+    $('loginId').value = e.id;
+    await login({ id: e.id, pw: e.pw });
+    if (!unlocked && /비밀번호|LOGIN|PASSWORD/i.test($('gateMsg').textContent)) {
+      $('gateMsg').textContent = '저장한 비밀번호가 맞지 않아요. 비밀번호를 넣어 로그인한 뒤 설정에서 다시 저장해 주세요.';
+      $('loginPw').focus();
+    }
+  } finally {
+    quickBusy = false;
+  }
+}
+async function forgetSaved(e) {
+  if (!(await ask({ title: `“${e.name || e.id}” 저장을 지울까요?`, body: '이 기기의 목록에서만 빠져요. 계정과 기록은 그대로이고, 다음에는 아이디와 비밀번호로 로그인하면 돼요.', ok: '지우기', danger: true }))) return;
+  try { await storeSaved(removeSaved(saved, e.id)); } catch (err) { $('gateMsg').textContent = err.message; }
+}
+/** 로그인한 뒤: 저장한 계정이면 목록 맨 위로, 마이픽도 자동 로그인이면 마이픽 로그인 */
+async function afterLoginSaved(p) {
+  await loadSaved();
+  const e = findSaved(saved, p.name);
+  if (!e) return;
+  const name = p.displayName || p.name;
+  await storeSaved(upsertSaved(touchSaved(saved, p.name), { ...e, name, color: p.color || 0 }));
+  if (e.mypick.auto) mypickAutoLogin(e.mypick);
+}
+function renderSavedInfo() {
+  const p = me();
+  if (!p) return;
+  const e = findSaved(saved, p.name);
+  const can = !!vault();
+  $('savedInfo').textContent = !can ? '이 기기에서는 저장할 수 없어요'
+    : !e ? '저장 안 함' : e.mypick.auto ? '저장함 · 마이픽도 자동 로그인' : '저장함';
+  $('btnSaveDevice').disabled = !can;
+  $('btnSaveDevice').textContent = e ? '바꾸기' : '저장하기';
+  $('btnForgetDevice').classList.toggle('hidden', !e);
+  $('saveSiloPwFld').classList.toggle('hidden', !!e);
+  $('mypickAuto').checked = e ? e.mypick.auto : false;
+  $('mypickId').value = e?.mypick.id || '';
+  $('mypickPw').value = '';
+  $('mypickPw').placeholder = e?.mypick.pw ? '마이픽 비밀번호 (바꿀 때만)' : '마이픽 비밀번호';
+  $('mypickBox').classList.toggle('open', $('mypickAuto').checked);
+}
+async function saveDevice() {
+  const p = me();
+  if (!p) return;
+  const cur = findSaved(saved, p.name);
+  let pw = $('saveSiloPw').value;
+  if (!cur || pw) {
+    if (!pw) { msg('settingsMsg', 'Silo 비밀번호를 넣어 주세요.'); return; }
+    if (!(await unlockKeys(p, pw))) { msg('settingsMsg', 'Silo 비밀번호가 맞지 않아요.'); return; }
+  } else pw = cur.pw;
+  const auto = $('mypickAuto').checked;
+  const mid = $('mypickId').value.trim();
+  const mpw = $('mypickPw').value || (cur && cur.mypick.id === mid ? cur.mypick.pw : '');
+  if (auto && (!mid || !mpw)) { msg('settingsMsg', '마이픽 아이디와 비밀번호를 넣어 주세요.'); return; }
+  try {
+    await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, pw, mypick: { auto, id: mid, pw: mpw } }));
+  } catch (e) {
+    msg('settingsMsg', `저장하지 못했어요: ${e.message || e}`);
+    return;
+  }
+  $('saveSiloPw').value = '';
+  toggleBox('saveDeviceBox', 'btnSaveDevice', false);
+  renderSavedInfo();
+  msg('settingsMsg', auto ? '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
+  if (auto && cur?.mypick.auto !== true) mypickAutoLogin({ id: mid, pw: mpw });
+}
+async function forgetDevice() {
+  const p = me();
+  if (!p) return;
+  try { await storeSaved(removeSaved(saved, p.name)); } catch (e) { msg('settingsMsg', e.message); return; }
+  toggleBox('saveDeviceBox', 'btnSaveDevice', false);
+  renderSavedInfo();
+  msg('settingsMsg', '이 기기에서 저장을 지웠어요.');
+}
+
+/**
+ * 마이픽 자동 로그인: 사이트 창이 로그아웃 상태면 로그인 화면으로 가서 아이디·비밀번호를 넣고 로그인을 누른다.
+ * Silo 계정을 바꾸면 앱이 마이픽 창을 새로 여니(계정마다 마이픽 로그인이 따로), 창이 다 열릴 때까지 기다리며 몇 번 본다.
+ */
+const MYPICK_LOGIN_URL = 'https://www.mypickebook.org/member/login.html';
+let mypickJob = 0;
+async function mypickAutoLogin(cred) {
+  const job = ++mypickJob;
+  const who = pid();
+  const alive = () => job === mypickJob && unlocked && pid() === who;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const siteTab = async () => (await platform.tabs.query({}))
+    .find((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || '') && !/make_book\.html/.test(x.url || ''));
+  let submits = 0;
+  for (let i = 0; i < 14 && alive(); i++) {
+    await sleep(i ? 2500 : 1500);
+    if (!alive()) return false;
+    const t = await siteTab().catch(() => null);
+    if (!t || t.status === 'loading') continue;
+    let st;
+    try { st = await runInPageNow(t.id, pageMypickState); } catch { continue; }
+    if (!st) continue;
+    if (st.loggedIn) {
+      if (submits) setProgress('마이픽에도 로그인했어요.');
+      return true;
+    }
+    if (!st.loginPage) { await runInPageNow(t.id, pageOpenUrl, [MYPICK_LOGIN_URL]).catch(() => {}); continue; }
+    if (submits >= 2) break;
+    const r = await runInPageNow(t.id, pageMypickLogin, [cred.id, cred.pw]).catch((e) => ({ ok: false, error: e.message }));
+    if (r?.ok) submits++;
+    else if (r?.error) console.debug('마이픽 자동 로그인:', r.error);
+  }
+  if (alive()) setProgress('마이픽 자동 로그인을 못 했어요. 설정 → 이 기기에 저장에서 마이픽 아이디·비밀번호를 확인해 주세요.');
+  return false;
+}
+
+/** 일반 계정: 고정된 설정은 회색으로, 바꿀 수 없게 */
+function paintTierLocks() {
+  const basic = myTier() === 'basic';
+  for (const id of LOCKED_INPUTS) {
+    const el = $(id);
+    el.disabled = basic;
+    (el.closest('.opt') || el).classList.toggle('locked', basic);
+    document.querySelector(`label[for="${id}"]`)?.classList.toggle('locked', basic);
+  }
+  for (const id of ['btnSetGKey', 'btnDelGKey']) $(id).disabled = basic;
+  $('gKeyCard').classList.toggle('locked', basic);
+  if (basic) $('gKeyBox').classList.remove('open');
+  $('tierNote').classList.toggle('hidden', !basic);
 }
 
 // 로그인 · 회원가입 화면 (로그인해야 앱을 쓸 수 있음)
@@ -207,6 +401,8 @@ function showGate(on) {
   platform.storage.local.get('lastLoginId').then((r) => { if (!$('loginId').value) $('loginId').value = r.lastLoginId || ''; });
   $('loginTitle').textContent = profiles.length ? '다시 오셨네요' : 'Silo에 로그인';
   gateStep('login');
+  renderSavedList();
+  loadSaved().then(renderSavedList).catch(() => {});
 }
 function prepSignup() {
   // 예전 버전에 그냥 저장해 둔 키가 있으면 골라 쓸 수 있게
@@ -264,12 +460,15 @@ async function signup() {
   p.displayName = displayName;
   let ses;
   try {
-    ses = await cloud.signUp({ id: name, password: pw, code, profile: p, settings });
+    // 일반(B) 가입 코드는 Claude 키가 있어야 함: Gemini 키만 있으면 특별 계정으로만 시도
+    ses = await cloud.signUp({ id: name, password: pw, code, profile: p, settings, tiers: apiKey ? ['premium', 'basic'] : ['premium'] });
   } catch (e) {
-    $('gateMsg').textContent = e instanceof OfflineError ? NEED_NET : e.message;
+    $('gateMsg').textContent = e instanceof OfflineError ? NEED_NET
+      : e.code === 'BAD_CODE' && !apiKey ? '가입 코드가 맞지 않아요. 일반 가입 코드로 가입하려면 Claude 키(sk-ant-…)가 있어야 해요.' : e.message;
     return;
   }
   p.id = p.uid = ses.uid;
+  p.tier = ses.tier || 'premium';
   profiles.push(p);
   await platform.storage.local.set({ profiles });
   if (first) { await adoptLegacy(p); await uploadLocalCosts(p, ses); }
@@ -288,9 +487,10 @@ function mergeCloudProfile(local, remote, uid) {
   profiles.push(p);
   return p;
 }
-async function login() {
-  const id = $('loginId').value.trim();
-  const pw = $('loginPw').value;
+/** 로그인. cred 가 있으면 칸 대신 그 아이디·비밀번호로 (이 기기에 저장한 계정을 눌렀을 때) */
+async function login(cred = null) {
+  const id = cred ? cred.id : $('loginId').value.trim();
+  const pw = cred ? cred.pw : $('loginPw').value;
   if (!id) { $('gateMsg').textContent = '아이디를 넣어 주세요.'; return; }
   const local = findAccount(id);
   $('gateMsg').textContent = '로그인하는 중…';
@@ -344,6 +544,7 @@ async function moveOnline(p, pw) {
     return;
   }
   p.uid = ses.uid; // 책·비용 기록 키는 예전 id 그대로
+  p.tier = ses.tier || 'premium';
   await platform.storage.local.set({ profiles });
   $('loginCode').value = '';
   $('loginCodeFld').classList.add('hidden');
@@ -492,6 +693,7 @@ async function loadSettings() {
   await platform.storage.local.set({ settings });
 }
 async function persist() {
+  settings = applyTier(settings, myTier());
   await platform.storage.local.set({ settings });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
@@ -501,7 +703,7 @@ const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey 
 /** 한도에 걸린 AI를 쉬게 할 끝 시각 (이 창에서만 기억) */
 const limitedUntil = {};
 /** 이번에 쓸 AI 순서: 먼저 쓸 AI → 다른 AI (키 없는 AI는 빠짐, 한도로 쉬는 AI는 뒤로) */
-const aiPlan = () => aiOrder(settings, keysNow(), limitedUntil);
+const aiPlan = () => aiOrder(applyTier(settings, myTier()), tierKeys(keysNow(), myTier()), limitedUntil);
 /** 키가 하나라도 있으면 그 키 (교정을 시작할 수 있는지 볼 때) */
 function activeKey() {
   return aiPlan()[0]?.key || '';
@@ -540,7 +742,7 @@ function renderMe() {
   if (!p) return;
   paintAvatar($('meAvatar'), p);
   $('meName').textContent = p.displayName || p.name;
-  $('meSub').textContent = p.displayName ? `아이디 ${p.name} · 로그인 중` : '로그인 중';
+  $('meSub').textContent = `${p.displayName ? `아이디 ${p.name} · ` : ''}${TIER_LABEL[tierOf(p)]}`;
   $('meDisplayName').textContent = p.displayName || '아직 안 넣었어요';
   $('meKey').textContent = p.mask || '없음';
   $('btnChangeKey').textContent = p.mask ? '키 바꾸기' : '키 넣기';
@@ -548,9 +750,8 @@ function renderMe() {
   $('btnSetGKey').textContent = p.gmask ? '키 바꾸기' : '키 넣기';
   $('btnDelGKey').classList.toggle('hidden', !p.gmask);
   $('monthlyLimit').value = p.monthlyLimit || '';
-  const sel = $('lockAfter');
-  if (!sel.options.length) for (const o of LOCK_OPTIONS) sel.add(new Option(o.label, String(o.min)));
-  sel.value = String(p.lockAfterMin ?? 30);
+  $('meTier').textContent = TIER_LABEL[tierOf(p)];
+  renderSavedInfo();
 }
 /** 이름 넣기·바꾸기 창: 계정 문서(displayName)와 로그인 계정에 같이 저장 */
 function askName() {
@@ -668,6 +869,9 @@ async function changePassword() {
   if (encNew) p.enc = encNew;
   if (gencNew) p.genc = gencNew;
   await saveProfiles();
+  // 이 기기에 저장해 둔 비밀번호도 새것으로
+  const sv = findSaved(saved, p.name);
+  if (sv) await storeSaved(upsertSaved(saved, { ...sv, pw: $('newPw').value })).catch(() => {});
   for (const id of ['oldPw', 'newPw', 'newPw2']) $(id).value = '';
   toggleBox('changePwBox', 'btnChangePw', false);
   msg('settingsMsg', '비밀번호를 바꿨어요.');
@@ -683,6 +887,7 @@ async function deleteProfile() {
   await platform.storage.local.remove(pendKey(p.id));
   await platform.storage.local.remove(profileDataKeys(await platform.storage.local.get(null), p.id));
   profiles = profiles.filter((x) => x.id !== p.id);
+  if (findSaved(saved, p.name)) await storeSaved(removeSaved(saved, p.name)).catch(() => {});
   await saveProfiles();
   await lock();
 }
@@ -695,12 +900,14 @@ function fillForms() {
   for (const [id, prov] of [['claudeModel', 'claude'], ['geminiModel', 'gemini']]) {
     const sel = $(id);
     sel.innerHTML = '';
-    for (const m of MODELS.filter((x) => isGemini(x.id) === (prov === 'gemini'))) sel.add(new Option(m.label, m.id));
+    const basic = myTier() === 'basic' && prov === 'claude';
+    for (const m of MODELS.filter((x) => isGemini(x.id) === (prov === 'gemini') && (!basic || BASIC_MODELS.includes(x.id)))) sel.add(new Option(m.label, m.id));
     sel.value = settings[id];
   }
   for (const [id, prop] of Object.entries(ADV_FIELDS)) $(id)[prop] = settings[id];
   $('paceBox').classList.toggle('open', !!settings.pacing);
   $('verifyFull').disabled = !settings.verify; // 2차 검증을 켜야 의미가 있음
+  paintTierLocks();
   showOptionCosts();
   renderMe();
 }
@@ -1872,9 +2079,10 @@ function needsStop() {
 
 /** 이번 쪽에 머물 시간(초): 켜짐이면 최소~최대 사이 무작위, 꺼짐이면 2~5초 안팎 무작위 */
 function pickPaceSec() {
-  if (!settings.pacing) return 2 + Math.random() * 3;
-  const lo = Number(settings.paceMinSec) || 0;
-  const hi = Math.max(lo, Number(settings.paceMaxSec) || 0);
+  const s = applyTier(settings, myTier());
+  if (!s.pacing) return 2 + Math.random() * 3;
+  const lo = Number(s.paceMinSec) || 0;
+  const hi = Math.max(lo, Number(s.paceMaxSec) || 0);
   return lo + Math.random() * (hi - lo);
 }
 /** 쪽을 연 때부터 targetSec가 지날 때까지 기다린다. 자동 모드를 멈추면 false */
@@ -2116,6 +2324,10 @@ $('changeKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') cha
 $('btnChangePw').addEventListener('click', () => toggleBox('changePwBox', 'btnChangePw'));
 $('btnSavePw').addEventListener('click', changePassword);
 $('btnLogout').addEventListener('click', lock);
+$('btnSaveDevice').addEventListener('click', () => toggleBox('saveDeviceBox', 'btnSaveDevice'));
+$('btnSaveDeviceGo').addEventListener('click', saveDevice);
+$('btnForgetDevice').addEventListener('click', forgetDevice);
+$('mypickAuto').addEventListener('change', () => $('mypickBox').classList.toggle('open', $('mypickAuto').checked));
 $('btnDeleteProfile').addEventListener('click', deleteProfile);
 $('monthlyLimit').addEventListener('change', async () => {
   me().monthlyLimit = Math.max(0, Number($('monthlyLimit').value) || 0);
@@ -2123,11 +2335,6 @@ $('monthlyLimit').addEventListener('change', async () => {
   await saveProfiles();
   showTodayCost();
   msg('settingsMsg', me().monthlyLimit ? `이번 달 한도를 $${me().monthlyLimit}로 정했어요.` : '한도를 없앴어요.');
-});
-$('lockAfter').addEventListener('change', async () => {
-  me().lockAfterMin = Number($('lockAfter').value);
-  await saveProfiles();
-  msg('settingsMsg', '자동 로그아웃 시간을 바꿨어요.');
 });
 // 로그인 · 회원가입
 $('gateLogin').addEventListener('submit', (e) => { e.preventDefault(); login(); });
@@ -2139,11 +2346,7 @@ $('nameLater').addEventListener('click', () => $('nameDlg').close());
 $('toLogin').addEventListener('click', () => gateStep('login'));
 $('btnForgot').addEventListener('click', () => toggleBox('forgotBox'));
 $('legacyKey').addEventListener('change', () => $('newKeyFld').classList.toggle('hidden', !!$('legacyKey').value));
-// 쓰는 동안은 자동 로그아웃 시계를 늦춤
-for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, touch, { capture: true, passive: true });
-setInterval(() => {
-  if (unlocked && !running && lockExpired(unlocked, me())) lock();
-}, 30000);
+// (안 쓰면 자동 로그아웃은 0.5.0에서 없앰: 이 기기에 저장한 계정 목록으로 바로 다시 들어옴)
 // 다른 창에서 로그아웃·로그인하면 이 창도 따라감 (교정 중인 창은 끝날 때까지 그대로)
 platform.storage.onChanged.addListener((ch, area) => {
   if (area === 'local' && ch.profiles) profiles = ch.profiles.newValue || [];
@@ -2611,6 +2814,7 @@ playSplash($('brand')).catch(() => {});
   updateEmphasis();
   await loadSettings();
   await restoreUnlock();
+  await loadSaved();
   fillForms();
   await cleanupBooks();
   if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); } else showGate(true);

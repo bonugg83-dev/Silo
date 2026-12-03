@@ -8,7 +8,7 @@
 //
 // 앱 코드(../app)는 플랫폼 창구(app/lib/platform.js)로만 플랫폼에 부탁한다. 그 창구는 preload-shim.js 가
 // window.siloPlatform 으로 만들고, 실제 일은 이 파일(메인 프로세스)이 한다.
-const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, protocol, session, net, shell, clipboard, webContents: allWebContents } = require('electron');
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, protocol, session, net, shell, clipboard, safeStorage, webContents: allWebContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -116,6 +116,24 @@ ipcMain.handle('storage:clear', (_e, area) => {
   const changes = Object.fromEntries(Object.entries(store).map(([k, v]) => [k, { oldValue: v }]));
   if (area === 'session') sessionStore = {}; else extStore.data = {};
   afterStoreChange(area, changes);
+});
+
+// ---------- 플랫폼 창구: vault (이 기기에 저장한 로그인) ----------
+// 윈도 암호화(safeStorage = DPAPI)로 잠가 userData/vault.bin 에 둔다. 이 컴퓨터의 이 윈도 사용자만 풀 수 있다.
+// 앱 페이지(패널)만 부를 수 있다 (사이트 페이지에는 창구가 없음).
+const vaultFile = () => path.join(app.getPath('userData'), 'vault.bin');
+ipcMain.handle('vault:get', (e) => {
+  if (!shimmed.has(e.sender)) throw new Error('권한 없음');
+  let buf;
+  try { buf = fs.readFileSync(vaultFile()); } catch { return null; }
+  try { return safeStorage.decryptString(buf); } catch (err) { console.warn('vault 풀기 실패', err); return null; }
+});
+ipcMain.handle('vault:set', (e, text) => {
+  if (!shimmed.has(e.sender)) throw new Error('권한 없음');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('이 컴퓨터에서는 안전 저장소를 쓸 수 없어요.');
+  const tmp = vaultFile() + '.tmp';
+  fs.writeFileSync(tmp, safeStorage.encryptString(String(text ?? '')));
+  fs.renameSync(tmp, vaultFile());
 });
 
 // ---------- 탭 = 사이트 화면, 사이트가 연 창(편집 화면), 연습 페이지 ----------

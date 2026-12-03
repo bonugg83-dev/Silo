@@ -337,6 +337,25 @@ body.auth-open { overflow: hidden; }
 @media (max-width: 380px) { .gate { padding-top: 16px; } .auth-card { border: none; padding: 16px 4px; background: transparent; } }
 .avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; flex: none; }
 
+/* 로그인 화면 왼쪽: 이 기기에 저장된 계정 (누르면 바로 로그인) */
+body.has-saved .gate { gap: 24px; }
+.saved-list { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 6px; }
+.saved-h { margin: 0; font-size: var(--fs-lg); }
+.saved-list > .note { margin: 0 0 6px; }
+.saved-items { display: flex; flex-direction: column; gap: 8px; }
+.saved-row { display: flex; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-l); padding: 4px 4px 4px 0; }
+.saved-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-l); min-height: 60px; }
+.saved-go:hover, .saved-go:focus-visible { background: var(--box); }
+.saved-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saved-txt b, .saved-txt .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-del { flex: none; width: 36px; height: 36px; font-size: 20px; color: var(--sub); }
+@media (max-width: 760px) { body.has-saved .gate { flex-direction: column; align-items: center; } .saved-list { max-width: 400px; } }
+
+/* 일반 계정에서 바꿀 수 없는 설정 */
+.locked { opacity: .45; }
+.locked, .locked * { cursor: not-allowed; }
+.tier-note { margin: 0 0 4px; }
+
 /* 설정: 내 계정 */
 .me { display: flex; align-items: center; gap: 12px; }
 .me-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }

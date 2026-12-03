@@ -19,6 +19,9 @@
 // windows.update(windowId, {focused: true})
 // scripting.executeScript({target: {tabId}, world: 'MAIN', func, args}) → [{result}]
 //   func 는 바깥 변수를 쓰지 않는 독립 함수(lib/page.js)라서 소스 문자열로 넘겨 실행해도 된다
+// vault (없을 수 있음): 이 기기의 안전 저장소에 글 한 덩어리 (이 기기에 저장한 로그인)
+//   get() → 글 또는 null     set(글)
+//   데스크톱: 윈도 암호화(safeStorage)  태블릿: 안드로이드 Keystore(AES-GCM). 없는 플랫폼에서는 저장 목록을 안 보여 줌
 // runtime.getURL(path) → 앱 안 파일 주소
 // runtime.sendMessage(msg) → 응답     runtime.onMessage.addListener((msg, sender, sendResponse) => true|undefined)
 //   패널 ↔ 테스트 화면 사이 (테스트 화면은 사이트가 아니라 앱 페이지라 함수 실행을 메시지로 부탁함)
@@ -37,7 +40,12 @@ const REQUIRED = [
 function chromeForTests() {
   const c = globalThis.chrome;
   if (!c?.storage?.local || !c?.tabs) return null;
-  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime };
+  // vault: 테스트에서는 storage.local 의 한 칸으로 흉내 (진짜 앱은 기기 암호화 저장소)
+  const vault = {
+    get: () => c.storage.local.get('__testVault').then((r) => r.__testVault ?? null),
+    set: (text) => c.storage.local.set({ __testVault: String(text) }),
+  };
+  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault };
 }
 
 const platform = globalThis.siloPlatform || chromeForTests();
