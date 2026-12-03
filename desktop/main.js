@@ -164,7 +164,7 @@ function siteWindowOptions(partition) {
   return {
     width: 1360, height: 920, autoHideMenuBar: true, backgroundColor: '#ffffff',
     icon: path.join(EXT_DIR, 'icon128.png'),
-    webPreferences: { partition, contextIsolation: true, sandbox: true },
+    webPreferences: { partition, contextIsolation: true, sandbox: true, backgroundThrottling: false },
   };
 }
 function registerTab(wc, partition) {
@@ -201,7 +201,7 @@ let shownPopup = null; // 지금 왼쪽 칸에 보이는 팝업의 webContents i
 function openInAppPopup(options, partition) {
   const view = new WebContentsView({
     webContents: options.webContents,
-    webPreferences: { ...(options.webPreferences || {}), partition, contextIsolation: true, sandbox: true },
+    webPreferences: { ...(options.webPreferences || {}), partition, contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   view.setBackgroundColor('#ffffff');
   const wc = view.webContents;
@@ -509,7 +509,7 @@ function makeSiteView(profileId) {
   const ses = session.fromPartition(partition);
   if (!sitePartitions.has(ses)) watchNetErrors(ses, '사이트');
   sitePartitions.set(ses, partition);
-  const v = new WebContentsView({ webPreferences: { partition, contextIsolation: true, sandbox: true } });
+  const v = new WebContentsView({ webPreferences: { partition, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   v.setBackgroundColor('#ffffff');
   registerTab(v.webContents, partition);
   return v;
@@ -636,7 +636,8 @@ app.whenReady().then(() => {
   win.setOpacity(0);
   if (prefs.data.maximized) win.maximize(); // 숨은 창은 최대화하면서 바로 뜬다
   else win.show();
-  shimPrefs = { partition: APP_PARTITION, preload: path.join(__dirname, 'preload-shim.js'), contextIsolation: false, sandbox: true };
+  // backgroundThrottling: false → 창을 내려(최소화) 둬도 교정 타이머가 늦춰지지 않게
+  shimPrefs = { partition: APP_PARTITION, preload: path.join(__dirname, 'preload-shim.js'), contextIsolation: false, sandbox: true, backgroundThrottling: false };
   const uiPrefs = { partition: APP_PARTITION, preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true };
 
   barView = new WebContentsView({ webPreferences: uiPrefs });
