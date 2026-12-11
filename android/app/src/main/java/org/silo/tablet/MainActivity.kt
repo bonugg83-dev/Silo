@@ -101,8 +101,50 @@ class MainActivity : Activity() {
     private var wideSeq = 0 // 넓혀 달라는 요청 번호: 닫은 뒤 늦게 온 답은 버림
     private fun openWide(seq: Int) {
         if (seq != wideSeq || wideOpen) return
-        wideOpen = true
-        applyLayout()
+        freezeThen { if (seq == wideSeq && !wideOpen) { wideOpen = true; applyLayout() } }
+    }
+    private fun closeWide() {
+        if (!wideOpen) return
+        freezeThen { if (wideOpen) { wideOpen = false; applyLayout() } }
+    }
+
+    // 깜빡임 막기 (0.5.10): WebView는 크기·자리가 바뀐 뒤 새로 그릴 때까지 예전 그림을 왼쪽 위에 붙여 한두 장면 보여 줌
+    // (넓힐 때 좁은 패널 그림이 왼쪽에, 좁힐 때 마이픽 사진이 오른쪽에 번쩍). 그래서 바꾸기 직전 화면을 그대로 찍어
+    // 맨 위에 덮어 두고, 바꾼 뒤 패널이 새 모습을 그릴 준비가 되면(postVisualStateCallback) 걷어 낸다.
+    private var freezeCover: ImageView? = null
+    private var freezeSeq = 0L
+    private fun freezeThen(change: () -> Unit) {
+        if (freezeCover != null || frame.width == 0 || frame.height == 0) { change(); return }
+        val bmp = try { Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888) } catch (_: Throwable) { change(); return }
+        val loc = IntArray(2)
+        frame.getLocationInWindow(loc)
+        try {
+            PixelCopy.request(window, android.graphics.Rect(loc[0], loc[1], loc[0] + frame.width, loc[1] + frame.height), bmp, { r ->
+                if (r != PixelCopy.SUCCESS || freezeCover != null) { change(); return@request }
+                val cover = ImageView(this).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }
+                frame.addView(cover, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                freezeCover = cover
+                val id = ++freezeSeq
+                var gone = false
+                val drop = {
+                    if (!gone) {
+                        gone = true
+                        if (freezeCover === cover) freezeCover = null
+                        frame.removeView(cover)
+                    }
+                }
+                change()
+                // 배치가 끝난 뒤(post) 패널에 '지금 모습이 그려지면 알려 줘'를 걸고, 알려 오면 한 장면 더 기다렸다 걷음
+                panel.post {
+                    panel.postVisualStateCallback(id, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { panel.postOnAnimation { panel.postOnAnimation { drop() } } }
+                    })
+                }
+                main.postDelayed({ drop() }, 600) // 답이 없어도 잠시 뒤에는 걷음
+            }, main)
+        } catch (e: Exception) {
+            Log.w(TAG, "화면 멈춤 찍기 실패: ${e.message}"); change()
+        }
     }
     private var wideOpen = false // 설정·패치노트 가운데 창이 떠 있음: 패널이 잠깐 화면 전체를 덮음 (0.5.8)
     private var panelHidden = false
@@ -676,8 +718,9 @@ class MainActivity : Activity() {
                 authOpen = m.optBoolean("auth")
                 splashOpen = m.optBoolean("splash")
                 val wide = m.optBoolean("wide")
-                if (!wide) { wideOpen = false; wideSeq++ }
-                applyLayout()
+                if (!wide) wideSeq++
+                // 넓게 덮고 있다가 좁힐 때는 화면을 멈춰 둔 채로 바꿈 (closeWide). 그 밖에는 바로 배치
+                if (!wide && wideOpen) closeWide() else applyLayout()
                 if (wide && !wideOpen) {
                     // 마이픽 화면을 찍어 두고 패널을 넓힘 → 패널이 그 사진을 왼쪽에 흐리게 깔고 가운데 창을 올림
                     // 사진을 패널에 먼저 보내 다 그려 둔 뒤(wideReady) 넓힘. 거꾸로 하면 넓어진 칸이 잠깐 비어 번쩍임
