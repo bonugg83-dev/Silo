@@ -98,6 +98,12 @@ class MainActivity : Activity() {
     private var booting = true      // 패널이 배치를 알려 오기 전: 패널(검정)만 화면 전체
     private var authOpen = false
     private var splashOpen = false
+    private var wideSeq = 0 // 넓혀 달라는 요청 번호: 닫은 뒤 늦게 온 답은 버림
+    private fun openWide(seq: Int) {
+        if (seq != wideSeq || wideOpen) return
+        wideOpen = true
+        applyLayout()
+    }
     private var wideOpen = false // 설정·패치노트 가운데 창이 떠 있음: 패널이 잠깐 화면 전체를 덮음 (0.5.8)
     private var panelHidden = false
     @Volatile private var dockShift = "{\"dx\":0,\"dy\":0}"
@@ -660,6 +666,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun dockShift(): String = this@MainActivity.dockShift
         @JavascriptInterface
+        fun wideReady(seq: Int) { main.post { if (owner === panel) openWide(seq) } }
+        @JavascriptInterface
         fun layoutMode(json: String) {
             main.post {
                 if (owner !== panel) return@post
@@ -668,15 +676,17 @@ class MainActivity : Activity() {
                 authOpen = m.optBoolean("auth")
                 splashOpen = m.optBoolean("splash")
                 val wide = m.optBoolean("wide")
-                if (!wide && wideOpen) wideOpen = false
+                if (!wide) { wideOpen = false; wideSeq++ }
                 applyLayout()
                 if (wide && !wideOpen) {
                     // 마이픽 화면을 찍어 두고 패널을 넓힘 → 패널이 그 사진을 왼쪽에 흐리게 깔고 가운데 창을 올림
+                    // 사진을 패널에 먼저 보내 다 그려 둔 뒤(wideReady) 넓힘. 거꾸로 하면 넓어진 칸이 잠깐 비어 번쩍임
+                    val seq = ++wideSeq
                     snapSite { shot ->
-                        wideOpen = true
-                        applyLayout()
+                        if (seq != wideSeq) return@snapSite
                         val arg = JSONObject().put("shot", shot ?: JSONObject.NULL).toString()
-                        panel.post { panel.evaluateJavascript("window.__siloWideShot && window.__siloWideShot($arg)", null) }
+                        panel.evaluateJavascript("Promise.resolve(window.__siloWideShot && window.__siloWideShot($arg)).then(() => SiloNative.wideReady($seq))", null)
+                        main.postDelayed({ openWide(seq) }, 600) // 답이 없으면 그냥 넓힘
                     }
                 }
             }

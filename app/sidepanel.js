@@ -2704,24 +2704,54 @@ $('pageNum').addEventListener('input', () => {
 // 작업 화면은 원래 폭(--pw)으로 오른쪽에 그대로 둔다.
 const overlays = new Set();
 const hostWidens = () => !!(window.siloDesktop || window.siloTablet);
+// 깜빡임 막기 (0.5.9): 넓힐 때는 사진을 먼저 받아 그려 둔 뒤에 앱이 패널을 넓히고,
+// 좁힐 때는 앱이 패널을 원래 폭으로 되돌린 뒤에야 패널 안 배치(body.wide)를 푼다.
+// body.wide = 패널 안 배치(작업 화면을 오른쪽 --pw 폭에 고정), body.wide-host = 앱에 넓혀 달라는 신호
 let wideWait = null;
-window.__siloWideShot = (d) => {
+let narrowTimer = 0;
+const isWideNow = () => innerWidth > (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pw')) || innerWidth) + 2;
+/** 앱이 마이픽 화면을 찍어 보냄. 사진을 다 풀어 둔 뒤에 끝나므로, 앱은 이걸 기다렸다가 패널을 넓힌다 */
+window.__siloWideShot = async (d) => {
   const img = $('siteShot');
-  if (d && d.shot) img.src = d.shot; else img.removeAttribute('src');
-  const w = wideWait;
-  wideWait = null;
-  w?.();
+  if (d && d.shot) {
+    img.src = d.shot;
+    try { await img.decode(); } catch {}
+  } else img.removeAttribute('src');
+  return true;
 };
-/** 패널을 넓힘. 앱이 넓히고 사진을 보내 줄 때까지 기다릴 게 있으면 Promise, 없으면 null */
+addEventListener('resize', () => { if (wideWait && isWideNow()) { const w = wideWait; wideWait = null; w(); } });
+/** 패널을 넓힘. 앱이 넓혀 줄 때까지 기다릴 게 있으면 Promise, 없으면 null */
 function goWide() {
   const c = document.body.classList;
-  if (c.contains('wide')) return null;
-  document.documentElement.style.setProperty('--pw', `${innerWidth}px`);
-  $('siteShot').removeAttribute('src');
-  c.add('wide');
+  clearTimeout(narrowTimer);
+  if (c.contains('wide') && (c.contains('wide-host') || !hostWidens())) return null;
+  if (!c.contains('wide')) {
+    document.documentElement.style.setProperty('--pw', `${innerWidth}px`);
+    $('siteShot').removeAttribute('src');
+    c.add('wide'); // 아직 패널 폭 그대로라 화면은 안 바뀜 (사진 칸 폭 0)
+  }
   if (!hostWidens() || c.contains('auth-open')) return null;
-  // 앱이 화면을 찍고 패널을 넓힌 뒤 알려 줌. 안 오면 잠시 뒤 그냥 염
-  return new Promise((res) => { wideWait = res; setTimeout(() => { if (wideWait === res) { wideWait = null; res(); } }, 700); });
+  c.add('wide-host');
+  if (isWideNow()) return null; // 좁히던 중 다시 염: 아직 넓음
+  // 앱이 화면을 찍어 보내고 패널을 넓히면 resize가 옴. 안 오면 잠시 뒤 그냥 염
+  return new Promise((res) => { wideWait = res; setTimeout(() => { if (wideWait === res) { wideWait = null; res(); } }, 900); });
+}
+/** 원래 폭으로. 앱이 패널을 줄인 뒤(resize)에 패널 안 배치를 풂 — 먼저 풀면 넓은 채로 작업 화면이 한 번 다시 그려져 번쩍임 */
+function goNarrow() {
+  const c = document.body.classList;
+  if (overlays.size || !c.contains('wide')) return;
+  const done = () => {
+    removeEventListener('resize', onResize);
+    clearTimeout(narrowTimer);
+    if (overlays.size) return;
+    c.remove('wide');
+    $('siteShot').removeAttribute('src');
+  };
+  const onResize = () => { if (!isWideNow()) done(); };
+  if (!c.contains('wide-host')) { done(); return; }
+  addEventListener('resize', onResize);
+  c.remove('wide-host');
+  narrowTimer = setTimeout(done, 900);
 }
 function openOverlay(id) {
   if (overlays.has(id)) return;
@@ -2745,7 +2775,8 @@ function closeOverlay(id) {
   $(id).inert = true;
   $('work').inert = overlays.size > 0 || document.body.classList.contains('auth-open');
   // 내려가는 움직임이 끝난 뒤 패널을 원래 폭으로
-  setTimeout(() => { if (!overlays.size) document.body.classList.remove('wide'); }, 460);
+  clearTimeout(narrowTimer);
+  narrowTimer = setTimeout(goNarrow, 460);
 }
 function setSettingsOpen(on) {
   if (on) openOverlay('settings'); else closeOverlay('settings');

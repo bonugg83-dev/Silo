@@ -168,7 +168,7 @@
   const report = () => {
     const c = document.body.classList;
     if (c.contains('splashing')) sawSplash = true;
-    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash: c.contains('splashing') || (expectSplash && !sawSplash), wide: c.contains('wide') });
+    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash: c.contains('splashing') || (expectSplash && !sawSplash), wide: c.contains('wide-host') });
   };
   setTimeout(() => { expectSplash = false; if (document.body) report(); }, 4000); // 모션이 끝내 시작되지 않으면
   window.addEventListener('DOMContentLoaded', () => {
