@@ -420,7 +420,8 @@ function layout() {
     updatedToast = '';
     setTimeout(() => barView.webContents.send('bar:toast', t), 600);
   }
-  const shown = !full && !wideOpen && popups.find((p) => p.wc.id === shownPopup);
+  // 가운데 창 동안에도 보이는 팝업은 그대로 둠: 숨겼다 다시 보이면 흰 화면이 한 번 번쩍임 (0.5.9)
+  const shown = !full && popups.find((p) => p.wc.id === shownPopup);
   const sb = siteView.getBounds();
   for (const p of popups) {
     const on = p === shown;
@@ -501,7 +502,7 @@ ipcMain.on('layout:mode', (e, mode) => {
   authOpen = !!mode.auth;
   splashOpen = !!mode.splash;
   const wide = !!mode.wide;
-  if (!wide) wideOpen = false;
+  if (!wide) { wideOpen = false; wideSeq++; }
   layout();
   if (wide && !wideOpen) openWide();
   maybePromptUpdate();
@@ -522,9 +523,14 @@ async function openWide() {
     } catch {}
   }
   if (seq !== wideSeq || panelView.webContents.isDestroyed()) return;
+  // 사진을 패널에 먼저 보내 다 그려 둔 뒤에 넓힘. 거꾸로 하면 넓어진 칸이 한동안 검게 비어 번쩍임
+  await Promise.race([
+    panelView.webContents.executeJavaScript(`window.__siloWideShot && window.__siloWideShot(${JSON.stringify({ shot })})`).catch(() => {}),
+    new Promise((r) => setTimeout(r, 500)),
+  ]);
+  if (seq !== wideSeq || panelView.webContents.isDestroyed()) return;
   wideOpen = true;
   layout();
-  panelView.webContents.executeJavaScript(`window.__siloWideShot && window.__siloWideShot(${JSON.stringify({ shot })})`).catch(() => {});
 }
 
 // 연결 오류를 진단 정보에 남긴다 (광고·통계처럼 막혀도 되는 요청은 빼고)

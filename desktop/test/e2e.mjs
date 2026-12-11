@@ -101,6 +101,20 @@ assert.ok(b.site.width > 600 && b.site.x === 0 && b.panel.x > b.site.width && b.
 console.log('✓ 배치 A: 사이트', b.site.width, '+ 패널', b.panel.width);
 
 // 설정: 가운데 창 (0.5.8). 여는 동안 패널이 위쪽 막대 아래 전체를 덮고, 마이픽 칸은 크기 그대로, 찍은 사진을 뒤에 깖
+// 깜빡임 감시 (0.5.9): 매 장면마다 넓은 패널인데 작업 화면이 창 전체로 다시 그려지거나, 왼쪽 사진 칸이 비어 있으면 번쩍임
+await panel.evaluate(() => {
+  const bad = window.__flashes = [];
+  const tick = () => {
+    const pw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pw')) || innerWidth;
+    const big = innerWidth > pw + 2;
+    const c = document.body.classList;
+    const img = document.getElementById('siteShot');
+    if (big && !c.contains('wide')) bad.push('작업 화면이 넓은 채로 다시 그려짐');
+    else if (big && !(img.getAttribute('src') && img.complete && img.naturalWidth)) bad.push('넓은데 사진 칸이 빔');
+    window.__flashRaf = requestAnimationFrame(tick);
+  };
+  tick();
+});
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 let bw = await silo((s) => s.bounds());
@@ -133,7 +147,10 @@ if (process.env.SHOTS) { await sleep(600); await panel.screenshot({ path: path.j
 await panel.click('#btnNotesOk');
 for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
 assert.equal(bw.panel.width, 420);
-console.log('✓ 설정 · 패치노트: 창 가운데, 뒤는 흐린 마이픽 사진');
+await sleep(300);
+const flashes = await panel.evaluate(() => { cancelAnimationFrame(window.__flashRaf); return [...new Set(window.__flashes)]; });
+assert.deepEqual(flashes, [], '열고 닫을 때 번쩍이는 장면 없음');
+console.log('✓ 설정 · 패치노트: 창 가운데, 뒤는 흐린 마이픽 사진, 열고 닫을 때 번쩍임 없음');
 
 // 2. 편집하기 → 팝업 편집 화면 → 패널이 그 창을 찾아 교정 → 넣기
 // 가입하면 그 사람 로그인 칸으로 사이트 화면이 새로 만들어지므로 다시 찾음

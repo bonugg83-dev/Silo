@@ -150,7 +150,7 @@ if (location.pathname === '/sidepanel.html') {
     if (c.contains('splashing')) sawSplash = true;
     const splash = c.contains('splashing') || (expectSplash && !sawSplash);
     if (!splash) uncover(); // 모션이 끝났거나 없음 → 패널 글을 보여 줌 (모션 캔버스가 흐려지며 드러남)
-    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash, wide: c.contains('wide') });
+    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash, wide: c.contains('wide-host') });
   };
   // 모션이 끝내 시작되지 않으면(글꼴 실패 등) 화면이 보인 뒤 잠시 뒤 원래 배치로
   window.__siloSplashReady.then(() => setTimeout(() => { expectSplash = false; if (document.body) report(); else uncover(); }, 3000));
