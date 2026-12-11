@@ -82,6 +82,7 @@ await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.fill('#paceMinSec', '1');
 await panel.fill('#paceMaxSec', '2');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장

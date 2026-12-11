@@ -6,7 +6,7 @@ const reportBrand = () => {
 };
 reportBrand();
 window.addEventListener('resize', reportBrand);
-for (const id of ['back', 'forward', 'reload', 'home', 'practice', 'togglePanel', 'diagnostics']) $(id).addEventListener('click', () => silo.cmd(id));
+for (const id of ['back', 'forward', 'reload', 'home', 'notes', 'togglePanel', 'diagnostics']) $(id).addEventListener('click', () => silo.cmd(id));
 
 function describe(url, title) {
   let u;
@@ -28,7 +28,7 @@ silo.onState((s) => {
   $('togglePanel').setAttribute('aria-pressed', String(!!s.panelHidden));
   $('togglePanel').setAttribute('aria-label', s.panelHidden ? '패널 펴기' : '패널 접기');
   document.body.classList.toggle('locked', !!s.authOpen);
-  $('practice').hidden = !!s.reviewOpen;
+  $('notes').hidden = !!s.reviewOpen;
   const link = $('link');
   const eds = s.editors || [];
   link.classList.toggle('on', eds.length > 0);

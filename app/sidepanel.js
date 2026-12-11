@@ -18,6 +18,7 @@ import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
 import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
+import { PATCH_NOTES } from './lib/patchnotes.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
@@ -33,7 +34,7 @@ import {
   bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
-import { tierOf, applyTier, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
+import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
 import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
 import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from './lib/avatars.js';
 
@@ -61,11 +62,13 @@ const DEFAULT_SETTINGS = {
   showCost: true,
   runThrough: true,
   pacing: true,
-  paceMinSec: 60,
-  paceMaxSec: 90,
+  paceMinSec: 30, // 0.5.8: 60~90초 → 30~55초
+  paceMaxSec: 55,
+  paceRev: 1,
 };
 
 let settings = { ...DEFAULT_SETTINGS };
+let usedBefore = false; // 켤 때 이 기기에 계정이 있었음 (패치노트)
 let current = null;
 let autoRunning = false;
 let running = false; // 교정하기가 도는 중 (한 쪽 또는 자동모드)
@@ -156,7 +159,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   mypickVerified = '';
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
-  settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 40~60초
+  settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 30~55초
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
@@ -170,6 +173,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   // 이름 없이 가입한 예전 계정: 로그인한 뒤 한 번 물어봄 ('나중에'를 누르면 다음 로그인 때 다시)
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
   refreshShared({ force: true }).catch(() => {});
+  maybeShowNotes().catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
   afterLoginMypick(p).catch((e) => console.warn('마이픽 로그인 처리 실패', e));
   if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
@@ -295,9 +299,10 @@ function renderSavedInfo() {
   if (!p) return;
   const e = findSaved(saved, p.name);
   const can = !!vault();
-  $('savedInfo').textContent = !can ? '이 기기에서는 저장할 수 없어요' : !e ? '저장 안 함' : '저장함';
+  $('savedInfo').textContent = !can ? '이 기기에서는 쓸 수 없어요' : e ? '켜짐' : '꺼짐';
+  $('autoLoginSw').setAttribute('aria-checked', String(!!e));
+  $('autoLoginSw').disabled = !can;
   $('btnSaveDeviceGo').disabled = !can;
-  $('btnForgetDevice').classList.toggle('hidden', !e);
   $('saveSiloPwFld').classList.toggle('hidden', !!e);
   renderMypickInfo();
 }
@@ -320,7 +325,7 @@ async function saveDevice() {
   $('saveSiloPw').value = '';
   toggleBox('saveDeviceBox', null, false);
   renderSavedInfo();
-  msg('settingsMsg', p.mypickId ? '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '이 기기에 저장했어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
+  msg('settingsMsg', p.mypickId ? '자동로그인을 켰어요. 다음부터 로그인 화면에서 누르면 마이픽까지 로그인해요.' : '자동로그인을 켰어요. 다음부터 로그인 화면에서 누르기만 하면 돼요.');
 }
 async function forgetDevice() {
   const p = me();
@@ -328,7 +333,7 @@ async function forgetDevice() {
   try { await storeSaved(removeSaved(saved, p.name)); } catch (e) { msg('settingsMsg', e.message); return; }
   toggleBox('saveDeviceBox', null, false);
   renderSavedInfo();
-  msg('settingsMsg', '이 기기에서 저장을 지웠어요.');
+  msg('settingsMsg', '자동로그인을 껐어요.');
 }
 
 // ---------- 마이픽 계정 (Silo 계정 하나에 마이픽 계정 하나) ----------
@@ -749,7 +754,7 @@ async function login(cred = null) {
   await platform.storage.local.set({ profiles });
   if (first) await adoptLegacy(p);
   if (r.settings) {
-    settings = normalizeAiSettings({ ...settings, ...r.settings, keys: settings.keys });
+    settings = migratePace(normalizeAiSettings({ ...settings, ...r.settings, keys: settings.keys, paceRev: r.settings.paceRev || 0 }));
     await platform.storage.local.set({ settings });
   }
   await openProfile(p, k.key, r.session, k.gkey, k.mpw, pw);
@@ -920,6 +925,7 @@ async function loadSettings() {
   Object.assign(settings, { effort: 'high', useToc: true, imageMax: 2000, unitSymbols: true, runThrough: true, timeWarnMin: 0, dashSpacing: 'attach' });
   // 2026-11-26: 2차 검증 때 원본 전체 다시 보기는 기본 꺼짐으로 (예전에 저장된 켜짐도 한 번 끔)
   if ((raw.settingsRev || 0) < 2) { settings.verifyFull = false; settings.zoom = true; settings.settingsRev = 2; }
+  settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
 async function persist() {
@@ -979,6 +985,7 @@ function renderMe() {
   if (!p) return;
   paintAvatar($('meAvatar'), p);
   $('meName').textContent = p.displayName || p.name;
+  $('meName2').textContent = p.displayName || p.name;
   $('meSub').textContent = TIER_LABEL[tierOf(p)];
   if (!$('nameInline').matches(':focus')) $('nameInline').value = p.displayName || '';
   paintKeyStates();
@@ -2436,6 +2443,31 @@ async function waitPace(openedAt, targetSec) {
   }
 }
 let mypickLocked = false; // 이번 교정은 일반 계정이라 마이픽 계정이 바뀌면 멈춤
+/** 태블릿 알림줄: "5/15 교정 중" (앱을 내려 둬도 몇 쪽째인지 보이게) */
+function runNote(info) {
+  const cur = info?.currPage;
+  if (!cur) return;
+  const max = Number(info.maxPage);
+  platform.run?.note?.(Number.isFinite(max) && max > 0 ? `${cur}/${max} 교정 중` : `${cur}쪽 교정 중`)?.catch?.(() => {});
+}
+
+// 수동 모드: 한 쪽을 교정한 뒤 쪽 넘김 간격이 지날 때까지 교정하기를 못 누름 (0.5.8)
+// 자동 모드는 쪽마다 waitPace 가 기다렸다 넘기므로 여기와 상관없음
+let paceUntil = 0;
+const paceLeft = () => Math.ceil((paceUntil - Date.now()) / 1000);
+const paceLocked = () => !running && !autoOn() && paceLeft() > 0;
+function paintPaceLock() {
+  const b = $('btnAnalyze');
+  const on = paceLocked();
+  b.classList.toggle('paced', on);
+  b.setAttribute('aria-disabled', String(on));
+  b.title = on ? '쪽 넘김 간격이 지나면 누를 수 있어요' : '';
+  if (running) return; // 자동 모드 대기 표시는 waitPace 가 함
+  const w = $('wait');
+  if (on) { w.textContent = `${paceLeft()}s`; w.hidden = false; } else if (paceUntil) { w.hidden = true; paceUntil = 0; }
+}
+setInterval(paintPaceLock, 500);
+window.__siloPaceReset = () => { paceUntil = 0; paintPaceLock(); }; // 테스트에서 쪽 넘김 간격을 건너뛸 때만
 async function autoLoop() {
   autoRunning = true;
   mypickLocked = myTier() === 'basic' && !!me()?.mypickId && (await mustCheckMypick());
@@ -2464,6 +2496,7 @@ async function autoLoop() {
     const paceSec = pickPaceSec();
     const st = await refreshStatus();
     if (!st) throw new Error(lastStatusError || '편집 화면을 찾지 못했어요.');
+    runNote(st.info);
     await analyze();
     if (!autoRunning) break; // 멈추기를 눌렀으면 이 쪽 결과를 보여 주고 끝
     const stop = needsStop();
@@ -2539,9 +2572,15 @@ async function startRun() {
   $('btnReview').classList.add('hidden');
   updateEmphasis();
   setBusy(false);
+  let wasAuto = false;
   try {
-    if (autoOn()) await autoLoop();
-    else await analyze();
+    if (autoOn()) { wasAuto = true; await autoLoop(); } else {
+      const t0 = Date.now();
+      runNote(st?.info);
+      await analyze();
+      // 수동 모드: 이 쪽을 연 때부터 쪽 넘김 간격이 지날 때까지 다음 교정하기를 막음
+      if (applyTier(settings, myTier()).pacing) paceUntil = t0 + pickPaceSec() * 1000;
+    }
   } catch (e) {
     stepper.stop();
     restoreBox();
@@ -2551,7 +2590,7 @@ async function startRun() {
     // 앱을 내려 둔 사이 끝났으면 태블릿이 이 글로 알림을 띄움 (화면을 보고 있으면 알림 없음)
     const why = $('error').textContent || $('progress').textContent
       || (current?.info?.currPage ? `${current.info.currPage}쪽까지 교정했어요.` : '교정이 끝났어요.');
-    platform.run?.keep(false, why).catch(() => {});
+    platform.run?.keep(false, why, wasAuto).catch(() => {}); // 자동 모드가 끝나면 화면을 보고 있어도 소리·진동 알림
     platform.storage.session.remove(lockKey);
     if (unlocked) { unlocked.lastUsed = Date.now(); platform.storage.session.set({ unlock: unlocked }); }
     runPid = '';
@@ -2564,11 +2603,13 @@ async function startRun() {
     $('btnAnalyze').classList.remove('on', 'stopping');
     updateEmphasis();
     setBusy(false);
+    paintPaceLock(); // 수동 모드: 바로 간격 표시
     refreshStatus();
   }
 }
 $('btnAnalyze').addEventListener('click', () => {
   if (stopReq) return; // 멈추는 중에는 더 눌러도 그대로
+  if (!running && paceLocked()) return; // 수동 모드: 쪽 넘김 간격 동안은 못 누름
   pop($('btnAnalyze'));
   if (!running) {
     // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
@@ -2657,16 +2698,110 @@ $('pageNum').addEventListener('input', () => {
   if (v !== $('pageNum').value) $('pageNum').value = v;
 });
 
-// 설정: 오른쪽에서 밀려 들어옴
-function setSettingsOpen(on) {
-  document.body.classList.toggle('settings-open', on);
-  $('settings').setAttribute('aria-hidden', String(!on));
-  $('settings').inert = !on;
-  $('work').inert = on || document.body.classList.contains('auth-open');
+// ---------- 가운데 창: 설정 · 패치노트 (0.5.8) ----------
+// 화면 아래에서 올라와 가운데에 서고 뒤는 흐려진다. 앱(데스크톱·태블릿)에서는 그동안 패널을 창 전체로 넓히고(body.wide),
+// 앱이 마이픽 화면을 찍어 보내면(__siloWideShot) 왼쪽에 깔아서, 흐린 뒤 배경이 원래 화면처럼 보이게 한다.
+// 작업 화면은 원래 폭(--pw)으로 오른쪽에 그대로 둔다.
+const overlays = new Set();
+const hostWidens = () => !!(window.siloDesktop || window.siloTablet);
+let wideWait = null;
+window.__siloWideShot = (d) => {
+  const img = $('siteShot');
+  if (d && d.shot) img.src = d.shot; else img.removeAttribute('src');
+  const w = wideWait;
+  wideWait = null;
+  w?.();
+};
+/** 패널을 넓힘. 앱이 넓히고 사진을 보내 줄 때까지 기다릴 게 있으면 Promise, 없으면 null */
+function goWide() {
+  const c = document.body.classList;
+  if (c.contains('wide')) return null;
+  document.documentElement.style.setProperty('--pw', `${innerWidth}px`);
+  $('siteShot').removeAttribute('src');
+  c.add('wide');
+  if (!hostWidens() || c.contains('auth-open')) return null;
+  // 앱이 화면을 찍고 패널을 넓힌 뒤 알려 줌. 안 오면 잠시 뒤 그냥 염
+  return new Promise((res) => { wideWait = res; setTimeout(() => { if (wideWait === res) { wideWait = null; res(); } }, 700); });
 }
-$('btnOpenSettings').addEventListener('click', () => { setSettingsOpen(true); loadFeedback().then(paintFeedback); });
+function openOverlay(id) {
+  if (overlays.has(id)) return;
+  overlays.add(id);
+  const show = () => {
+    if (!overlays.has(id)) return; // 넓히는 사이 닫음
+    $(id).setAttribute('aria-hidden', 'false');
+    $(id).inert = false;
+    $('work').inert = true;
+    // 창은 visibility로만 숨겨 두므로(자리는 그려져 있음) 클래스만 붙여도 아래에서 올라옴
+    document.body.classList.add(`${id}-open`);
+  };
+  const wait = goWide();
+  // 앱이 패널을 넓힌 직후에는 한 박자 쉬고 올림 (넓어지는 동안 움직임이 끊기지 않게)
+  if (wait) wait.then(() => requestAnimationFrame(() => requestAnimationFrame(show))); else show();
+}
+function closeOverlay(id) {
+  if (!overlays.delete(id)) return;
+  document.body.classList.remove(`${id}-open`);
+  $(id).setAttribute('aria-hidden', 'true');
+  $(id).inert = true;
+  $('work').inert = overlays.size > 0 || document.body.classList.contains('auth-open');
+  // 내려가는 움직임이 끝난 뒤 패널을 원래 폭으로
+  setTimeout(() => { if (!overlays.size) document.body.classList.remove('wide'); }, 460);
+}
+function setSettingsOpen(on) {
+  if (on) openOverlay('settings'); else closeOverlay('settings');
+}
+/** 설정 안 목록: 계정 / 검수(AI · 작업 · 비용) */
+function showSetTab(id) {
+  for (const t of document.querySelectorAll('.set-tab')) t.setAttribute('aria-pressed', String(t.dataset.tab === id));
+  for (const pg of document.querySelectorAll('.set-page')) pg.hidden = pg.id !== id;
+  $('setBody').scrollTop = 0;
+}
+for (const t of document.querySelectorAll('.set-tab')) t.addEventListener('click', () => showSetTab(t.dataset.tab));
+for (const sc of document.querySelectorAll('.set-scrim[data-close]')) sc.addEventListener('click', () => closeOverlay(sc.dataset.close));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !overlays.size || document.querySelector('dialog[open]')) return;
+  closeOverlay([...overlays].pop());
+});
+$('btnOpenSettings').addEventListener('click', () => { showSetTab('setAcct'); setSettingsOpen(true); loadFeedback().then(paintFeedback); }); // 열 때마다 계정부터
 $('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
+
+// 패치노트: 업데이트 뒤 처음 켤 때 한 번, 위쪽 막대의 패치노트 버튼(앱이 __siloOpenNotes 호출)으로 언제든
+function renderNotes() {
+  const box = $('notesList');
+  box.replaceChildren();
+  for (const n of PATCH_NOTES) {
+    const sec = document.createElement('section');
+    const h = document.createElement('h3');
+    h.append(`Silo ${n.version}`, Object.assign(document.createElement('span'), { className: 'note', textContent: n.date }));
+    const ul = document.createElement('ul');
+    for (const t of n.items) ul.append(Object.assign(document.createElement('li'), { textContent: t }));
+    sec.append(h, ul);
+    box.append(sec);
+  }
+}
+function openNotes() {
+  renderNotes();
+  openOverlay('patchNotes');
+}
+window.__siloOpenNotes = openNotes;
+$('btnCloseNotes').addEventListener('click', () => closeOverlay('patchNotes'));
+$('btnNotesOk').addEventListener('click', () => closeOverlay('patchNotes'));
+let notesChecked = false;
+/** 새 버전으로 처음 켰을 때 한 번 (처음 설치한 기기에서는 띄우지 않음) */
+async function maybeShowNotes() {
+  if (notesChecked) return;
+  notesChecked = true;
+  const { notesSeen } = await platform.storage.local.get('notesSeen');
+  if (notesSeen === APP_VERSION) return;
+  await platform.storage.local.set({ notesSeen: APP_VERSION });
+  if (!notesSeen && !usedBefore) return;
+  if (PATCH_NOTES[0]?.version !== APP_VERSION) return;
+  // 시작 모션과 로그인 뒤 배치가 끝난 다음에
+  await new Promise((r) => { const t = () => (document.body.classList.contains('splashing') ? setTimeout(t, 300) : r()); t(); });
+  await new Promise((r) => setTimeout(r, 1200));
+  if (unlocked && !document.body.classList.contains('auth-open')) openNotes();
+}
 $('btnSaveGKey').addEventListener('click', setGeminiKey);
 $('gKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGeminiKey(); });
 $('btnDelGKey').addEventListener('click', deleteGeminiKey);
@@ -2675,7 +2810,11 @@ $('changeKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') cha
 $('btnSavePw').addEventListener('click', changePassword);
 $('btnLogout').addEventListener('click', lock);
 $('btnSaveDeviceGo').addEventListener('click', saveDevice);
-$('btnForgetDevice').addEventListener('click', forgetDevice);
+// 자동로그인 스위치: 켜져 있으면 끄고, 꺼져 있으면 Silo 비밀번호 칸을 펼침 (켜기 버튼으로 켬)
+$('autoLoginSw').addEventListener('click', () => {
+  if ($('autoLoginSw').getAttribute('aria-checked') === 'true') forgetDevice();
+  else toggleBox('saveDeviceBox');
+});
 $('mypickAuto').addEventListener('change', () => { settings.mypickAuto = $('mypickAuto').checked; persist(); });
 $('btnSaveMypick').addEventListener('click', saveMypickSettings);
 $('mypickForm').addEventListener('submit', saveMypickDlg);
@@ -3175,9 +3314,10 @@ playSplash($('brand')).catch(() => {});
 (async () => {
   updateEmphasis();
   await loadSettings();
+  usedBefore = profiles.length > 0; // 이 기기에서 전에 쓰던 흔적 (처음 설치면 패치노트를 띄우지 않음)
   await restoreUnlock();
   await loadSaved();
   fillForms();
   await cleanupBooks();
-  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); } else showGate(true);
+  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); } else showGate(true);
 })();

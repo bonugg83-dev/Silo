@@ -47,6 +47,7 @@ await panel.fill('#newCode', 'TESTCODE');
 await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 15000 });
 await panel.click('#btnOpenSettings');
+await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수
 await panel.fill('#paceMinSec', '1');
 await panel.fill('#paceMaxSec', '1');
 await panel.press('#paceMaxSec', 'Tab');
@@ -54,7 +55,7 @@ await panel.waitForFunction(() => /저장했어요/.test(document.querySelector(
 await panel.click('#btnCloseSettings');
 
 // 테스트 화면 → 묶음 가져오기 → 1쪽
-await bar.click('#practice');
+await bar.evaluate(() => window.silo.cmd('practice')); // 위쪽 막대의 테스트 버튼은 0.5.8에 없앰
 let pv = await find(/practice\/practice\.html/);
 pv.on('dialog', (d) => d.accept());
 pv.on('pageerror', (e) => errors.push('practice: ' + e.message));
@@ -94,7 +95,7 @@ console.log('✓ 테스트 화면: 자동 모드 끝에 각주를 앞쪽으로 �
 // 같은 쪽들을 한 번 더 교정(묶음 다시 가져오기 → 자동 모드): 지난번에 이은 기록이 있어도 다시 이어야 함
 await pv.close().catch(() => {});
 pv = await find(/practice\/practice\.html/).catch(() => null);
-if (!pv) { await bar.click('#practice'); pv = await find(/practice\/practice\.html/); }
+if (!pv) { await bar.evaluate(() => window.silo.cmd('practice')); pv = await find(/practice\/practice\.html/); }
 pv.on('dialog', (d) => d.accept());
 await pv.waitForLoadState();
 await pv.setInputFiles('#packFile', packFile);

@@ -80,6 +80,7 @@ await panel.click('#btnOpenSettings');
 const appVersion = JSON.parse(fs.readFileSync(path.join(here, '../desktop/package.json'), 'utf8')).version;
 assert.equal(await panel.textContent('#appVersion'), `Silo ${appVersion}`);
 assert.ok(await panel.isVisible('#appVersion'), '버전이 보임');
+await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
 await panel.fill('#monthlyLimit', '1');
 await panel.dispatchEvent('#monthlyLimit', 'change');
 await panel.waitForFunction(() => document.querySelector('#limitBar').classList.contains('over'));
@@ -174,7 +175,8 @@ await panel.waitForFunction(() => [...document.querySelectorAll('#costMonth')].s
 // 계정 지우기: 온라인 계정도 지움
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(700);
-assert.ok(!(await panel.isVisible('#btnDeleteProfile')), '계정 지우기는 ▸ 안에 숨어 있음');
+assert.ok(!(await panel.isVisible('#btnDeleteProfile')), '계정 지우기는 개인정보 수정 안에 숨어 있음');
+await panel.click('.fold[data-fold="privBox"]');
 await panel.click('.fold[data-fold="deleteBox"]');
 await panel.click('#btnDeleteProfile');
 // 브라우저 confirm 대신 앱 안 확인 창: 취소가 먼저 포커스, 빨간 지우기
@@ -216,9 +218,11 @@ assert.ok(!JSON.stringify([...fb.docs.values()]).includes(GKEY), '서버에도 �
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 assert.equal(await panel.textContent('#claudeKeyState'), '키 없음');
+await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.click('.fold[data-fold="gKeyBox"]');
 await panel.click('#btnDelGKey');
 await panel.waitForFunction(() => /하나는 있어야/.test(document.querySelector('#settingsMsg').textContent));
+await panel.click('.set-tab[data-tab="setAcct"]');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
 await panel.evaluate(() => chrome.storage.local.clear()); // 다른 컴퓨터에서 로그인

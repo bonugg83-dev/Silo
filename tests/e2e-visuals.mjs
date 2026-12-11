@@ -133,6 +133,7 @@ assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'false');
 /** 교정하기 (이미 교정한 쪽이면 '다시 교정') → 결과가 나올 때까지 */
 async function fix() {
   await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'));
+  await panel.evaluate(() => window.__siloPaceReset()); // 수동 모드 쪽 넘김 간격은 건너뜀 (e2e.mjs에서 확인)
   await panel.click('#btnAnalyze');
   const which = await panel.waitForFunction(() => (document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null), null, { timeout: 20000 });
   if ((await which.jsonValue()) === 'ask') {
@@ -189,6 +190,7 @@ assert.equal(figs2[1].src, `/upload/crop/${legacy}`);
 await editor.evaluate((d) => { CKEDITOR.instances.content._data = d; }, editorOcr);
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.locator('#autoVisuals').setChecked(false);
 await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
 await panel.click('#btnCloseSettings');
@@ -201,6 +203,7 @@ assert.equal(uploads.length, 3, '올리지 않음');
 assert.deepEqual(figs3.map((f) => f.src), [`/upload/crop/${legacy}`, `/upload/crop/${legacy}`], '편집기에 있던 그림은 그대로');
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.locator('#autoVisuals').setChecked(true);
 await panel.click('#btnCloseSettings');
 await panel.waitForFunction(() => !document.body.classList.contains('settings-open'));

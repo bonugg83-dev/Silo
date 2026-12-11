@@ -50,8 +50,9 @@ await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
 
 // 버튼 이름은 "테스트"
-assert.equal((await bar.textContent('#practice')).trim(), '테스트');
-await bar.click('#practice');
+assert.equal(await bar.$('#practice'), null, '테스트 버튼은 0.5.8에 없앰');
+assert.equal((await bar.textContent('#notes')).trim(), '패치노트');
+await bar.evaluate(() => window.silo.cmd('practice'));
 const pv = await find(/practice\/practice\.html/);
 await pv.waitForLoadState();
 assert.match(await pv.title(), /테스트/);

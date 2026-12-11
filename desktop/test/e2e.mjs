@@ -100,6 +100,41 @@ assert.equal(b.panel.width, 420);
 assert.ok(b.site.width > 600 && b.site.x === 0 && b.panel.x > b.site.width && b.panel.y === 48);
 console.log('✓ 배치 A: 사이트', b.site.width, '+ 패널', b.panel.width);
 
+// 설정: 가운데 창 (0.5.8). 여는 동안 패널이 위쪽 막대 아래 전체를 덮고, 마이픽 칸은 크기 그대로, 찍은 사진을 뒤에 깖
+await panel.click('#btnOpenSettings');
+await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+let bw = await silo((s) => s.bounds());
+assert.equal(bw.panel.width, bw.win[0], '설정 동안 패널이 창 전체 폭');
+assert.equal(bw.panel.y, 48, '위쪽 막대는 그대로');
+assert.equal(bw.site.width, b.site.width, '마이픽 칸은 크기 그대로 (다시 그려지지 않게)');
+assert.ok(await panel.evaluate(() => /^data:image\/jpeg/.test(document.getElementById('siteShot').src)), '마이픽 화면 사진을 뒤에 깖');
+const dlg = await panel.evaluate(() => { const r = document.querySelector('#settings .set-dlg').getBoundingClientRect(); return { cx: r.left + r.width / 2, w: innerWidth }; });
+assert.ok(Math.abs(dlg.cx - dlg.w / 2) < 2, '창 가운데');
+assert.equal(await panel.evaluate(() => Math.round(document.getElementById('work').getBoundingClientRect().width)), 420, '작업 화면은 원래 폭 그대로 오른쪽에');
+if (process.env.SHOTS) {
+  await sleep(600);
+  await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-settings.png') });
+  await panel.click('.fold[data-fold="privBox"]');
+  await sleep(500);
+  await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-settings-priv.png') });
+  await panel.click('.set-tab[data-tab="setCheck"]');
+  await sleep(300);
+  await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-settings-check.png') });
+}
+await panel.click('#btnCloseSettings');
+for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
+assert.equal(bw.panel.width, 420, '닫으면 원래 패널 폭');
+// 패치노트: 위쪽 막대 버튼 → 가운데 창
+assert.equal(await bar.$('#practice'), null, '테스트 버튼은 없앰');
+await bar.click('#notes');
+await panel.waitForFunction(() => document.body.classList.contains('patchNotes-open'));
+assert.match(await panel.textContent('#notesList'), /0\.5\.8/);
+if (process.env.SHOTS) { await sleep(600); await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-notes.png') }); }
+await panel.click('#btnNotesOk');
+for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
+assert.equal(bw.panel.width, 420);
+console.log('✓ 설정 · 패치노트: 창 가운데, 뒤는 흐린 마이픽 사진');
+
 // 2. 편집하기 → 팝업 편집 화면 → 패널이 그 창을 찾아 교정 → 넣기
 // 가입하면 그 사람 로그인 칸으로 사이트 화면이 새로 만들어지므로 다시 찾음
 const home2 = await find(/mypickebook\.org\/$/);
@@ -129,6 +164,7 @@ console.log('✓ 편집하기(팝업) → 목차 읽기 → 교정 → 편집기
 
 // 3. 자동 모드 151 → 153
 await panel.click('#btnOpenSettings');
+await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수
 await panel.fill('#paceMinSec', '2');
 await panel.fill('#paceMaxSec', '3');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장 (저장 버튼 없음)

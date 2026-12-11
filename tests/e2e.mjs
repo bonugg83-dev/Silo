@@ -153,7 +153,14 @@ await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584')
 const panel = await context.newPage();
 
 // 교정하기: 이미 교정한 쪽이면 '다시 교정' 확인 창에 답하고, 교정이 시작될 때까지 기다림. 확인 창이 떴으면 true
+let pacedSeen = false; // 수동 모드: 한 쪽을 교정한 뒤 쪽 넘김 간격 동안 교정하기가 막힘 (0.5.8)
 async function fix() {
+  if (await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('paced'))) {
+    pacedSeen = true;
+    assert.equal(await panel.getAttribute('#btnAnalyze', 'aria-disabled'), 'true', '간격 동안은 못 누름');
+    assert.match(await panel.textContent('#wait'), /^\d+s$/, '남은 초 표시');
+    await panel.evaluate(() => window.__siloPaceReset());
+  }
   await panel.click('#btnAnalyze');
   const which = await panel.waitForFunction(() => document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null, null, { timeout: 20000 });
   if ((await which.jsonValue()) !== 'ask') return false;
@@ -362,9 +369,10 @@ for (const id of ['btnApplySave', 'btnApplyNext', 'pageStatus', 'timeWarn', 'vis
 
 // 6. 자동 모드: 151 → 152 → 153(마지막, 그림 자동 넣기)까지 멈추지 않음
 await panel.click('#btnOpenSettings');
+await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
 assert.ok(await panel.isChecked('#pacing'), '기본으로 켜짐');
-assert.equal(await panel.inputValue('#paceMinSec'), '60');
-assert.equal(await panel.inputValue('#paceMaxSec'), '90');
+assert.equal(await panel.inputValue('#paceMinSec'), '30');
+assert.equal(await panel.inputValue('#paceMaxSec'), '55');
 await panel.fill('#paceMinSec', '8');
 await panel.fill('#paceMaxSec', '9');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장 (저장 버튼 없음)
@@ -506,6 +514,7 @@ await panel.waitForFunction(() => document.querySelector('#progress').textConten
 // 8-2. 설정: 쪽 넘김 간격을 끄면 기다리는 시간 칸이 접힘, 줄표 설정 없음, 한도 0은 "한도 없음"
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
 assert.equal(await panel.locator('#dashSpacing').count(), 0, '줄표 설정 없음');
 assert.equal(await panel.getAttribute('#monthlyLimit', 'placeholder'), '한도 없음');
 assert.ok(!(await panel.textContent('#settings, body')).includes('0은 없음'));
@@ -534,11 +543,14 @@ assert.equal(saves.filter((s) => s.gubun === 'next').length, nextSaves, '다음 
 assert.ok(apiCalls.length > callsBefore && apiCalls.length <= callsBefore + 2, '한 쪽만 교정');
 assert.ok(!(await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('stopping'))));
 
-// 10. 설정은 오른쪽에서 밀려 들어옴
+// 10. 설정은 아래에서 올라와 가운데에 섬 (0.5.8)
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-const sb = await panel.locator('#settings').boundingBox();
-assert.ok(Math.abs(sb.x) < 2, '설정 열림');
+const sb = await panel.locator('#settings .set-dlg').boundingBox();
+const vw = await panel.evaluate(() => innerWidth);
+assert.ok(Math.abs(sb.x + sb.width / 2 - vw / 2) < 2, '설정 창이 가운데');
+assert.equal(await panel.getAttribute('.set-tab[data-tab="setAcct"]', 'aria-pressed'), 'true', '열면 계정부터');
+await panel.click('.set-tab[data-tab="setCheck"]');
 // 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에 들어감. 가져오기 버튼은 바뀐 것만 다시 읽음
 assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음');
 assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);
@@ -562,6 +574,8 @@ await context.route(/generativelanguage\.googleapis\.com/, (route) => {
 });
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
+assert.match(await panel.textContent('#ai2'), /Gemini 3 Flash · 무료/, 'Gemini 3 Flash는 무료로 표시');
 assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-5', '예전 설정(Claude 모델)은 Claude가 1순위');
 assert.equal(await panel.inputValue('#ai2'), 'gemini-3-flash-preview', '2순위 Gemini 기본은 무료 키로 되는 3 Flash');
 await panel.selectOption('#ai1', 'gemini-3-flash-preview');
@@ -594,5 +608,6 @@ assert.match(await panel.textContent('#notes'), /Gemini가 한도에 걸려 쉬�
 
 if (process.env.SHOT) { await panel.screenshot({ path: process.env.SHOT, fullPage: true }); }
 assert.deepEqual(errors, []);
+assert.ok(pacedSeen, "수동 모드 쪽 넘김 간격 동안 교정하기 막힘을 봄");
 console.log(`\n통과: API 호출 ${apiCalls.length}회, 저장 ${saves.length}회, 그림 올리기 ${uploads.length}회`);
 await context.close();

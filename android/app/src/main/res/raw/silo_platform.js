@@ -117,7 +117,10 @@
     vault: { get: () => call('vault.get'), set: (text) => call('vault.set', String(text)) },
     // 교정 중 앱을 내려도 계속 (RunService.kt): keep(true) 시작, keep(false, 끝난 이유) 끝. 패널에서만
     mypickCheck: () => call('mypick.check'), // 마이픽 계정 확인을 할지 (앱은 항상 true, 테스트에서 끔)
-    run: { keep: (on, text) => call('run.keep', !!on, String(text || '')) },
+    run: {
+      keep: (on, text, alarm) => call('run.keep', !!on, String(text || ''), !!alarm),
+      note: (text) => call('run.note', String(text || '')), // 알림줄 "5/15 교정 중"
+    },
     scripting: {
       // func 는 바깥 변수를 쓰지 않는 독립 함수(app/lib/page.js)라서 소스 문자열로 넘겨도 된다
       executeScript: ({ target, func, args }, done) =>
@@ -165,7 +168,7 @@
   const report = () => {
     const c = document.body.classList;
     if (c.contains('splashing')) sawSplash = true;
-    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash: c.contains('splashing') || (expectSplash && !sawSplash) });
+    send({ review: c.contains('review-open'), auth: c.contains('auth-open'), splash: c.contains('splashing') || (expectSplash && !sawSplash), wide: c.contains('wide') });
   };
   setTimeout(() => { expectSplash = false; if (document.body) report(); }, 4000); // 모션이 끝내 시작되지 않으면
   window.addEventListener('DOMContentLoaded', () => {
