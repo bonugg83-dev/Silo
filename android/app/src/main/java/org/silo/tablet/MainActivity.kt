@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     private var booting = true      // 패널이 배치를 알려 오기 전: 패널(검정)만 화면 전체
     private var authOpen = false
     private var splashOpen = false
+    private var wideOpen = false // 설정·패치노트 가운데 창이 떠 있음: 패널이 잠깐 화면 전체를 덮음 (0.5.8)
     private var panelHidden = false
     @Volatile private var dockShift = "{\"dx\":0,\"dy\":0}"
 
@@ -323,7 +324,8 @@ class MainActivity : Activity() {
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) }
         bar.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        bar.addView(pill("테스트") { openAppTab(PRACTICE_URL) }.apply { contentDescription = "테스트 화면 열기" }, lp())
+        // 패치노트 (0.5.8, 예전 '테스트' 버튼 자리): 패널이 가운데 창으로 띄움
+        bar.addView(pill("패치노트") { panel.evaluateJavascript("window.__siloOpenNotes && window.__siloOpenNotes()", null) }.apply { contentDescription = "패치노트 보기" }, lp())
         updateBtn = pill("새 버전 · 설치") { installUpdate() }.apply {
             visibility = View.GONE
             (background as GradientDrawable).setStroke(px(2), Color.parseColor("#4f9dff"))
@@ -370,6 +372,22 @@ class MainActivity : Activity() {
         siteArea.visibility = if (full) View.GONE else View.VISIBLE
         divider.visibility = if (full || panelHidden) View.GONE else View.VISIBLE
         val lp = panel.layoutParams as LinearLayout.LayoutParams
+        val slp = siteArea.layoutParams as LinearLayout.LayoutParams
+        if (wideOpen && !full && siteArea.width > 0) {
+            // 가운데 창: 마이픽 칸 크기는 그대로 두고(다시 그려지지 않게) 패널을 왼쪽으로 옮겨 화면 전체를 덮음
+            val sw = siteArea.width
+            val dw = if (divider.visibility == View.VISIBLE) divider.width else 0
+            slp.weight = 0f; slp.width = sw
+            siteArea.layoutParams = slp
+            panel.visibility = View.VISIBLE
+            lp.weight = 0f; lp.width = contentWidth()
+            panel.layoutParams = lp
+            panel.translationX = -(sw + dw).toFloat()
+            return
+        }
+        slp.weight = 1f; slp.width = 0
+        siteArea.layoutParams = slp
+        panel.translationX = 0f
         if (full) {
             panel.visibility = View.VISIBLE
             lp.width = 0; lp.weight = 1f
@@ -383,6 +401,26 @@ class MainActivity : Activity() {
         togglePanel.text = if (panelHidden) "패널 펴기" else "패널 접기"
         renderStrip()
         root.post { updateDockShift() }
+    }
+
+    /** 가운데 창 뒤에 깔 마이픽 칸 사진 (작게 찍어 JPEG data: 주소로). 못 찍으면 null */
+    private fun snapSite(done: (String?) -> Unit) {
+        val w = siteArea.width
+        val h = siteArea.height
+        if (w == 0 || h == 0 || siteArea.visibility != View.VISIBLE) { done(null); return }
+        val loc = IntArray(2)
+        siteArea.getLocationInWindow(loc)
+        val bmp = Bitmap.createBitmap((w / 3).coerceAtLeast(1), (h / 3).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        try {
+            PixelCopy.request(window, android.graphics.Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), bmp, { r ->
+                if (r != PixelCopy.SUCCESS) { done(null); return@request }
+                val out = java.io.ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                done("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+            }, main)
+        } catch (e: Exception) {
+            Log.w(TAG, "마이픽 화면 찍기 실패: ${e.message}"); done(null)
+        }
     }
 
     /** 시작 모션이 끝나는 자리: 오른쪽 패널로 줄어든 뒤 패널 머리 로고 자리 (CSS 픽셀) */
@@ -629,7 +667,18 @@ class MainActivity : Activity() {
                 booting = false
                 authOpen = m.optBoolean("auth")
                 splashOpen = m.optBoolean("splash")
+                val wide = m.optBoolean("wide")
+                if (!wide && wideOpen) wideOpen = false
                 applyLayout()
+                if (wide && !wideOpen) {
+                    // 마이픽 화면을 찍어 두고 패널을 넓힘 → 패널이 그 사진을 왼쪽에 흐리게 깔고 가운데 창을 올림
+                    snapSite { shot ->
+                        wideOpen = true
+                        applyLayout()
+                        val arg = JSONObject().put("shot", shot ?: JSONObject.NULL).toString()
+                        panel.post { panel.evaluateJavascript("window.__siloWideShot && window.__siloWideShot($arg)", null) }
+                    }
+                }
             }
         }
     }
@@ -698,7 +747,8 @@ class MainActivity : Activity() {
             "vault.get" -> if (owner !== panel) fail("권한 없음") else ok(vault.get()?.let { JSONObject.quote(it) } ?: "null")
             "vault.set" -> if (owner !== panel) fail("권한 없음") else try { vault.set(a.optString(0)); ok("null") } catch (e: Exception) { fail("안전 저장소에 쓰지 못했어요: ${e.message}") }
             "mypick.check" -> ok("true")
-            "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, "")); ok("null") }
+            "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, ""), a.optBoolean(2)); ok("null") }
+            "run.note" -> if (owner !== panel) fail("권한 없음") else { if (keeping) RunService.updateNote(this, a.optString(0, "")); ok("null") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }
@@ -729,10 +779,11 @@ class MainActivity : Activity() {
     private var askedNotify = false
 
     /**
-     * 패널이 교정을 시작하면 on=true, 끝나거나 멈추면 on=false (doneText: 끝난 이유, 앱을 내려 둔 상태면 알림으로).
+     * 패널이 교정을 시작하면 on=true, 끝나거나 멈추면 on=false (doneText: 끝난 이유, 앱을 내려 둔 상태면 알림으로.
+ * alarm: 자동 모드가 끝났음 → 화면을 보고 있어도 소리·진동 알림).
      * 켜는 동안: 알림줄 "Silo 교정 중" 서비스, 웹뷰가 가려져도 보이는 것처럼, 웹뷰 렌더러를 가려져도 중요하게.
      */
-    private fun keepRunning(on: Boolean, doneText: String) {
+    private fun keepRunning(on: Boolean, doneText: String, alarm: Boolean = false) {
         if (on == keeping) return
         keeping = on
         SiloWebView.keepVisible = on
@@ -744,11 +795,13 @@ class MainActivity : Activity() {
         }
         val svc = Intent(this, RunService::class.java)
         if (on) {
+            RunService.note = ""
             askNotifyOnce()
             try { startForegroundService(svc) } catch (e: Exception) { Log.w("Silo", "교정 중 서비스 시작 못 함", e) }
         } else {
             stopService(svc)
-            if (!resumed && doneText.isNotBlank()) RunService.doneNotice(this, doneText)
+            // 앱을 내려 둔 사이 끝났거나, 자동 모드가 끝났으면(화면을 보고 있어도) 소리·진동으로 알림
+            if (doneText.isNotBlank() && (!resumed || alarm)) RunService.doneNotice(this, doneText, foreground = resumed)
         }
     }
 

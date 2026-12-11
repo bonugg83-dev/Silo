@@ -202,6 +202,7 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 // 쪽 넘김 간격 0초 (시험이 빨리 끝나게)
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.fill('#paceMinSec', '0');
 await panel.fill('#paceMaxSec', '0');
 await panel.press('#paceMaxSec', 'Tab');

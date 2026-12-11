@@ -352,6 +352,7 @@ let quitting = false;
 let reviewOpen = false;
 let authOpen = false;   // 확장의 로그인/회원가입 화면이 떠 있음 → 로그인 전에는 패널만 창 전체로
 let splashOpen = false; // 시작 모션 → 창 전체에서 재생
+let wideOpen = false;   // 설정·패치노트 가운데 창 (0.5.8): 패널이 잠깐 위쪽 막대 아래 전체를 덮음. 마이픽 칸은 크기 그대로
 let dragging = false;
 // 켜는 중: 화면(사이트·패널·막대)이 준비되기 전에는 아무것도 보이지 않고 창 바탕(검정)만 보인다.
 // 사이트 화면(흰 바탕)이나 아직 안 그려진 화면이 잠깐 하얗게 보이지 않게.
@@ -395,6 +396,13 @@ function layout() {
     siteView.setBounds({ x: 0, y: top, width: 0, height: 0 });
     dividerView.setBounds({ x: 0, y: top, width: 0, height: 0 });
     panelView.setBounds({ x: 0, y: top, width: w, height: ch });
+  } else if (wideOpen) {
+    // 가운데 창: 마이픽 칸은 그대로 두고(다시 그려지지 않게) 그 위를 패널이 덮음. 패널은 찍어 둔 사진을 흐리게 깔아 씀
+    const pw = panelHidden ? 0 : Math.max(PANEL_MIN, Math.min(prefs.data.panelWidth, PANEL_MAX, w - 400));
+    const sx = panelHidden ? w : w - pw - DIVIDER_W;
+    siteView.setBounds({ x: 0, y: top, width: Math.max(0, sx), height: ch });
+    dividerView.setBounds({ x: 0, y: top, width: 0, height: 0 });
+    panelView.setBounds({ x: 0, y: top, width: w, height: ch });
   } else if (panelHidden) {
     siteView.setBounds({ x: 0, y: top, width: w, height: ch });
     dividerView.setBounds({ x: 0, y: top, width: 0, height: 0 });
@@ -412,7 +420,7 @@ function layout() {
     updatedToast = '';
     setTimeout(() => barView.webContents.send('bar:toast', t), 600);
   }
-  const shown = !full && popups.find((p) => p.wc.id === shownPopup);
+  const shown = !full && !wideOpen && popups.find((p) => p.wc.id === shownPopup);
   const sb = siteView.getBounds();
   for (const p of popups) {
     const on = p === shown;
@@ -470,7 +478,8 @@ ipcMain.on('bar:cmd', (_e, cmd, arg) => {
   if (cmd === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
   if (cmd === 'reload') wc.reload();
   if (cmd === 'home') { showPopup(null); siteView.webContents.loadURL(SITE_HOME); }
-  if (cmd === 'practice') openPracticeWindow('silo://ext/practice/practice.html?idx=0&book_page=1');
+  if (cmd === 'practice') openPracticeWindow('silo://ext/practice/practice.html?idx=0&book_page=1'); // 위쪽 막대 버튼은 0.5.8에 없앰 (테스트에서만)
+  if (cmd === 'notes') panelView.webContents.executeJavaScript('window.__siloOpenNotes && window.__siloOpenNotes()').catch(() => {});
   if (cmd === 'togglePanel') { panelHidden = !panelHidden; layout(); }
   if (cmd === 'showSite') showPopup(null);
   if (cmd === 'showPopup') showPopup(arg);
@@ -491,9 +500,32 @@ ipcMain.on('layout:mode', (e, mode) => {
   reviewOpen = !!mode.review;
   authOpen = !!mode.auth;
   splashOpen = !!mode.splash;
+  const wide = !!mode.wide;
+  if (!wide) wideOpen = false;
   layout();
+  if (wide && !wideOpen) openWide();
   maybePromptUpdate();
 });
+// 설정·패치노트 가운데 창: 왼쪽 칸(마이픽 또는 보이는 팝업)을 찍어 두고 패널을 넓힌 뒤 사진을 패널에 보냄.
+// 창마다 따로 그려지는 화면(WebContentsView)이라 패널 CSS로는 마이픽 화면을 흐릴 수 없어서 사진으로 대신한다.
+let wideSeq = 0;
+async function openWide() {
+  const seq = ++wideSeq;
+  const shown = popups.find((p) => p.wc.id === shownPopup);
+  const v = shown ? shown.view : siteView;
+  let shot = null;
+  const b = v.getBounds();
+  if (b.width && b.height && !v.webContents.isDestroyed() && !authOpen && !splashOpen) {
+    try {
+      const img = (await v.webContents.capturePage()).resize({ width: Math.max(1, Math.round(b.width / 2)) });
+      shot = 'data:image/jpeg;base64,' + img.toJPEG(75).toString('base64');
+    } catch {}
+  }
+  if (seq !== wideSeq || panelView.webContents.isDestroyed()) return;
+  wideOpen = true;
+  layout();
+  panelView.webContents.executeJavaScript(`window.__siloWideShot && window.__siloWideShot(${JSON.stringify({ shot })})`).catch(() => {});
+}
 
 // 연결 오류를 진단 정보에 남긴다 (광고·통계처럼 막혀도 되는 요청은 빼고)
 function watchNetErrors(ses, label) {

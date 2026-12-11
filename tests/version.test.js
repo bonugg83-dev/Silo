@@ -14,10 +14,10 @@ test('앱 버전 = desktop/package.json 버전 (설치 파일·태블릿 APK)', 
   assert.equal(lock.packages[''].version, pkg.version);
 });
 
-test('설정 화면 맨 아래에 버전 칸', () => {
+test('설정 창 왼쪽 목록 아래에 버전 칸', () => {
   const html = read('app/sidepanel.html');
   const at = html.indexOf('id="appVersion"');
-  assert.ok(at > html.indexOf('id="btnDeleteProfile"'), '계정 지우기 버튼 아래');
-  assert.ok(at < html.indexOf('id="settingsMsg"'), '설정 화면 안');
+  assert.ok(at > html.indexOf('class="set-nav"'), '설정 목록 안');
+  assert.ok(at < html.indexOf('id="setBody"'), '목록 맨 아래 (내용보다 앞)');
   assert.match(read('app/sidepanel.js'), /\$\('appVersion'\)\.textContent = `Silo \$\{APP_VERSION\}`/);
 });

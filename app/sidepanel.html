@@ -77,135 +77,182 @@
     </div>
   </section>
 
-  <!-- 설정: 오른쪽에서 밀려 들어옴 -->
-  <section id="settings" class="view set scroll" aria-hidden="true" inert>
-    <div class="hd">
-      <span>설정</span>
-      <button type="button" id="btnCloseSettings" class="icon" aria-label="작업으로 돌아가기"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button>
-    </div>
-    <!-- ① 계정: 사진·이름·등급만 보이고, 나머지는 ▸ 를 눌러야 펼쳐짐 -->
-    <h3 class="sec-h">계정</h3>
-    <div class="me">
-      <button type="button" id="meAvatarBtn" class="avatar-btn" aria-label="프로필 사진 바꾸기"><span id="meAvatar" class="avatar big" aria-hidden="true"></span></button>
-      <span class="me-txt"><span id="meName" class="me-name"></span><span id="meSub" class="note"></span></span>
-      <button type="button" id="btnLogout" class="pill sm">로그아웃</button>
-    </div>
-    <div class="folds">
-      <button type="button" class="fold" data-fold="photoBox" aria-expanded="false" aria-controls="photoBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">프로필 사진</span></button>
-      <div id="photoBox" class="adv"><div class="adv-in">
-        <p class="note">사진은 계정에 저장돼서 어느 기기에서나 보여요. 가운데를 정사각형으로 잘라 작게 줄여요.</p>
-        <div class="r gap6"><button type="button" id="btnPickPhoto" class="pill sm">사진 고르기</button><button type="button" id="btnClearPhoto" class="pill sm">기본 그림으로</button></div>
-        <input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="프로필 사진 파일">
-      </div></div>
-      <button type="button" class="fold" data-fold="nameBox" aria-expanded="false" aria-controls="nameBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">이름 바꾸기</span></button>
-      <div id="nameBox" class="adv"><div class="adv-in">
-        <input type="text" id="nameInline" maxlength="20" autocomplete="name" spellcheck="false" placeholder="이름" aria-label="새 이름">
-        <div class="r"><button type="button" id="btnSaveNameInline" class="pill">이름 바꾸기</button></div>
-      </div></div>
-      <button type="button" class="fold" data-fold="changePwBox" aria-expanded="false" aria-controls="changePwBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">비밀번호 바꾸기</span></button>
-      <div id="changePwBox" class="adv"><div class="adv-in">
-        <input type="password" id="oldPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
-        <input type="password" id="newPw" placeholder="새 비밀번호" autocomplete="new-password" aria-label="새 비밀번호">
-        <input type="password" id="newPw2" placeholder="새 비밀번호 한 번 더" autocomplete="new-password" aria-label="새 비밀번호 한 번 더">
-        <div class="r"><button type="button" id="btnSavePw" class="pill">비밀번호 바꾸기</button></div>
-      </div></div>
-      <button type="button" class="fold" data-fold="mypickAcctBox" aria-expanded="false" aria-controls="mypickAcctBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">마이픽 계정</span><span class="fold-hint" id="mypickInfo"></span></button>
-      <div id="mypickAcctBox" class="adv"><div class="adv-in">
-        <p class="note" id="mypickNote"></p>
-        <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
-        <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
-        <input type="password" id="mypickSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
-        <label class="opt" id="mypickAutoOpt"><span class="opt-t">Silo에 로그인하면 마이픽도 자동 로그인</span><input type="checkbox" id="mypickAuto" class="tg"></label>
-        <div class="r"><button type="button" id="btnSaveMypick" class="pill">마이픽에 로그인해 확인하고 저장</button></div>
-      </div></div>
-      <button type="button" class="fold" data-fold="saveDeviceBox" aria-expanded="false" aria-controls="saveDeviceBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">이 기기에 저장</span><span class="fold-hint" id="savedInfo"></span></button>
-      <div id="saveDeviceBox" class="adv"><div class="adv-in">
-        <p class="note">저장하면 로그인 화면 왼쪽 목록에서 누르기만 해도 바로 들어와요. 이 기기를 쓰는 사람은 누구나 눌러서 이 계정(과 API 키)으로 교정할 수 있어요.</p>
-        <label class="fld" id="saveSiloPwFld">Silo 비밀번호<input type="password" id="saveSiloPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
-        <div class="r gap6"><button type="button" id="btnForgetDevice" class="pill sm danger hidden">저장 지우기</button><button type="button" id="btnSaveDeviceGo" class="pill">이 기기에 저장</button></div>
-      </div></div>
-      <button type="button" class="fold" data-fold="deleteBox" aria-expanded="false" aria-controls="deleteBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">계정 지우기</span></button>
-      <div id="deleteBox" class="adv"><div class="adv-in">
-        <p class="note">온라인 계정과 이 기기의 키·책 진행 기록이 모두 지워져요. 되돌릴 수 없어요.</p>
-        <div class="r"><button type="button" id="btnDeleteProfile" class="pill sm danger">이 계정 지우기</button></div>
-      </div></div>
-    </div>
+  <!-- 설정: 화면 아래에서 올라와 가운데에 섬, 뒤는 흐림 (0.5.8). 앱에서는 패널이 잠깐 창 전체로 넓어짐(body.wide) -->
+  <img id="siteShot" class="site-shot" alt="" aria-hidden="true">
+  <section id="settings" class="set-ov" aria-hidden="true" inert>
+    <div class="set-scrim" data-close="settings"></div>
+    <div class="set-dlg" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+      <nav class="set-nav" aria-label="설정 목록">
+        <h2 id="setTitle">설정</h2>
+        <button type="button" class="set-tab" data-tab="setAcct" aria-pressed="true">계정</button>
+        <button type="button" class="set-tab" data-tab="setCheck" aria-pressed="false">검수</button>
+        <p id="appVersion" class="app-ver"></p>
+      </nav>
+      <div class="set-body scroll" id="setBody">
+        <div class="set-top"><button type="button" id="btnCloseSettings" class="icon" aria-label="설정 닫기"><svg class="stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 
-    <!-- ② AI: 1순위 → (한도에 걸리면) 2순위. 일반 계정은 1순위만 -->
-    <h3 class="sec-h">AI</h3>
-    <label class="fld-t" for="ai1">1순위 AI</label>
-    <select id="ai1"></select>
-    <div id="ai2Row" class="stack">
-      <label class="fld-t" for="ai2">2순위 AI</label>
-      <select id="ai2"></select>
-      <p class="note">1순위가 한도에 걸리면 그 쪽을 2순위로 다시 교정해요.</p>
-    </div>
-    <div class="key-card">
-      <span class="key-name">Claude</span>
-      <span id="claudeKeyState" class="key-state"></span>
-    </div>
-    <div class="folds">
-      <button type="button" class="fold" data-fold="changeKeyBox" aria-expanded="false" aria-controls="changeKeyBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">Claude 키 넣기·바꾸기</span></button>
-      <div id="changeKeyBox" class="adv"><div class="adv-in">
-        <input type="text" id="newKeyValue" placeholder="새 키 sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="새 API 키">
-        <input type="password" id="changeKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
-        <div class="r"><button type="button" id="btnSaveKey" class="pill">키 저장</button></div>
-      </div></div>
-    </div>
-    <div id="gemKeyArea" class="stack">
-      <div class="key-card">
-        <span class="key-name">Gemini</span>
-        <span id="geminiKeyState" class="key-state"></span>
+        <!-- 계정 -->
+        <div id="setAcct" class="set-page">
+          <div class="me">
+            <button type="button" id="meAvatarBtn" class="avatar-btn" aria-label="프로필 사진 바꾸기"><span id="meAvatar" class="avatar big" aria-hidden="true"></span></button>
+            <span class="me-txt"><span id="meName" class="me-name"></span><span id="meSub" class="note"></span></span>
+            <button type="button" id="btnLogout" class="pill">로그아웃</button>
+          </div>
+
+          <div class="srow">
+            <span class="slb">자동로그인</span>
+            <div class="sval">
+              <div class="sline"><span id="savedInfo" class="note"></span><button type="button" id="autoLoginSw" class="switch" role="switch" aria-checked="false" aria-label="자동로그인"><span class="track"></span></button></div>
+              <div id="saveDeviceBox" class="adv"><div class="adv-in">
+                <div class="r gap6" id="saveSiloPwFld"><input type="password" id="saveSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호"><button type="button" id="btnSaveDeviceGo" class="pill">켜기</button></div>
+              </div></div>
+            </div>
+          </div>
+
+          <div class="srow">
+            <span class="slb">개인정보 수정</span>
+            <div class="sval"><div class="sline"><span class="note">사진, 이름, 비밀번호, 마이픽 계정, 계정 지우기</span><button type="button" class="fold tb" data-fold="privBox" aria-expanded="false" aria-controls="privBox"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div></div>
+          </div>
+          <div id="privBox" class="adv"><div class="adv-in">
+            <div class="srow">
+              <span class="slb">프로필 사진</span>
+              <div class="sval"><div class="sline start"><button type="button" id="btnPickPhoto" class="pill sm">사진 고르기</button><button type="button" id="btnClearPhoto" class="tb">기본 그림으로</button></div>
+                <input type="file" id="photoFile" accept="image/*" class="hidden" aria-label="프로필 사진 파일"></div>
+            </div>
+            <div class="srow">
+              <span class="slb">이름</span>
+              <div class="sval">
+                <div class="sline"><span id="meName2" class="sv"></span><button type="button" class="fold tb" data-fold="nameBox" aria-expanded="false" aria-controls="nameBox">바꾸기</button></div>
+                <div id="nameBox" class="adv"><div class="adv-in"><div class="r gap6">
+                  <input type="text" id="nameInline" maxlength="20" autocomplete="name" spellcheck="false" placeholder="새 이름" aria-label="새 이름">
+                  <button type="button" id="btnSaveNameInline" class="pill">저장</button>
+                </div></div></div>
+              </div>
+            </div>
+            <div class="srow">
+              <span class="slb">비밀번호</span>
+              <div class="sval">
+                <div class="sline"><span class="sv dots" aria-hidden="true">••••••••</span><button type="button" class="fold tb" data-fold="changePwBox" aria-expanded="false" aria-controls="changePwBox" aria-label="비밀번호 바꾸기">바꾸기</button></div>
+                <div id="changePwBox" class="adv"><div class="adv-in"><div class="sgrid">
+                  <input type="password" id="oldPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
+                  <input type="password" id="newPw" placeholder="새 비밀번호" autocomplete="new-password" aria-label="새 비밀번호">
+                  <input type="password" id="newPw2" placeholder="한 번 더" autocomplete="new-password" aria-label="새 비밀번호 한 번 더">
+                </div><div class="r"><button type="button" id="btnSavePw" class="pill">비밀번호 바꾸기</button></div></div></div>
+              </div>
+            </div>
+            <div class="srow">
+              <span class="slb">마이픽 계정</span>
+              <div class="sval">
+                <div class="sline"><span id="mypickInfo" class="sv"></span><button type="button" class="fold tb" data-fold="mypickAcctBox" aria-expanded="false" aria-controls="mypickAcctBox" aria-label="마이픽 계정 바꾸기">바꾸기</button></div>
+                <div id="mypickAcctBox" class="adv"><div class="adv-in">
+                  <p class="note" id="mypickNote"></p>
+                  <div class="sgrid">
+                    <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
+                    <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
+                    <input type="password" id="mypickSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
+                  </div>
+                  <label class="opt" id="mypickAutoOpt"><span class="opt-t">Silo에 로그인하면 마이픽도 자동 로그인</span><input type="checkbox" id="mypickAuto" class="tg"></label>
+                  <div class="r"><button type="button" id="btnSaveMypick" class="pill">마이픽에 로그인해 확인하고 저장</button></div>
+                </div></div>
+              </div>
+            </div>
+            <div class="srow">
+              <span class="slb">계정 지우기</span>
+              <div class="sval">
+                <div class="sline"><span class="note">되돌릴 수 없어요</span><button type="button" class="fold tb danger" data-fold="deleteBox" aria-expanded="false" aria-controls="deleteBox">이 계정 지우기</button></div>
+                <div id="deleteBox" class="adv"><div class="adv-in"><div class="sline">
+                  <span class="note">온라인 계정과 이 기기의 키·책 진행 기록이 모두 지워져요.</span>
+                  <button type="button" id="btnDeleteProfile" class="pill sm danger-solid">지우기</button>
+                </div></div></div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 검수: AI · 작업 · 비용 -->
+        <div id="setCheck" class="set-page" hidden>
+          <h3 class="set-h">AI</h3>
+          <div class="srow"><label class="slb" for="ai1">1순위 AI</label><div class="sval"><select id="ai1"></select></div></div>
+          <div class="srow" id="ai2Row"><label class="slb" for="ai2">2순위 AI</label><div class="sval"><select id="ai2"></select><p class="note">1순위가 한도에 걸리면 그 쪽을 2순위로 다시 교정해요.</p></div></div>
+          <div class="srow">
+            <span class="slb">Claude 키</span>
+            <div class="sval">
+              <div class="sline"><span id="claudeKeyState" class="key-state"></span><button type="button" class="fold tb" data-fold="changeKeyBox" aria-expanded="false" aria-controls="changeKeyBox" aria-label="Claude 키 넣기·바꾸기">바꾸기</button></div>
+              <div id="changeKeyBox" class="adv"><div class="adv-in"><div class="r gap6">
+                <input type="text" id="newKeyValue" placeholder="새 키 sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="새 API 키">
+                <input type="password" id="changeKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
+                <button type="button" id="btnSaveKey" class="pill">저장</button>
+              </div></div></div>
+            </div>
+          </div>
+          <div class="srow" id="gemKeyArea">
+            <span class="slb">Gemini 키</span>
+            <div class="sval">
+              <div class="sline"><span id="geminiKeyState" class="key-state"></span><button type="button" class="fold tb" data-fold="gKeyBox" aria-expanded="false" aria-controls="gKeyBox" aria-label="Gemini 키 넣기·바꾸기">바꾸기</button></div>
+              <div id="gKeyBox" class="adv"><div class="adv-in"><div class="r gap6">
+                <input type="text" id="newGKey" placeholder="Gemini 키" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API 키">
+                <input type="password" id="gKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
+                <button type="button" id="btnSaveGKey" class="pill">저장</button>
+              </div><div class="r"><button type="button" id="btnDelGKey" class="tb danger hidden">키 지우기</button></div></div></div>
+            </div>
+          </div>
+          <div class="srow">
+            <span class="slb">2차 검증</span>
+            <div class="sval">
+              <label class="opt"><span class="opt-t">교정 결과를 한 번 더 확인</span><input type="checkbox" id="verify" class="tg"></label>
+              <label class="opt dep"><span class="opt-t">원본 전체 다시 보기</span><input type="checkbox" id="verifyFull" class="tg"></label>
+              <label class="opt"><span class="opt-t">필요한 쪽만 확대 이미지로 다시 보기</span><input type="checkbox" id="zoom" class="tg"></label>
+            </div>
+          </div>
+
+          <h3 class="set-h">작업</h3>
+          <div class="srow"><span class="slb">시각자료</span><div class="sval"><label class="opt"><span class="opt-t">자동으로 잘라 넣기</span><input type="checkbox" id="autoVisuals" class="tg"></label></div></div>
+          <div class="srow">
+            <span class="slb">쪽 넘김 간격</span>
+            <div class="sval">
+              <label class="opt"><span class="opt-t">자동모드에서 쪽마다 기다렸다 넘기기</span><input type="checkbox" id="pacing" class="tg"></label>
+              <div id="paceBox" class="adv"><div class="adv-in">
+                <div class="opt sub">
+                  <span class="note">쪽마다 기다리는 시간</span>
+                  <span class="r gap6"><input type="number" id="paceMinSec" class="num" min="0" max="600" step="5" aria-label="최소 초"> ~ <input type="number" id="paceMaxSec" class="num" min="0" max="600" step="5" aria-label="최대 초">초</span>
+                </div>
+              </div></div>
+            </div>
+          </div>
+          <div class="srow">
+            <span class="slb">관리자 피드백</span>
+            <div class="sval"><div class="sline"><span class="note" id="feedbackInfo"></span><button type="button" id="btnFeedback" class="pill sm">가져오기</button></div></div>
+          </div>
+
+          <h3 class="set-h">비용</h3>
+          <div class="srow"><span class="slb">오늘</span><div class="sval"><div class="sline start"><b id="costToday" class="big-num">$0.00</b><span id="costTodayWon" class="note"></span></div><div id="todayCost" class="note"></div></div></div>
+          <div class="srow"><span class="slb">이번 달</span><div class="sval"><div class="sline start"><b id="costMonth" class="big-num">$0.00</b><span id="costMonthWon" class="note"></span></div><div id="limitBar" class="limit hidden"><span id="limitFill"></span></div></div></div>
+          <div class="srow"><label class="slb" for="monthlyLimit">이번 달 한도</label><div class="sval"><span class="r gap6">$<input type="number" id="monthlyLimit" class="num wide" min="0" step="5" placeholder="한도 없음"></span></div></div>
+        </div>
+
+        <!-- 저장·오류 안내: 어디를 보고 있든 창 아래에 잠깐 뜸 -->
+        <div id="settingsMsg" class="set-msg" role="status" aria-live="polite"></div>
+        <div id="advancedMsg" class="set-msg" role="status" aria-live="polite"></div>
       </div>
-      <div class="folds">
-        <button type="button" class="fold" data-fold="gKeyBox" aria-expanded="false" aria-controls="gKeyBox"><svg class="fold-arrow" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 7.5 5 3 8.5z"/></svg><span class="fold-t">Gemini 키 넣기·바꾸기</span></button>
-        <div id="gKeyBox" class="adv"><div class="adv-in">
-          <input type="text" id="newGKey" placeholder="Gemini 키" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API 키">
-          <input type="password" id="gKeyPw" placeholder="지금 비밀번호" autocomplete="current-password" aria-label="지금 비밀번호">
-          <div class="r gap6"><button type="button" id="btnDelGKey" class="pill sm danger hidden">키 지우기</button><button type="button" id="btnSaveGKey" class="pill">키 저장</button></div>
-        </div></div>
+    </div>
+  </section>
+
+  <!-- 패치노트: 업데이트 뒤 처음 켤 때 한 번, 위쪽 막대의 패치노트 버튼으로 다시 -->
+  <section id="patchNotes" class="set-ov" aria-hidden="true" inert>
+    <div class="set-scrim" data-close="patchNotes"></div>
+    <div class="set-dlg notes-dlg" role="dialog" aria-modal="true" aria-labelledby="notesTitle">
+      <div class="set-body scroll">
+        <div class="notes-hd"><h2 id="notesTitle">패치노트</h2><button type="button" id="btnCloseNotes" class="icon" aria-label="패치노트 닫기"><svg class="stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div id="notesList" class="notes-list"></div>
+        <div class="r notes-ft"><button type="button" id="btnNotesOk" class="pill white">확인</button></div>
       </div>
     </div>
-    <label class="opt"><span class="opt-t">2차 검증</span><input type="checkbox" id="verify" class="tg"></label>
-    <label class="opt dep"><span class="opt-t">원본 전체 다시 보기</span><input type="checkbox" id="verifyFull" class="tg"></label>
-    <label class="opt"><span class="opt-t">필요한 쪽만 확대 이미지로 다시 보기</span><input type="checkbox" id="zoom" class="tg"></label>
-
-    <!-- ③ 작업 -->
-    <h3 class="sec-h">작업</h3>
-    <label class="opt"><span class="opt-t">시각자료 자동으로 잘라 넣기</span><input type="checkbox" id="autoVisuals" class="tg"></label>
-    <label class="opt"><span class="opt-t">쪽 넘김 간격</span><input type="checkbox" id="pacing" class="tg"></label>
-    <div id="paceBox" class="adv"><div class="adv-in">
-      <div class="opt sub">
-        <span class="note">쪽마다 기다리는 시간</span>
-        <span class="r gap6"><input type="number" id="paceMinSec" class="num" min="0" max="600" step="5" aria-label="최소 초"> ~ <input type="number" id="paceMaxSec" class="num" min="0" max="600" step="5" aria-label="최대 초">초</span>
-      </div>
-    </div></div>
-    <div class="opt static">
-      <span class="opt-t">관리자 피드백<span class="hint" id="feedbackInfo"></span></span>
-      <button type="button" id="btnFeedback" class="pill sm">가져오기</button>
-    </div>
-
-    <!-- ④ 비용 -->
-    <h3 class="sec-h">비용</h3>
-    <div class="cost-grid">
-      <div class="cost-cell"><span class="note">오늘</span><b id="costToday">$0.00</b><span id="costTodayWon" class="note"></span></div>
-      <div class="cost-cell"><span class="note">이번 달</span><b id="costMonth">$0.00</b><span id="costMonthWon" class="note"></span></div>
-    </div>
-    <div id="limitBar" class="limit hidden"><span id="limitFill"></span></div>
-    <div id="todayCost" class="note"></div>
-    <label class="opt"><span class="opt-t">이번 달 한도</span><span class="r gap6">$<input type="number" id="monthlyLimit" class="num wide" min="0" step="5" placeholder="한도 없음"></span></label>
-
-    <p id="appVersion" class="app-ver"></p>
-
-    <!-- 저장·오류 안내: 어디를 보고 있든 화면 아래에 잠깐 뜸 -->
-    <div id="settingsMsg" class="set-msg" role="status" aria-live="polite"></div>
-    <div id="advancedMsg" class="set-msg" role="status" aria-live="polite"></div>
   </section>
 
   <!-- 로그인 · 회원가입: 로그인해야 앱을 쓸 수 있음 -->
   <section id="gate" class="gate scroll" aria-label="로그인">
-    <aside id="savedList" class="saved-list hidden" aria-label="이 기기에 저장된 계정">
-      <h2 class="saved-h">이 기기에 저장된 계정</h2>
+    <aside id="savedList" class="saved-list hidden" aria-label="자동로그인 계정">
+      <h2 class="saved-h">자동로그인</h2>
       <p class="note">누르면 바로 들어가요.</p>
       <div id="savedItems" class="saved-items"></div>
     </aside>

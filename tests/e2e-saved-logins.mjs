@@ -115,24 +115,26 @@ assert.ok(!JSON.stringify(docOf('basic1')).includes('mp-pass'), '마이픽 비�
 await waitMypick('mp-user');
 let st = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(st.profiles[0].tier, 'basic');
-assert.deepEqual([st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], [true, 40, 60], '일반 계정은 쪽 넘김 40~60초');
+assert.deepEqual([st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], [true, 30, 55], '일반 계정은 쪽 넘김 30~55초');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
+await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
 for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(await panel.isDisabled(`#${id}`), `${id} 잠김`);
 for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
 assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2, '모델도 다 고름');
-assert.equal(await panel.inputValue('#paceMinSec'), '40');
-assert.equal(await panel.inputValue('#paceMaxSec'), '60');
+assert.equal(await panel.inputValue('#paceMinSec'), '30');
+assert.equal(await panel.inputValue('#paceMaxSec'), '55');
+await panel.click('.set-tab[data-tab="setAcct"]');
 assert.match(await panel.textContent('#meSub'), /일반 계정/);
 assert.equal(await panel.textContent('#claudeKeyState'), '키 유효', '키 글자 대신 상태만');
 assert.ok(!(await panel.textContent('#settings')).includes('TESTKEY'));
-for (const id of ['changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
+for (const id of ['privBox', 'changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
 assert.ok(!(await panel.textContent('#settings')).includes('한 쪽에 약'), '옵션별 비용 안내 없음');
 
 // 프로필 사진: 가운데를 잘라 작게, 계정(서버)에 저장
 const png = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../app/icon128.png'));
-await panel.click('.fold[data-fold="photoBox"]');
+await panel.click('.fold[data-fold="privBox"]'); // 개인정보 수정 펼치기: 사진 · 이름 · 비밀번호 · 마이픽 · 계정 지우기
 await panel.setInputFiles('#photoFile', { name: 'me.png', mimeType: 'image/png', buffer: png });
 await panel.waitForFunction(() => /프로필 사진을 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.match(docOf('basic1').photo?.stringValue || '', /^data:image\/jpeg;base64,/, '사진이 계정 문서에 저장됨');
@@ -182,14 +184,15 @@ await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classLi
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
 
-// 이 기기에 저장 (Silo 로그인만, 마이픽은 계정에 있음)
-await panel.click('.fold[data-fold="saveDeviceBox"]');
+// 자동로그인 (예전 '이 기기에 저장', Silo 로그인만, 마이픽은 계정에 있음)
+assert.equal(await panel.textContent('#savedInfo'), '꺼짐');
+await panel.click('#autoLoginSw');
 await panel.fill('#saveSiloPw', 'nope');
 await panel.click('#btnSaveDeviceGo');
 await panel.waitForFunction(() => /비밀번호가 맞지 않아요/.test(document.querySelector('#settingsMsg').textContent));
 await panel.fill('#saveSiloPw', 'pw12');
 await panel.click('#btnSaveDeviceGo');
-await panel.waitForFunction(() => /이 기기에 저장했어요.*마이픽까지/.test(document.querySelector('#settingsMsg').textContent));
+await panel.waitForFunction(() => /자동로그인을 켰어요.*마이픽까지/.test(document.querySelector('#settingsMsg').textContent));
 const vaultText = (await panel.evaluate(() => chrome.storage.local.get('__testVault'))).__testVault;
 assert.ok(!vaultText.includes('mp-pass'), '기기에는 마이픽 비밀번호를 두지 않음');
 assert.ok(!(await panel.evaluate(() => JSON.stringify(Object.entries(localStorage)))).includes('pw12'), '비밀번호를 다른 데 남기지 않음');
@@ -242,6 +245,7 @@ assert.equal(docOf('prem1').tier.stringValue, 'premium');
 await waitMypick('mp-prem');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
+await panel.click('.set-tab[data-tab="setCheck"]');
 for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'pacing']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id} 바꿀 수 있음`);
 assert.ok(await panel.isVisible('#ai2Row'), '특별 계정은 2순위 AI');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2);
@@ -254,6 +258,7 @@ if (process.env.SHOTS) {
 }
 await panel.selectOption('#ai2', '');
 assert.equal((await panel.evaluate(() => chrome.storage.local.get('settings'))).settings.fallback, false, '2순위 없음');
+await panel.click('.set-tab[data-tab="setAcct"]');
 
 // 마이픽 계정이 없는 예전 계정: 로그인하자마자 연결 창
 await panel.click('#btnLogout');
