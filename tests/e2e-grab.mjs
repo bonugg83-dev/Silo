@@ -30,6 +30,7 @@ const BOOKS = [
   [14, '끝머리 5시간', 95, 5, ''],
   [15, '다 나눔', 100, 5, '분배완료'],
 ];
+let allZero = false; // 목록의 책이 모두 0% (막 올라온 때)
 let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
 const claims = [];
 const views = [];
@@ -38,7 +39,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   const html = (b) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: b });
   const page = (b) => html(`<!doctype html><meta charset="utf-8"><body><a href="/member/logout.php">로그아웃</a>${b}</body>`);
   if (url.pathname === '/making/book_list.html') {
-    const lis = BOOKS.map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
+    const lis = BOOKS.map(([idx, t, p0, , badge]) => [idx, t, allZero && !badge ? 0 : p0, null, badge]).map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
     return page(`<div class="listTypeB"><ul>${lis}</ul></div>
       <div class="layerPop" id="popDetail" style="display:none;position:fixed;top:0;left:0"></div><div class="layerPop" id="popPart" style="display:none;position:fixed;top:0;left:0"></div>
       <script>
@@ -89,32 +90,49 @@ await panel.fill('#newKey', KEY);
 if (await panel.isVisible('#newMypickId')) { await panel.fill('#newMypickId', 'mp-user'); await panel.fill('#newMypickPw', 'mp-pass'); }
 await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
-assert.ok(!(await panel.isVisible('#grabLine')), '처음엔 꺼져 있음');
+assert.ok(!(await panel.isVisible('#grabLine')), '처음엔 안 찾음');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sess = () => panel.evaluate(() => chrome.storage.local.get(null).then((all) => Object.entries(all).find(([k]) => k.startsWith('grabSess:'))?.[1] || null));
+await sleep(7000);
+assert.deepEqual([claims, views], [[], []], '그냥 앱을 켰을 때는 책을 찾지 않음');
 
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.equal(await panel.isChecked('#autoGrab'), false);
-await panel.click('#autoGrab');
-await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document.querySelector('#grabLine').textContent));
 
-// 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 쉼
-await panel.waitForFunction(() => /완료요청이라 쉬어요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 }).catch(async (e) => { console.log('줄:', await panel.textContent('#grabLine')); throw e; });
+// 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 오늘은 끝
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /완료요청이라 오늘은 새 책을 받을 수 없어요/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
 assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄');
-myResult = '완료<br>(2026.12.15)';
-await panel.evaluate(() => { document.querySelector('#autoGrab').click(); }); // 껐다 켜서 바로 다시 확인
-await panel.evaluate(() => { document.querySelector('#autoGrab').click(); });
+assert.equal((await sess()).state, 'done', '오늘 찾기 끝');
+assert.ok(!(await panel.isVisible('#grabLine')));
 
-// 5초 안에 첫 확인 → 5시간·40% 책(13)에 참여
+// 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
+myResult = '완료<br>(2026.12.15)';
+allZero = true;
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 30000 });
+assert.equal((await sess()).state, 'active', '0%뿐이면 찾기는 계속');
+assert.deepEqual(claims, []);
+
+// 10%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
+allZero = false;
+await panel.click('#btnGrabNow');
 const end = Date.now() + 40000;
-while (!claims.length && Date.now() < end) await new Promise((r) => setTimeout(r, 300));
+while (!claims.length && Date.now() < end) await sleep(300);
 assert.deepEqual(claims, ['13'], `5시간·40% 책을 가져옴 (가져간 것: ${claims}, 줄: ${await panel.textContent('#grabLine')})`);
 assert.ok(!views.includes(11) && !views.includes(14) && !views.includes(15), '0%·95%·분배완료 책은 상세도 안 봄');
 await panel.waitForFunction(() => /가져왔어요/.test(document.querySelector('#progress').textContent), null, { timeout: 30000 });
-const st = await panel.evaluate(() => chrome.storage.local.get(null));
-const saved = Object.entries(st).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v);
-assert.equal(saved?.[1].autoGrab, false, '한 권 가져오면 꺼짐');
-assert.equal(await panel.isChecked('#autoGrab'), false);
+assert.equal((await sess()).state, 'done', '가져오면 오늘 찾기 끝');
+
+// 다시 켜도(예: 21시) 찾지 않음
+await panel.reload();
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 30000 });
+await sleep(7000);
+assert.deepEqual(claims, ['13'], '오늘 찾기가 끝났으면 다시 켜도 안 찾음');
+await panel.click('#btnOpenSettings');
+await panel.waitForTimeout(500);
+await panel.click('.set-tab[data-tab="setCheck"]');
 
 // 평일 정해진 시각에 켜기 (태블릿, 시각은 고름): 자동로그인으로 저장한 계정이어야 켤 수 있음
 assert.ok(await panel.isVisible('#wakeGrab'), '태블릿(wake 있음)이면 19시 켜기 칸이 보임');
@@ -140,11 +158,13 @@ assert.deepEqual(await panel.evaluate(() => chrome.storage.local.get('__testWake
 assert.equal(w.wakeGrab.account, 'grabber');
 
 // 알람으로 켜짐: 로그인이 풀려 있어도 저장한 계정으로 로그인하고 책 가져오기를 켬
+// (다음 날처럼: 오늘 찾기 기록을 지움. 앞에서 가져온 책의 편집 화면이 아직 열려 있어 10분 뒤 다시 보게 됨)
+await panel.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith('grabSess:')))));
 await panel.evaluate(() => Promise.all([chrome.storage.session.clear(), chrome.storage.local.set({ __testWakeLaunched: true })]));
 await panel.reload();
-await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
-const st2 = await panel.evaluate(() => chrome.storage.local.get(null));
-assert.equal(Object.entries(st2).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v)?.[1].autoGrab, true, '알람으로 켜지면 가져오기가 켜짐');
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
+await panel.waitForFunction(() => /책 찾는 중 · 편집 화면이 열려 있어 10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
+assert.equal((await sess())?.state, 'active', '알람으로 켜지면 그날 찾기를 시작함');
 
 // 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
 const notes = await panel.evaluate(async () => {
