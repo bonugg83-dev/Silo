@@ -37,6 +37,24 @@ export function unfinishedBooks(html) {
   return out;
 }
 
+/**
+ * 마이페이지 봉사실적 표에서 등록일(10번째 칸)이 day('2026-12-15')인 책 [{title}].
+ * 마이픽은 하루에 한 권: 그날 이미 받은 책이 있으면 "계속 진행"을 눌러도
+ * "작업 요청 완료한 도서 입니다 (WP517)"가 뜬다 (사용자 2026-12-15).
+ */
+export function booksStartedOn(html, day) {
+  const want = String(day).replace(/-/g, '.');
+  const out = [];
+  for (const tds of rows(html)) {
+    if (tds.length < 10) continue;
+    if (cellText(tds[9]).replace(/\s+/g, '') === want) out.push({ title: cellText(tds[2]).split('\n')[0] });
+  }
+  return out;
+}
+
+/** 마이픽이 "오늘은 더 못 받아요"라고 하는 알림 글인지 (WP517 "작업 요청 완료한 도서 입니다") */
+export const isDoneTodayNotice = (text) => /작업\s*요청\s*완료한\s*도서|WP517/.test(String(text || ''));
+
 /** 마이페이지 봉사실적 표 → 피드백이 있는 책 [{idx, title, range, count}] */
 export function parseBookList(html) {
   const out = [];

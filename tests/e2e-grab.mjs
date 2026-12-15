@@ -32,6 +32,9 @@ const BOOKS = [
 ];
 let allZero = false; // 목록의 책이 모두 0% (막 올라온 때)
 let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
+let myDate = '2026.11.30'; // 그 책의 등록일: 오늘이면 하루 한 권이라 새 책을 못 받음
+let wp517 = false; // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서" 알림창을 띄움
+const todayDot = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '.');
 const claims = [];
 const views = [];
 await context.route('https://www.mypickebook.org/**', async (route) => {
@@ -65,9 +68,13 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
       <a href="javascript:;" class="btn" onclick="layerClose2()">돌아가기</a><a href="javascript:;" class="btn on" onclick="document.getElementById('agree').checked=true;goMake(${i})"><span>계속 진행</span></a>`);
   }
   if (url.pathname === '/mypage/book.html') {
-    return page(`<h3>봉사실적</h3><table><tbody><tr><td>19</td><td>사회</td><td class="left"><a href="javascript:;">염승환의 ETF 완전 정복</a></td><td>염승환 지음</td><td>한즈미디어</td><td>도서제작</td><td>46 ~ 60</td><td>-</td><td>${myResult}</td><td>2026.12.15</td><td></td></tr></tbody></table>`);
+    return page(`<h3>봉사실적</h3><table><tbody><tr><td>19</td><td>사회</td><td class="left"><a href="javascript:;">염승환의 ETF 완전 정복</a></td><td>염승환 지음</td><td>한즈미디어</td><td>도서제작</td><td>46 ~ 60</td><td>-</td><td>${myResult}</td><td>${myDate}</td><td></td></tr></tbody></table>`);
   }
-  if (url.pathname === '/making/make_book.html') { claims.push(url.searchParams.get('book_idx')); return page('편집 화면'); }
+  if (url.pathname === '/making/make_book.html') {
+    claims.push(url.searchParams.get('book_idx'));
+    if (wp517) return page(`<script>alert('작업 요청 완료한 도서 입니다.\\n빠른 시간안에 검토 하겠습니다.\\n- 오류 코드 : WP517 [Windows | Chrome | PC]')</script>`);
+    return page('편집 화면');
+  }
   return page('마이픽 홈');
 });
 await context.route('https://api.anthropic.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[]}' }));
@@ -107,16 +114,39 @@ assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄'
 assert.equal((await sess()).state, 'done', '오늘 찾기 끝');
 assert.ok(!(await panel.isVisible('#grabLine')));
 
-// 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
+// 완료여도 오늘 등록한 책이 있으면(하루 한 권) 오늘은 끝
 myResult = '완료<br>(2026.12.15)';
+myDate = todayDot;
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /오늘은 이미 「염승환의 ETF 완전 정복」을 받아서/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
+assert.deepEqual([claims, views], [[], []], '오늘 받은 책이 있으면 책을 안 봄');
+assert.equal((await sess()).state, 'done');
+myDate = '2026.11.30';
+
+// 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
 allZero = true;
 await panel.click('#btnGrabNow');
 await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 30000 });
 assert.equal((await sess()).state, 'active', '0%뿐이면 찾기는 계속');
 assert.deepEqual(claims, []);
 
-// 10%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
+// 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서"를 띄우면 10분 뒤 다시가 아니라 오늘은 끝
 allZero = false;
+wp517 = true;
+context.on('page', (p) => p.on('dialog', async (d) => {
+  const text = d.message();
+  await d.accept();
+  await panel.evaluate((t) => chrome.storage.local.set({ __testDialog: { text: t, at: Date.now() } }), text); // 태블릿의 onJsAlert 흉내
+}));
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /작업 요청 완료한 도서.*책 찾기를 마쳤어요/.test(document.querySelector('#progress').textContent), null, { timeout: 40000 });
+assert.equal((await sess()).state, 'done', 'WP517 이면 오늘 찾기 끝');
+assert.ok(!/10분 뒤 다시/.test(await panel.textContent('#progress')));
+for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
+wp517 = false;
+claims.length = 0;
+
+// 10%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
 await panel.click('#btnGrabNow');
 const end = Date.now() + 40000;
 while (!claims.length && Date.now() < end) await sleep(300);

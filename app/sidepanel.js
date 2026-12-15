@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -3430,13 +3430,28 @@ function waitTabComplete(tabId, ms) {
     platform.tabs.onUpdated.addListener(on);
   });
 }
-async function waitEditorTab(ms) {
+// 사이트 창이 띄운 알림창 글 (태블릿: platform.siteDialog). "계속 진행" 뒤 새 창에서 뜨는 WP517 을 듣는다
+const siteNotices = [];
+platform.siteDialog?.onDialog.addListener((text) => { siteNotices.push({ at: Date.now(), text: String(text || '') }); siteNotices.splice(0, siteNotices.length - 10); });
+/** "계속 진행" 뒤: 편집 화면이 열리면 true, 마이픽이 WP517 로 거절하면 'doneToday', 아니면 false.
+ *  WP517 도 편집 화면 주소로 열린 창에서 뜰 수 있어서, 편집 화면이 보여도 잠깐 더 알림창을 기다린다 */
+async function waitClaimResult(ms, since) {
+  const said = () => siteNotices.some((n) => n.at >= since && isDoneTodayNotice(n.text));
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) return true;
+    if (said()) return 'doneToday';
+    if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) {
+      await nap(3000);
+      return said() ? 'doneToday' : true;
+    }
     await nap(700);
   }
-  return false;
+  return said() ? 'doneToday' : false;
+}
+function doneToday(what) {
+  const why = `${what}: 마이픽이 "작업 요청 완료한 도서"라고 해요. 오늘은 이미 책을 받아서 더 받을 수 없어요`;
+  setProgress(`${why}. 책 찾기를 마쳤어요.`);
+  return why;
 }
 /** 한 번 보기 → 'retry'(10분 뒤 다시) 또는 오늘 끝난 이유 */
 async function grabOnce() {
@@ -3450,6 +3465,13 @@ async function grabOnce() {
   const busy = my ? unfinishedBooks(my.html) : [];
   if (busy.length) {
     const why = `「${busy[0].title}」이 ${busy[0].result}이라 오늘은 새 책을 받을 수 없어요`;
+    setProgress(`${why}. 책 찾기를 마쳤어요.`);
+    return why;
+  }
+  // 하루 한 권: 오늘 등록한 책이 이미 있으면 "계속 진행"을 눌러도 WP517 "작업 요청 완료한 도서"가 뜸
+  const todays = my ? booksStartedOn(my.html, kstDay()) : [];
+  if (todays.length) {
+    const why = `오늘은 이미 「${todays[0].title}」을 받아서 새 책을 받을 수 없어요`;
     setProgress(`${why}. 책 찾기를 마쳤어요.`);
     return why;
   }
@@ -3476,8 +3498,11 @@ async function grabOnce() {
   paintGrab(`${what} 참여하는 중…`);
   let c;
   try { c = await runInPageNow(t.id, pageClaimBook, [pick.idx]); } catch { c = { ok: true, step: 'nav' }; } // 쪽이 넘어가면 답이 끊김: 편집 화면으로 확인
+  if (!c?.ok && isDoneTodayNotice(c.refused)) return doneToday(what);
   if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.refused ? '마이픽: ' + c.refused : c?.error || '참여하지 못했어요'} (10분 뒤 다시)`); console.warn('책 가져오기 실패', c); return 'retry'; }
-  if (await waitEditorTab(20000)) {
+  const opened = await waitClaimResult(20000, now);
+  if (opened === 'doneToday') return doneToday(what);
+  if (opened) {
     setProgress(`${what}을 가져왔어요 (${hhmm()}).`);
     return `${what}을 가져왔어요`;
   }

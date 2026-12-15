@@ -6,7 +6,7 @@
   if (window.siloPlatform || typeof SiloNative === 'undefined') return;
   let seq = 0;
   const waiting = new Map();
-  const L = { updated: [], activated: [], message: [], storage: [], wake: [] };
+  const L = { updated: [], activated: [], message: [], storage: [], wake: [], dialog: [] };
 
   window.__siloNative = {
     resolve(id, ok, value) {
@@ -125,6 +125,8 @@
       launched: () => call('wake.launched'),
       onWake: event('wake'),
     },
+    // 사이트 창이 띄운 알림창(alert) 글 (MainActivity SiteChrome.onJsAlert). 알림창은 그대로 뜸
+    siteDialog: { onDialog: event('dialog') },
     run: {
       keep: (on, text, alarm) => call('run.keep', !!on, String(text || ''), !!alarm),
       note: (text) => call('run.note', String(text || '')), // 알림줄 "5/15 교정 중"

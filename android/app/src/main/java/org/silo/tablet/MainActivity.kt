@@ -32,6 +32,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.ValueCallback
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -566,6 +567,11 @@ class MainActivity : Activity() {
         }
         override fun onCloseWindow(window: WebView) { idOf(window)?.let { closeTab(it) } }
         override fun onReceivedTitle(view: WebView, title: String?) { renderStrip() }
+        // 사이트 알림창 글을 패널에 알린다 (책 가져오기: WP517 "작업 요청 완료한 도서" → 오늘은 그만). 알림창은 그대로 띄움
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
+            emitAll("dialog", JSONObject.quote(message ?: ""), JSONObject.quote(url ?: ""))
+            return false
+        }
     }
 
     private fun current(): WebView = tabs[shownPopup ?: SITE_ID] ?: tabs[SITE_ID]!!
