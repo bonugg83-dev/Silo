@@ -28,6 +28,8 @@
 // wake (없을 수 있음, 태블릿만): 평일 정해진 시각에 앱 켜기 (책 자동 가져오기)
 //   get() → {on, hour, minute, overlay, fullScreen}   set({on, hour, minute})   launched() → 알람으로 켜졌는지(한 번만 true)
 //   onWake.addListener(f) 앱이 떠 있는 동안 알람이 울리면
+// siteDialog (없을 수 있음, 태블릿만): onDialog.addListener(f(글, 주소)) 사이트 창이 알림창(alert)을 띄우면
+//   (책 가져오기: "계속 진행" 뒤 새 창의 WP517 "작업 요청 완료한 도서" → 오늘은 그만)
 // mypickCheck (없을 수 있음) → true|false: 마이픽 계정 확인(로그아웃·로그인해 보기)을 할지. 없으면 함.
 //   테스트에서만 false (가짜 마이픽 화면이 없는 테스트가 가입·로그인할 수 있게)
 // runtime.getURL(path) → 앱 안 파일 주소
@@ -62,7 +64,11 @@ function chromeForTests() {
     launched: async () => { const r = await c.storage.local.get('__testWakeLaunched'); await c.storage.local.remove('__testWakeLaunched'); return !!r.__testWakeLaunched; },
     onWake: { addListener() {} },
   };
-  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault, mypickCheck, wake };
+  // siteDialog: 테스트가 __testDialog 에 {text} 를 넣으면 사이트 알림창이 뜬 것으로
+  const dialogFns = [];
+  c.storage.onChanged.addListener((ch, area) => { const v = area === 'local' && ch.__testDialog?.newValue; if (v) for (const f of dialogFns) f(v.text, v.url || ''); });
+  const siteDialog = { onDialog: { addListener: (f) => dialogFns.push(f) } };
+  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault, mypickCheck, wake, siteDialog };
 }
 
 const platform = globalThis.siloPlatform || chromeForTests();
