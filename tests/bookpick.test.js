@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseBookList, parseLimitHours, pickBook, percentTier, isOpen, explainPick } from '../app/lib/bookpick.js';
+import { parseMakingList, parseLimitHours, pickBook, percentTier, isOpen, explainPick, grabDelayMs } from '../app/lib/bookpick.js';
 
 const LIST = `
 <div class="listTypeB"><ul>
@@ -18,7 +18,7 @@ const LIST = `
 </ul></div>`;
 
 test('목록 읽기: 번호, 제목, 완성도, 표시', () => {
-  const b = parseBookList(LIST);
+  const b = parseMakingList(LIST);
   assert.equal(b.length, 2);
   assert.deepEqual(b[0], { idx: 24874, title: '운명이 너를 버렸다면 스스로 운명의 목줄을 거머쥐어라', percent: 100, badge: '분배완료', cover: '/upload/book/cover/a.jpg' });
   assert.deepEqual([b[1].idx, b[1].title, b[1].percent, b[1].badge], [24900, '철학 & 삶', 35, '']);
@@ -28,6 +28,7 @@ test('목록 읽기: 번호, 제목, 완성도, 표시', () => {
 
 test('제한시간 읽기', () => {
   assert.equal(parseLimitHours('<th>제한시간</th><td>5시간</td>'), 5);
+  assert.equal(parseLimitHours('<div class="time">제작제한시간<br>3시간</div>'), 3);
   assert.equal(parseLimitHours('제한 시간 : 3시간'), 3);
   assert.equal(parseLimitHours('작업시간 4시간 30분'), 4.5);
   assert.equal(parseLimitHours('지은이 홍길동'), null);
@@ -65,4 +66,13 @@ test('설명 한 줄', () => {
   assert.equal(explainPick([], null), '지금 가져올 수 있는 책이 없어요');
   assert.match(explainPick([book(1, 5, 0)], null), /10% 미만이거나 90% 이상/);
   assert.equal(explainPick([], book(2, 5, 50)), '「책2」 (5시간, 50%)');
+});
+
+test('확인 간격: 평일 18시 전후는 20초, 저녁은 1분, 그 밖은 5분 (한국 시간)', () => {
+  const kst = (iso) => new Date(iso + '+09:00');
+  assert.equal(grabDelayMs(kst('2026-12-15T18:03:00')), 20000); // 화요일
+  assert.equal(grabDelayMs(kst('2026-12-15T17:56:00')), 20000);
+  assert.equal(grabDelayMs(kst('2026-12-15T21:00:00')), 60000);
+  assert.equal(grabDelayMs(kst('2026-12-15T10:00:00')), 300000);
+  assert.equal(grabDelayMs(kst('2026-12-19T18:03:00')), 300000); // 토요일
 });

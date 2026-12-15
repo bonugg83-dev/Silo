@@ -426,3 +426,64 @@ export async function pageMypickWho(bound) {
   }
   return { id: '', hasBound };
 }
+
+// ---------- 책 자동 가져오기 (입력자원봉사 목록 /making/book_list.html 에서 실행) ----------
+
+/** 목록 화면의 책 목록 HTML과 로그인 여부. 다른 화면이면 onList false */
+export function pageBookList() {
+  const onList = /\/making\/book_list\.html/.test(location.pathname);
+  const box = document.querySelector('.listTypeB');
+  const say = (el) => (el.textContent || '').replace(/\s+/g, '');
+  const loggedIn = [...document.querySelectorAll('a, button')].some((a) => /로그아웃/.test(say(a)));
+  return { onList, loggedIn, html: box ? box.outerHTML : '' };
+}
+
+/**
+ * 책 상세 창 글(제한시간을 읽으려고). 사이트가 상세 창을 열 때와 같은 호출(AJ.callAjax "book_view.html")을 쓴다.
+ * @param {number[]} idxs → {idx: 상세 창 글}
+ */
+export async function pageBookDetails(idxs) {
+  const one = (idx) => new Promise((resolve) => {
+    const done = (h) => resolve(String(h || ''));
+    setTimeout(() => done(''), 8000);
+    try {
+      if (window.AJ && typeof window.AJ.callAjax === 'function') { window.AJ.callAjax('book_view.html', { idx }, done, 'html', 'get'); return; }
+    } catch { /* 아래로 */ }
+    fetch('/making/book_view.html?idx=' + encodeURIComponent(idx), { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then((r) => r.text()).then(done, () => done(''));
+  });
+  const out = {};
+  for (const idx of idxs) {
+    const h = await one(idx);
+    const doc = new DOMParser().parseFromString(h, 'text/html');
+    for (const s of doc.querySelectorAll('script, style')) s.remove();
+    out[idx] = (doc.body ? doc.body.textContent : h).replace(/\s+/g, ' ').slice(0, 4000);
+  }
+  return out;
+}
+
+/**
+ * 책 하나에 제작 참여하기: 사람이 하는 그대로 상세 창을 열고(layerOpen) "제작 참여하기"를 누른 뒤,
+ * 확인 창(#popPart)이 뜨면 동의 체크를 켜고 확인 버튼을 누른다. 그러면 사이트가 편집 화면을 연다.
+ * 결과: {ok, step: 'detail'|'confirm', text} 또는 {ok: false, error, text}
+ */
+export async function pageClaimBook(idx) {
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await nap(200); } return null; };
+  const say = (b) => [b.textContent, b.value, b.title, b.alt].filter(Boolean).join('').replace(/\s+/g, '');
+  const shown = (el) => !!el && el.offsetParent !== null && el.textContent.trim() !== '';
+  const clickables = (root) => [...root.querySelectorAll('a, button, input[type="button"], input[type="submit"], [onclick]')];
+  if (typeof window.layerOpen !== 'function') return { ok: false, error: '입력자원봉사 목록 화면이 아니에요.' };
+  window.layerOpen(idx);
+  const pop = document.getElementById('popDetail');
+  const btn = await wait(() => shown(pop) && clickables(pop).find((b) => /제작참여|참여하기|제작하러/.test(say(b))), 8000);
+  if (!btn) return { ok: false, error: '상세 창에서 "제작 참여하기" 버튼을 못 찾았어요.', text: (pop && pop.innerText || '').slice(0, 600) };
+  btn.click();
+  const part = document.getElementById('popPart');
+  const ok = await wait(() => shown(part) && clickables(part).find((b) => /확인|참여|시작|제작|동의|^예$/.test(say(b)) && !/취소|닫기|아니/.test(say(b))), 4000);
+  if (!ok) return { ok: true, step: 'detail', text: (part && part.innerText || '').slice(0, 600) };
+  for (const c of part.querySelectorAll('input[type="checkbox"]')) if (!c.checked) c.click();
+  const text = part.innerText.slice(0, 600);
+  setTimeout(() => ok.click(), 150); // 쪽이 넘어가도 답을 잃지 않게 잠깐 뒤에
+  return { ok: true, step: 'confirm', text };
+}

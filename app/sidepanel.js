@@ -8,7 +8,11 @@ import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
+  pageBookList, pageBookDetails, pageClaimBook,
 } from './lib/page.js';
+import {
+  parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier, grabDelayMs,
+} from './lib/bookpick.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
 } from './lib/footnotes.js';
@@ -55,6 +59,7 @@ const DEFAULT_SETTINGS = {
   dashSpacing: 'attach',
   unitSymbols: true,
   autoVisuals: true,
+  autoGrab: false, // 책 자동 가져오기 (좋은 책이 나오면 제작 참여)
   stopOnVisuals: true,
   stopOnSpecial: true,
   stopOnPageGuess: true,
@@ -177,6 +182,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   maybeShowNotes().catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
   afterLoginMypick(p).catch((e) => console.warn('마이픽 로그인 처리 실패', e));
+  grabSchedule();
   if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
   loginCheckAt = 0;
   (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
@@ -188,6 +194,7 @@ async function lock() {
   if (running) { msg('settingsMsg', '교정이 끝난 뒤 로그아웃할 수 있어요.'); return; }
   unlocked = null;
   cloudSes = null;
+  grabSchedule();
   siloPwHeld = '';
   mypickVerified = '';
   if ($('mypickDlg').open) $('mypickDlg').close();
@@ -1156,7 +1163,7 @@ async function deleteProfile() {
 }
 
 const ADV_FIELDS = {
-  verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
+  verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', autoGrab: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
 };
 /** 프로필 사진 바꾸기: 계정 문서에 올려 어느 기기에서나 보이게, 이 기기에 저장한 목록에도 */
 async function setPhoto({ photo, avatar }) {
@@ -1261,6 +1268,7 @@ async function saveAdvanced({ typing = false } = {}) {
   if (settings.paceMaxSec < settings.paceMinSec) settings.paceMaxSec = settings.paceMinSec;
   if (!typing) fillForms();
   await persist();
+  grabSchedule();
   msg('advancedMsg', '저장했어요.');
 }
 let advTimer;
@@ -3335,6 +3343,97 @@ $('btnFeedback').addEventListener('click', async () => {
   } finally { b.disabled = false; }
 });
 
+
+// ---------- 책 자동 가져오기 ----------
+// 설정 → 작업 → 책 가져오기를 켜 두면, 편집 화면이 열려 있지 않고 교정이 돌지 않을 때
+// 마이픽 창을 입력자원봉사 목록으로 옮겨(새로 고쳐) 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
+// 상세 창 → 제작 참여하기를 누른다. 편집 화면이 열리면 성공이고 스위치를 끈다(한 번에 한 권).
+// 확인 간격은 grabDelayMs (평일 18시 전후 20초).
+const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
+const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '' };
+function paintGrab(text) {
+  if (text != null) grab.line = text;
+  const on = !!(unlocked && settings.autoGrab);
+  $('grabLine').classList.toggle('hidden', !on);
+  $('grabLine').textContent = on ? `책 자동 가져오기 켜짐${grab.line ? ' · ' + grab.line : ''}` : '';
+}
+function grabSchedule(ms) {
+  clearTimeout(grab.timer);
+  grab.timer = null;
+  paintGrab();
+  if (!unlocked || !settings.autoGrab) return;
+  grab.timer = setTimeout(grabTick, ms ?? Math.min(grabDelayMs(), 5000)); // 켜자마자 한 번 보고, 그다음은 간격대로
+}
+async function grabTick() {
+  if (grab.busy || !unlocked || !settings.autoGrab) return;
+  grab.busy = true;
+  try { await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message}`); } finally { grab.busy = false; }
+  if (unlocked && settings.autoGrab) grabSchedule(grabDelayMs());
+}
+const hhmm = () => new Date().toTimeString().slice(0, 5);
+function waitTabComplete(tabId, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { platform.tabs.onUpdated.removeListener(on); resolve(false); }, ms);
+    function on(id, change) {
+      if (id !== tabId || change.status !== 'complete') return;
+      clearTimeout(timer);
+      platform.tabs.onUpdated.removeListener(on);
+      resolve(true);
+    }
+    platform.tabs.onUpdated.addListener(on);
+  });
+}
+async function waitEditorTab(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) return true;
+    await nap(700);
+  }
+  return false;
+}
+async function grabOnce() {
+  if (running) { paintGrab('교정 중이라 쉬어요'); return; }
+  if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab('편집 화면이 열려 있어 쉬어요'); return; }
+  const t = await mypickSiteTab();
+  if (!t) { paintGrab('마이픽 창이 없어요'); return; }
+  const loaded = waitTabComplete(t.id, 20000);
+  await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
+  await loaded;
+  await nap(600);
+  if (running || !settings.autoGrab) return;
+  const r = await runInPageNow(t.id, pageBookList);
+  if (!r?.onList) { paintGrab('목록 화면을 열지 못했어요'); return; }
+  if (!r.loggedIn) { paintGrab('마이픽에 로그인되어 있지 않아요'); return; }
+  const books = parseMakingList(r.html);
+  const need = books.filter((b) => isOpen(b) && percentTier(b.percent) > 0 && !(b.idx in grab.limits)).map((b) => b.idx);
+  if (need.length) {
+    const d = await runInPageNow(t.id, pageBookDetails, [need]);
+    for (const [i, txt] of Object.entries(d || {})) { const h = parseLimitHours(txt); if (h != null) grab.limits[i] = h; }
+  }
+  const now = Date.now();
+  const skip = Object.entries(grab.failed).filter(([, at]) => now - at < 10 * 60 * 1000).map(([i]) => i); // 실패한 책은 10분 쉼
+  const withH = books.map((b) => ({ ...b, hours: grab.limits[b.idx] ?? null }));
+  const pick = pickBook(withH, { skip });
+  if (!pick) { paintGrab(`${explainPick(withH, null)} (${hhmm()} 확인)`); return; }
+  const what = explainPick(withH, pick);
+  paintGrab(`${what} 참여하는 중…`);
+  let c;
+  try { c = await runInPageNow(t.id, pageClaimBook, [pick.idx]); } catch { c = { ok: true, step: 'nav' }; } // 쪽이 넘어가면 답이 끊김: 편집 화면으로 확인
+  if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.error || '참여하지 못했어요'}`); console.warn('책 가져오기 실패', c); return; }
+  if (await waitEditorTab(20000)) {
+    settings.autoGrab = false;
+    await persist();
+    fillForms();
+    paintGrab(`${what} 가져왔어요 (${hhmm()})`);
+    setProgress(`${what}을 가져왔어요. 책 자동 가져오기는 꺼 뒀어요.`);
+    return;
+  }
+  grab.failed[pick.idx] = now;
+  console.warn('책 가져오기: 편집 화면이 안 열림', c);
+  paintGrab(`${what}: 참여를 눌렀는데 편집 화면이 안 열렸어요${c.text ? ` (창 내용: ${c.text.replace(/\s+/g, ' ').slice(0, 80)})` : ''}`);
+}
+
 platform.tabs.onActivated.addListener(() => { if (!running) refreshStatus(); });
 platform.tabs.onUpdated.addListener((id, change, tab) => {
   if (change.status !== 'complete') return;
@@ -3354,5 +3453,5 @@ playSplash($('brand')).catch(() => {});
   await loadSaved();
   fillForms();
   await cleanupBooks();
-  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); } else showGate(true);
+  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); grabSchedule(); } else showGate(true);
 })();
