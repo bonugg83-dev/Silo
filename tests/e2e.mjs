@@ -614,7 +614,7 @@ assert.equal(geminiCalls.length, 1, '쉬는 동안 Gemini를 부르지 않음');
 assert.ok(apiCalls.length > claudeBefore2);
 assert.match(await panel.textContent('#notes'), /Gemini가 한도에 걸려 쉬는 중이라/);
 
-// 12. AI 검수 후 자동 제출 (설정, 이 기기만): 마지막 쪽까지 간 뒤 남은 검수 쪽을 AI가 보고, 고칠 곳이 있으면 제출 안 함
+// 12. AI 검수 후 자동 제출 (설정, 이 기기만): 마지막 쪽까지 간 뒤 빨강 쪽만 AI가 보고, 고칠 곳이 있어도 간격을 기다렸다 제출
 assert.ok(!saves.some((s) => s.gubun === 'complete'), '설정을 켜기 전에는 제출하지 않음');
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
@@ -622,35 +622,30 @@ await panel.click('.set-tab[data-tab="setCheck"]');
 assert.equal(await panel.isChecked('#autoSubmit'), false, '기본 꺼짐');
 await panel.click('label:has(#autoSubmit)');
 await panel.waitForFunction(() => document.querySelector('#askDlg')?.open);
-assert.match(await panel.textContent('#askBody'), /되돌릴 수 없고/);
+assert.match(await panel.textContent('#askBody'), /되돌릴 수 없어요/);
 await panel.click('#askOk');
 await panel.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null)).some(([k, v]) => k.startsWith('autoSubmit:') && v === true));
 await panel.click('#btnCloseSettings');
+// 152쪽을 빨강으로 (미주 표시는 노랑이라 AI 검수 대상이 아님): 확인 안 한 빨강 쪽 하나를 만들어 둠
+await panel.evaluate(async (k) => {
+  const b = (await chrome.storage.local.get(k))[k];
+  b.pages[152] = { ...b.pages[152], reviewed: false, issues: [{ cls: 'review', text: '[불확실한 글자] 테스트', quote: '' }] };
+  await chrome.storage.local.set({ [k]: b });
+}, `book:${pidA}:23584`);
 await panel.click('#btnAuto'); // 자동모드 켬
-await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=152');
-await panel.waitForTimeout(800);
-await fix();
-await panel.waitForFunction(() => /제출하지 않았어요|제출했어요|제출하지 못했어요/.test(document.querySelector('#progress').textContent) || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
-console.log('자동 제출 1:', await panel.textContent('#progress'), await panel.textContent('#error'));
-assert.match(await panel.textContent('#progress'), /AI 검수에서 1쪽에 고칠 곳이 있어 제출하지 않았어요: 152쪽\(미주 번호 뒤 문장이 빠짐\)/);
-assert.ok(reviewCalls.includes(152), '남은 검수 쪽을 AI가 봄');
-assert.ok(!saves.some((s) => s.gubun === 'complete'), '고칠 곳이 있으면 제출 안 함');
-await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
-// 검수 창에 AI 검수 이유가 보임
-await panel.click('#btnReview');
-await panel.waitForFunction(() => /AI 검수\(고칠 곳 있음\): 미주 번호 뒤 문장이 빠짐/.test(document.querySelector('#reviewPages').textContent), null, { timeout: 10000 });
-await panel.click('#btnSheetBack');
-// 사람이 고쳤다고 치고 다시: 이번엔 AI가 문제 없다고 하면 제출까지
-reviewSerious = false;
-reviewCalls.length = 0;
 await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153');
 await panel.waitForTimeout(800);
 await fix();
+await panel.waitForFunction(() => /분쯤 뒤 제출해요/.test(document.querySelector('#progress').textContent) || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
+assert.ok(!saves.some((s) => s.gubun === 'complete'), '간격을 기다리는 동안은 아직 제출 안 함');
 await panel.waitForFunction(() => /제출했어요|제출하지/.test(document.querySelector('#progress').textContent) || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
-console.log('자동 제출 2:', await panel.textContent('#progress'), await panel.textContent('#error'));
-assert.match(await panel.textContent('#progress'), /AI 검수\(\d+쪽\)를 마치고 제출했어요/);
-assert.ok(reviewCalls.includes(152));
-assert.equal(saves.filter((s) => s.gubun === 'complete').length, 1, '제출 한 번');
+console.log('자동 제출:', await panel.textContent('#progress'), await panel.textContent('#error'));
+assert.match(await panel.textContent('#progress'), /AI 검수 1쪽\(고칠 곳: 152쪽\)\. 제출했어요/);
+assert.deepEqual(reviewCalls, [152], '빨강 쪽만 AI가 봄 (노랑은 안 봄)');
+assert.equal(saves.filter((s) => s.gubun === 'complete').length, 1, '고칠 곳이 있어도 제출 한 번');
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+const bk = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${pidA}:23584`))[`book:${pidA}:23584`];
+assert.equal(bk.pages[152].aiReview.reason, '미주 번호 뒤 문장이 빠짐', '고칠 곳 이유는 검수 창에 남김');
 
 if (process.env.SHOT) { await panel.screenshot({ path: process.env.SHOT, fullPage: true }); }
 assert.deepEqual(errors, []);

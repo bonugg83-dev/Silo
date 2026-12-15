@@ -22,7 +22,7 @@ import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
-import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
+import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
@@ -1761,8 +1761,7 @@ async function analyze() {
     let r2usage = null;
     // 2차 검증이 다시 보고 판단한 것 (1차의 불확실 표시, OCR에만 있는 구절)
     const checkedByVerify = new Set();
-    const omissionsSeen = new Set();
-
+    
     stepper.skipStep('verify');
     const omitted0 = skipOmission ? [] : findOmissions(ocrText, checked.text);
     // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심이 있거나, 작은 글씨(각주·미주)가 있음
@@ -1787,7 +1786,6 @@ async function analyze() {
         r2usage = r2.usage;
         // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
         for (const f of unsure) checkedByVerify.add(f);
-        for (const o of omitted) omissionsSeen.add(o);
         const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
         for (const f of fx.failed) {
           extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
@@ -1823,23 +1821,8 @@ async function analyze() {
     // 표: 칸을 나눈 표는 넣을 때 편집기 표로 그려진다. 그릴 수 없거나 칸 수가 다른 표만 빨간 표시
     extraFlags.push(...tableFlags(checked.text));
 
-    // 누락 경보 (프로그램 검사)
-    if (!skipOmission) {
-      // 한 쪽의 누락 의심은 한 줄로 묶는다. 한 문장 이상(20자 이상) 빠졌을 때만 빨강, 짧으면 노랑
-      // 2차가 이미 보고 "본문이 아님"으로 둔 구절은 빼고, 2차 뒤에 새로 생긴 누락만 본다
-      const om = findOmissions(ocrText, checked.text).filter((o) => !omissionsSeen.has(o));
-      if (om.length) {
-        const cut = (o) => (o.length > 30 ? `${o.slice(0, 30)}…` : o);
-        const big = om.some((o) => o.replace(/\s/g, '').length >= 20);
-        extraFlags.push({ kind: 'omission', needs_review: big, quote: '',
-          message: `${om.length > 1 ? `${om.length}곳 ` : ''}OCR에 있는데 결과에 없음: ${om.slice(0, 2).map((o) => `“${cut(o)}”`).join(', ')}${om.length > 2 ? ' 등' : ''}` });
-      }
-      if (tooShort(ocrText, checked.text)) extraFlags.push({ kind: 'other', needs_review: true, quote: '', message: 'OCR보다 글이 많이 짧음' });
-    }
-    if (ocrPick.source === 'own') {
-      extraFlags.push({ kind: 'other', needs_review: false, quote: '',
-        message: 'OCR 원문이 없어 누락 검사를 못 함 (이미 넣은 쪽을 다시 교정해 편집기 글이 지난 결과임)' });
-    }
+    // 누락 경보(OCR에 있는데 결과에 없음, OCR보다 짧음)는 띄우지 않는다: 거의 다 각주·표·그림 속 글자라 오류가 아니었음 (사용자 2026-12-15).
+    // OCR에만 있는 구절은 위 2차 검증에 넘겨 AI가 원본으로 다시 보게만 한다.
     // 쪽을 넘는 괄호: 이 쪽 첫 줄이 앞쪽 괄호 안에서 이어지면, 앞쪽 끝에서 닫아 버린 괄호를 연다 (자동 모드 끝에 고침)
     let parenLink = null;
     if (startsInsideParen(checked.text)) {
@@ -1885,7 +1868,8 @@ async function analyze() {
     current = {
       tabId: tab.id, info, ocrText, result, cost, sentImage: sent,
       text: checked.text, ruleChanges: checked.changes, ruleWarnings: checked.warnings,
-      flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].map(sortFlag).filter(Boolean),
+      // AI가 단 누락 표시도 빼 둔다 (각주·표·그림 속 글자를 빠졌다고 잡는 일이 대부분)
+      flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].filter((f) => f?.kind !== 'omission').map(sortFlag).filter(Boolean),
       notes: [aiNote(ai), result.notes, ...noteLines].filter(Boolean).join('\n'),
       visuals, book, footMissing, footOrphans, parenLink,
     };
@@ -2428,13 +2412,22 @@ async function autoSubmitOn() {
   return !!(await platform.storage.local.get(k))[k];
 }
 
-/** 마지막 쪽까지 끝난 뒤: 남은 검수 쪽을 AI가 보고, 큰 문제가 없으면 제출 */
+/** 제출 전 기다릴 시간(초): 쪽 넘김 간격이 켜져 있으면 그 간격, 꺼져 있으면 15분 안팎(12~18분) */
+function pickSubmitWaitSec() {
+  return applyTier(settings, myTier()).pacing ? pickPaceSec() : 720 + Math.random() * 360;
+}
+
+/**
+ * 마지막 쪽까지 끝난 뒤: 빨강(꼭 볼 쪽)만 AI가 원본과 비교해 보고(노랑은 표시만), 결과와 상관없이 제출한다.
+ * 이 앱이 표·그림까지 다 넣으면 작은 오류가 있어도 합격이라, 제출은 무조건 (사용자 2026-12-15).
+ * AI가 고칠 곳이 있다고 한 쪽은 검수 창에 이유를 남긴다. 제출은 쪽 넘김 간격(없으면 15분 안팎)을 기다린 뒤.
+ */
 async function aiReviewAndSubmit(bookIdx) {
   const head = $('progress').textContent;
   const book = await getBook(bookIdx);
-  const list = sortReview(book.pages);
+  const list = sortReview(book.pages).filter((x) => x.tier === 1);
   const tab = await getEditorTab();
-  const serious = [];
+  const flagged = [];
   for (const [i, { n }] of list.entries()) {
     if (!autoRunning) return;
     showStepLine(`AI 검수 중 (${i + 1}/${list.length}, ${n}쪽)`);
@@ -2469,14 +2462,14 @@ async function aiReviewAndSubmit(bookIdx) {
       await putBook(bookIdx, b);
       updateReviewBadge(b);
     }
-    if (verdict === 'serious') serious.push(`${n}쪽(${reason.slice(0, 60)})`);
+    if (verdict === 'serious') flagged.push(`${n}쪽`);
   }
   restoreBox();
-  if (serious.length) {
-    setProgress(`${head} AI 검수에서 ${serious.length}쪽에 고칠 곳이 있어 제출하지 않았어요: ${serious.join(', ')}. 검수 창에서 확인해 주세요.`);
-    return;
-  }
   if (!autoRunning) return;
+  const waitSec = pickSubmitWaitSec();
+  const reviewed = list.length ? ` AI 검수 ${list.length}쪽${flagged.length ? `(고칠 곳: ${flagged.join(', ')})` : ''}.` : '';
+  setProgress(`${head}${reviewed} ${Math.round(waitSec / 60) || 1}분쯤 뒤 제출해요.`);
+  if (!(await waitPace(Date.now(), waitSec))) { setProgress(`${head}${reviewed} 제출 전에 멈췄어요. 편집 화면에서 직접 제출해 주세요.`); return; }
   showStepLine('제출하는 중');
   const r = await runInPage(tab.id, pageSubmit).catch(() => ({ ok: true, navigating: true })); // 제출되며 쪽이 넘어가면 답이 끊김
   restoreBox();
@@ -2485,9 +2478,9 @@ async function aiReviewAndSubmit(bookIdx) {
     const b = await getBook(bookIdx);
     b.submittedAt = Date.now();
     await putBook(bookIdx, b);
-    setProgress(`${head} AI 검수${list.length ? `(${list.length}쪽)` : ''}를 마치고 제출했어요.`);
+    setProgress(`${head}${reviewed} 제출했어요.`);
   } else {
-    setProgress(`${head} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
+    setProgress(`${head}${reviewed} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
   }
 }
 if ($('autoSubmit')) {
@@ -2495,7 +2488,7 @@ if ($('autoSubmit')) {
     const on = $('autoSubmit').checked;
     if (on && !(await ask({
       title: 'AI 검수 후 자동 제출을 켤까요?',
-      body: '자동 모드가 마지막 쪽까지 끝나면 AI가 검수하고, 큰 문제가 없으면 "제출하기"까지 눌러요. 제출은 되돌릴 수 없고, 복지관 검수에서 오류가 많으면 봉사 시간이 줄 수 있어요. AI가 고칠 곳을 찾은 쪽이 있으면 제출하지 않고 멈춰요.',
+      body: '자동 모드가 마지막 쪽까지 끝나면 꼭 볼 쪽(빨강)을 AI가 검수하고, 쪽 넘김 간격(꺼져 있으면 15분 안팎)을 기다린 뒤 "제출하기"까지 눌러요. AI가 고칠 곳을 찾아도 제출해요. 제출은 되돌릴 수 없어요.',
       ok: '켜기',
     }))) { $('autoSubmit').checked = false; return; }
     if (!pid()) return;
@@ -3057,7 +3050,8 @@ const rvExpanded = new Set(); // 이유를 펼쳐 둔 쪽
 let reviewDesc = false;
 const reviewOpen = () => document.body.classList.contains('review-open');
 function updateReviewBadge(book) {
-  const left = sortReview(book.pages).length + (book.links || []).filter((l) => !l.done).length;
+  // 숫자는 꼭 볼 쪽(빨강)만: 노랑(참고)은 검수 창에 표시만 하고 세지 않음 (사용자 2026-12-15)
+  const left = sortReview(book.pages).filter((x) => x.tier === 1).length + (book.links || []).filter((l) => !l.done).length;
   $('reviewBadge').textContent = String(left);
   $('reviewBadge').classList.toggle('hidden', !left);
   // 교정이 끝난 뒤, 이 책에 처리한 쪽이 있으면 긴 검수 버튼을 보여 준다
