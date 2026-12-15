@@ -482,7 +482,13 @@ export async function pageClaimBook(idx) {
   if (!btn) return { ok: false, error: '상세 창에서 "제작 참여하기" 버튼을 못 찾았어요.', text: (pop && pop.innerText || '').slice(0, 600) };
   btn.click();
   const part = document.getElementById('popPart');
-  const ok = await wait(() => shown(part) && clickables(part).find((b) => /확인|참여|시작|제작|동의|^예$/.test(say(b)) && !/취소|닫기|아니/.test(say(b))), 4000);
+  // 확인 창: "도서 제작에 참여해주셔서 감사합니다 … 계속 진행하시겠습니까?" [돌아가기] [계속 진행] (2026-12-15 갤탭 화면)
+  const go = (b) => !/취소|닫기|아니|돌아가기|뒤로/.test(say(b));
+  const ok = await wait(() => {
+    if (!shown(part)) return null;
+    const bs = clickables(part).filter(go);
+    return bs.find((b) => /계속진행|계속/.test(say(b))) || bs.find((b) => /확인|참여|시작|제작|동의|진행|^예$/.test(say(b)));
+  }, 6000);
   if (!ok) return { ok: true, step: 'detail', text: (part && part.innerText || '').slice(0, 600) };
   for (const c of part.querySelectorAll('input[type="checkbox"]')) if (!c.checked) c.click();
   const text = part.innerText.slice(0, 600);

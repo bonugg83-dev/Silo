@@ -45,6 +45,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
         function browserCheck(i) { layerOpen(i); }
         function layerOpen(i) { AJ.callAjax('book_view.html', { idx: i }, (h) => { const d = document.getElementById('popDetail'); d.innerHTML = h; d.style.display = 'block'; }); }
         function layerOpen2(i) { AJ.callAjax('book_reconfirm.html', { idx: i }, (h) => { const d = document.getElementById('popPart'); d.innerHTML = h; d.style.display = 'block'; }); }
+        function layerClose2() { document.getElementById('popPart').style.display = 'none'; }
         function goMake(i) { if (!document.getElementById('agree').checked) { alert('동의해 주세요'); return; } window.open('/making/make_book.html?book_idx=' + i + '&book_page=1'); }
       </script>`);
   }
@@ -56,8 +57,10 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   }
   if (url.pathname === '/making/book_reconfirm.html') {
     const i = url.searchParams.get('idx');
-    return html(`<p>유의사항을 확인했나요?</p><label><input type="checkbox" id="agree"> 동의합니다</label>
-      <button type="button" onclick="layerClose2()">취소</button><button type="button" onclick="goMake(${i})">확인</button>`);
+    // 실제 확인 창 (2026-12-15 갤탭): [돌아가기] [계속 진행]
+    return html(`<h3>도서 제작에 참여해주셔서 감사합니다.</h3><p>주어진 자료를 제한시간 안에 입력편집 완료해주시 바랍니다.</p><p>계속 진행하시겠습니까?</p>
+      <input type="checkbox" id="agree" style="display:none">
+      <a href="javascript:;" class="btn" onclick="layerClose2()">돌아가기</a><a href="javascript:;" class="btn on" onclick="document.getElementById('agree').checked=true;goMake(${i})"><span>계속 진행</span></a>`);
   }
   if (url.pathname === '/making/make_book.html') { claims.push(url.searchParams.get('book_idx')); return page('편집 화면'); }
   return page('마이픽 홈');
