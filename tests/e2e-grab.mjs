@@ -30,6 +30,7 @@ const BOOKS = [
   [14, '끝머리 5시간', 95, 5, ''],
   [15, '다 나눔', 100, 5, '분배완료'],
 ];
+let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
 const claims = [];
 const views = [];
 await context.route('https://www.mypickebook.org/**', async (route) => {
@@ -62,6 +63,9 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
       <input type="checkbox" id="agree" style="display:none">
       <a href="javascript:;" class="btn" onclick="layerClose2()">돌아가기</a><a href="javascript:;" class="btn on" onclick="document.getElementById('agree').checked=true;goMake(${i})"><span>계속 진행</span></a>`);
   }
+  if (url.pathname === '/mypage/book.html') {
+    return page(`<h3>봉사실적</h3><table><tbody><tr><td>19</td><td>사회</td><td class="left"><a href="javascript:;">염승환의 ETF 완전 정복</a></td><td>염승환 지음</td><td>한즈미디어</td><td>도서제작</td><td>46 ~ 60</td><td>-</td><td>${myResult}</td><td>2026.12.15</td><td></td></tr></tbody></table>`);
+  }
   if (url.pathname === '/making/make_book.html') { claims.push(url.searchParams.get('book_idx')); return page('편집 화면'); }
   return page('마이픽 홈');
 });
@@ -93,6 +97,13 @@ await panel.click('.set-tab[data-tab="setCheck"]');
 assert.equal(await panel.isChecked('#autoGrab'), false);
 await panel.click('#autoGrab');
 await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document.querySelector('#grabLine').textContent));
+
+// 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 쉼
+await panel.waitForFunction(() => /완료요청이라 쉬어요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 }).catch(async (e) => { console.log('줄:', await panel.textContent('#grabLine')); throw e; });
+assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄');
+myResult = '완료<br>(2026.12.15)';
+await panel.evaluate(() => { document.querySelector('#autoGrab').click(); }); // 껐다 켜서 바로 다시 확인
+await panel.evaluate(() => { document.querySelector('#autoGrab').click(); });
 
 // 5초 안에 첫 확인 → 5시간·40% 책(13)에 참여
 const end = Date.now() + 40000;

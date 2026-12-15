@@ -8,7 +8,7 @@ import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
-  pageBookList, pageBookDetails, pageClaimBook,
+  pageBookList, pageBookDetails, pageClaimBook, pageMyBooks,
 } from './lib/page.js';
 import {
   parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier, grabDelayMs,
@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks } from './lib/feedback.js';
 import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -3414,6 +3414,11 @@ async function grabOnce() {
   if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab('편집 화면이 열려 있어 쉬어요'); return; }
   const t = await mypickSiteTab();
   if (!t) { paintGrab('마이픽 창이 없어요'); return; }
+  // 마이페이지에 작업중·완료요청인 책이 있으면 새 책을 받을 수 없음 (완료가 떠야 다음 책): 목록을 보지 않고 쉼
+  const my = await runInPageNow(t.id, pageMyBooks).catch(() => null);
+  if (my && !my.loggedIn) { paintGrab('마이픽에 로그인되어 있지 않아요'); return; }
+  const busy = my ? unfinishedBooks(my.html) : [];
+  if (busy.length) { paintGrab(`「${busy[0].title}」이 ${busy[0].result}이라 쉬어요. 완료가 뜨면 가져와요 (${hhmm()} 확인)`); return; }
   const loaded = waitTabComplete(t.id, 20000);
   await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
   await loaded;
@@ -3437,7 +3442,7 @@ async function grabOnce() {
   paintGrab(`${what} 참여하는 중…`);
   let c;
   try { c = await runInPageNow(t.id, pageClaimBook, [pick.idx]); } catch { c = { ok: true, step: 'nav' }; } // 쪽이 넘어가면 답이 끊김: 편집 화면으로 확인
-  if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.error || '참여하지 못했어요'}`); console.warn('책 가져오기 실패', c); return; }
+  if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.refused ? '마이픽: ' + c.refused : c?.error || '참여하지 못했어요'}`); console.warn('책 가져오기 실패', c); return; }
   if (await waitEditorTab(20000)) {
     settings.autoGrab = false;
     await persist();
