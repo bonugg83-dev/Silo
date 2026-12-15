@@ -80,7 +80,8 @@ export const pickProfile = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) =
 /** 사람 이름: 앞뒤 빈칸을 없애고 1~20자 */
 export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
 /** 설정 중 올리는 것 (예전 평문 키 목록은 절대 올리지 않음) */
-export const pickSettings = (s) => { const { keys, apiKey, activeKeyId, ...rest } = s || {}; return rest; };
+// autoGrab(책 자동 가져오기)은 기기마다 따로라 올리지 않는다: 같은 계정이 여러 기기에 있어도 켠 기기에서만 돎
+export const pickSettings = (s) => { const { keys, apiKey, activeKeyId, autoGrab, ...rest } = s || {}; return rest; };
 
 export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now = () => Date.now() } = {}) {
   async function call(url, init) {

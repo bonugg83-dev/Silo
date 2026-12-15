@@ -166,6 +166,8 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
   settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 30~55초
+  // 책 자동 가져오기는 이 기기·이 계정에서 켰을 때만 (다른 계정이나 다른 기기에서 켠 것이 따라오지 않게)
+  settings.autoGrab = !!(await platform.storage.local.get(grabOnKey(p.id)))[grabOnKey(p.id)];
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
@@ -936,9 +938,10 @@ async function loadSettings() {
   settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
+const grabOnKey = (id) => `grabOn:${id}`;
 async function persist() {
   settings = applyTier(settings, myTier());
-  await platform.storage.local.set({ settings });
+  await platform.storage.local.set({ settings, ...(me()?.id ? { [grabOnKey(me().id)]: !!settings.autoGrab } : {}) });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
 const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 Claude 키나 Gemini 키를 넣어 주세요.');
