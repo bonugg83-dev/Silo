@@ -26,7 +26,7 @@
 //   keep(true) 교정 시작 → 알림줄 "Silo 교정 중"     keep(false, 끝난 이유, 자동모드였나) 끝 → 앱을 내려 둔 상태면 "끝" 알림
 //   (자동 모드가 끝났으면 화면을 보고 있어도 소리·진동 알림)     note(글) → 알림줄 글을 "5/15 교정 중"처럼 바꿈
 // wake (없을 수 있음, 태블릿만): 평일 정해진 시각에 앱 켜기 (책 자동 가져오기)
-//   get() → {on, hour, minute, overlay}   set({on, hour, minute})   launched() → 알람으로 켜졌는지(한 번만 true)
+//   get() → {on, hour, minute, overlay, fullScreen}   set({on, hour, minute})   launched() → 알람으로 켜졌는지(한 번만 true)
 //   onWake.addListener(f) 앱이 떠 있는 동안 알람이 울리면
 // mypickCheck (없을 수 있음) → true|false: 마이픽 계정 확인(로그아웃·로그인해 보기)을 할지. 없으면 함.
 //   테스트에서만 false (가짜 마이픽 화면이 없는 테스트가 가입·로그인할 수 있게)
