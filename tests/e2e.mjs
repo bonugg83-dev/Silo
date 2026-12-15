@@ -606,6 +606,32 @@ assert.equal(geminiCalls.length, 1, '쉬는 동안 Gemini를 부르지 않음');
 assert.ok(apiCalls.length > claudeBefore2);
 assert.match(await panel.textContent('#notes'), /Gemini가 한도에 걸려 쉬는 중이라/);
 
+// 12. 끝나면 자동 제출 (설정, 이 기기만): 마지막 쪽까지 간 뒤 검수할 쪽이 남아 있어도 간격을 기다렸다 제출 (AI 검수는 따로 안 함)
+assert.ok(!saves.some((s) => s.gubun === 'complete'), '설정을 켜기 전에는 제출하지 않음');
+await panel.click('#btnOpenSettings');
+await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
+assert.equal(await panel.isChecked('#autoSubmit'), false, '기본 꺼짐');
+await panel.click('label:has(#autoSubmit)');
+await panel.waitForFunction(() => document.querySelector('#askDlg')?.open);
+assert.match(await panel.textContent('#askBody'), /되돌릴 수 없어요/);
+await panel.click('#askOk');
+await panel.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null)).some(([k, v]) => k.startsWith('autoSubmit:') && v === true));
+await panel.click('#btnCloseSettings');
+await panel.click('#btnAuto'); // 자동모드 켬
+await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153');
+await panel.waitForTimeout(800);
+const callsSubmit = apiCalls.length;
+await fix();
+await panel.waitForFunction(() => /분쯤 뒤 제출해요/.test(document.querySelector('#progress').textContent) || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
+assert.ok(!saves.some((s) => s.gubun === 'complete'), '간격을 기다리는 동안은 아직 제출 안 함');
+await panel.waitForFunction(() => /제출했어요|제출하지/.test(document.querySelector('#progress').textContent) || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
+console.log('자동 제출:', await panel.textContent('#progress'), await panel.textContent('#error'));
+assert.match(await panel.textContent('#progress'), /마지막 쪽\(153쪽\)까지 저장했어요\..* 제출했어요/);
+assert.equal(saves.filter((s) => s.gubun === 'complete').length, 1, '제출 한 번');
+assert.ok(apiCalls.length - callsSubmit <= 2, '제출 전에 AI를 따로 부르지 않음 (153쪽 교정만)');
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+
 if (process.env.SHOT) { await panel.screenshot({ path: process.env.SHOT, fullPage: true }); }
 assert.deepEqual(errors, []);
 assert.ok(pacedSeen, "수동 모드 쪽 넘김 간격 동안 교정하기 막힘을 봄");

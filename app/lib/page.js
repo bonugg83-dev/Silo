@@ -1,7 +1,8 @@
 // 마이픽 편집 화면(make_book.html)에서 실행되는 함수들.
 // chrome.scripting.executeScript({ world: 'MAIN', func }) 로 주입되므로
 // 각 함수는 바깥 변수를 쓰지 않는 독립 함수여야 한다.
-// 절대 saveGo('complete')(최종 제출)를 호출하지 않는다.
+// saveGo('complete')(최종 제출)는 pageSubmit 에서만 부른다: 사용자가 설정에서 "끝나면 자동 제출"을 켰고,
+// 자동 모드가 마지막 쪽까지 끝난 뒤 쪽 넘김 간격을 기다린 다음에만 (sidepanel.js submitAfterWait).
 
 /** 현재 쪽의 정보를 읽는다. */
 export function pageRead() {
@@ -252,6 +253,44 @@ export function pageSave(mode) {
       // 성공하면 페이지가 이동한다. 이동 전에 알림이 오면 실패.
       window.addEventListener('pagehide', () => { restore(); resolve({ ok: true, navigating: true, messages }); }, { once: true });
     }
+    poll();
+  });
+}
+
+/**
+ * 최종 제출: 사이트의 saveGo('complete'). 확인 창(confirm)은 "예"로 답하고, 알림창(alert) 글은 모아서 돌려준다.
+ * 쪽이 넘어가면(제출되어 다른 화면으로) navigating. 사용자가 켠 "끝나면 자동 제출"에서만 부른다.
+ */
+export function pageSubmit() {
+  return new Promise((resolve) => {
+    if (typeof window.saveGo !== 'function') { resolve({ ok: false, error: 'saveGo 함수를 찾지 못했어요.' }); return; }
+    const messages = [];
+    const asked = [];
+    const oldAlert = window.alert;
+    const oldConfirm = window.confirm;
+    let done = false;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      window.alert = oldAlert;
+      window.confirm = oldConfirm;
+      resolve({ ...r, messages, asked });
+    };
+    window.alert = (m) => { messages.push(String(m)); };
+    window.confirm = (m) => { asked.push(String(m)); return true; };
+    window.addEventListener('pagehide', () => finish({ ok: true, navigating: true }), { once: true });
+    let ret;
+    try { ret = window.saveGo('complete'); } catch (e) { finish({ ok: false, error: e.message }); return; }
+    if (ret === false && !asked.length) { finish({ ok: false, error: messages.join(' / ') || '제출이 거부됐어요.' }); return; }
+    const started = Date.now();
+    const poll = () => {
+      if (done) return;
+      const said = messages.join(' / ');
+      if (/완료|제출|감사/.test(said)) { finish({ ok: true }); return; }
+      if (said && Date.now() - started > 3000) { finish({ ok: false, error: said }); return; }
+      if (Date.now() - started > 20000) { finish({ ok: false, error: said || '제출 응답이 없어요.' }); return; }
+      setTimeout(poll, 200);
+    };
     poll();
   });
 }

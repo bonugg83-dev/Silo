@@ -329,3 +329,4 @@ export function buildTocMessage(bookInfo, tocText) {
   return section('book', bookInfo) + section('toc_page_text', tocText)
     + '위 이미지들은 이 책의 차례 페이지들입니다(순서대로). 목차를 단계 표시와 함께 정리하세요.';
 }
+
