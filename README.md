@@ -13,7 +13,7 @@
 
 **태블릿(안드로이드)**: 같은 릴리스의 `Silo-<버전>.apk`를 태블릿에서 받아 설치합니다(처음 한 번 "출처를 알 수 없는 앱" 허용). 가로 화면 전용이고, 왼쪽은 마이픽, 오른쪽은 Silo 패널입니다. 0.4.2부터는 앱이 새 버전을 받아 두고 위쪽 줄에 설치 버튼을 띄웁니다(설치는 한 번 누름). 자세한 내용은 [`android/README.md`](android/README.md).
 
-**아이패드(사파리)**: 설치 앱 없이 [아이패드 안내 페이지](https://bonugg83-dev.github.io/Silo/ipad/)에서 한 번 준비합니다. 무료 사파리 확장 **Userscripts**에 Silo 스크립트(`site/ipad/silo.user.js`)를 넣거나 북마크를 하나 만들어 두면, 사파리에서 마이픽을 열 때 화면이 왼쪽 마이픽, 오른쪽 Silo 패널로 나뉩니다. 패널은 GitHub Pages에 올린 같은 앱 코드(`app/`)라 따로 업데이트할 필요가 없습니다. 구조: `site/ipad/shell.js`(마이픽 페이지 안에서 화면을 나누고, 사이트가 여는 창을 왼쪽 칸 탭으로 열고, 마이페이지의 `browserCheck`가 크롬이 아니면 "크롬만 지원" 창만 띄우는 것을 크롬처럼 편집 화면(`data-open-url`)을 열게 바꾸고, 패널 대신 편집 화면에서 함수를 실행), `site/ipad/panel-bridge.js`(패널 쪽 플랫폼 창구, 둘 사이는 postMessage). 사이트 빌드는 `scripts/build-site.mjs`, 흐름 테스트는 `tests/e2e-ipad.mjs`.
+**아이패드(사파리)**: 설치 앱 없이 [설치 웹사이트](https://bonugg83-dev.github.io/Silo/#install)의 **아이패드** 버튼(또는 [아이패드 안내 페이지](https://bonugg83-dev.github.io/Silo/ipad/))을 보고 한 번 준비합니다. 무료 사파리 확장 **Userscripts**에 Silo 스크립트(`site/ipad/silo.user.js`)를 넣어 두면, 사파리에서 마이픽을 열 때 화면이 왼쪽 마이픽, 오른쪽 Silo 패널로 나뉩니다. 패널은 GitHub Pages에 올린 같은 앱 코드(`app/`)라 따로 업데이트할 필요가 없습니다. 구조: `site/ipad/shell.js`(마이픽 페이지 안에서 화면을 나누고, 사이트가 여는 창을 왼쪽 칸 탭으로 열고, 마이페이지의 `browserCheck`가 크롬이 아니면 "크롬만 지원" 창만 띄우는 것을 크롬처럼 편집 화면(`data-open-url`)을 열게 바꾸고, 패널 대신 편집 화면에서 함수를 실행), `site/ipad/panel-bridge.js`(패널 쪽 플랫폼 창구, 둘 사이는 postMessage). 사이트 빌드는 `scripts/build-site.mjs`, 흐름 테스트는 `tests/e2e-ipad.mjs`.
 
 크롬 확장 프로그램으로는 더 이상 배포하지 않습니다.
 
