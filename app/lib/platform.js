@@ -25,6 +25,9 @@
 // run (없을 수 있음, 태블릿만): 교정이 도는 동안 앱을 내려도 멈추지 않게
 //   keep(true) 교정 시작 → 알림줄 "Silo 교정 중"     keep(false, 끝난 이유, 자동모드였나) 끝 → 앱을 내려 둔 상태면 "끝" 알림
 //   (자동 모드가 끝났으면 화면을 보고 있어도 소리·진동 알림)     note(글) → 알림줄 글을 "5/15 교정 중"처럼 바꿈
+// wake (없을 수 있음, 태블릿만): 평일 정해진 시각에 앱 켜기 (책 자동 가져오기)
+//   get() → {on, hour, minute, overlay}   set({on, hour, minute})   launched() → 알람으로 켜졌는지(한 번만 true)
+//   onWake.addListener(f) 앱이 떠 있는 동안 알람이 울리면
 // mypickCheck (없을 수 있음) → true|false: 마이픽 계정 확인(로그아웃·로그인해 보기)을 할지. 없으면 함.
 //   테스트에서만 false (가짜 마이픽 화면이 없는 테스트가 가입·로그인할 수 있게)
 // runtime.getURL(path) → 앱 안 파일 주소
@@ -52,7 +55,14 @@ function chromeForTests() {
   };
   // 마이픽 계정 확인: 테스트가 __testMypickCheck 를 켰을 때만
   const mypickCheck = () => c.storage.local.get('__testMypickCheck').then((r) => !!r.__testMypickCheck);
-  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault, mypickCheck };
+  // wake: 태블릿의 "평일 19시에 켜기" 흉내. __testWake 에 설정, __testWakeLaunched 가 있으면 알람으로 켜진 것
+  const wake = {
+    get: () => c.storage.local.get('__testWake').then((r) => ({ on: false, hour: 19, minute: 0, overlay: true, ...(r.__testWake || {}) })),
+    set: (o) => c.storage.local.set({ __testWake: { on: !!o?.on, hour: o?.hour ?? 19, minute: o?.minute ?? 0 } }),
+    launched: async () => { const r = await c.storage.local.get('__testWakeLaunched'); await c.storage.local.remove('__testWakeLaunched'); return !!r.__testWakeLaunched; },
+    onWake: { addListener() {} },
+  };
+  return { storage: c.storage, tabs: c.tabs, windows: c.windows, scripting: c.scripting, runtime: c.runtime, vault, mypickCheck, wake };
 }
 
 const platform = globalThis.siloPlatform || chromeForTests();
