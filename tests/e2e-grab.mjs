@@ -39,7 +39,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   if (url.pathname === '/making/book_list.html') {
     const lis = BOOKS.map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
     return page(`<div class="listTypeB"><ul>${lis}</ul></div>
-      <div class="layerPop" id="popDetail" style="display:none"></div><div class="layerPop" id="popPart" style="display:none"></div>
+      <div class="layerPop" id="popDetail" style="display:none;position:fixed;top:0;left:0"></div><div class="layerPop" id="popPart" style="display:none;position:fixed;top:0;left:0"></div>
       <script>
         window.AJ = { callAjax(u, data, cb) { fetch(u + '?idx=' + data.idx, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then((r) => r.text()).then(cb); } };
         function browserCheck(i) { layerOpen(i); }
