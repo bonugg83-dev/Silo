@@ -76,6 +76,7 @@
         <button type="button" class="site" data-cmd="reload" aria-label="새로고침">↻</button>
         <div id="silo-tabs" class="site"></div>
         <span id="silo-note"></span>
+        <button type="button" class="site" data-cmd="diag" aria-label="진단 정보 복사">진단</button>
         <button type="button" class="site" data-cmd="fit" id="silo-fit"></button>
         <button type="button" data-cmd="panel" id="silo-ptoggle">패널</button>
       </div>
@@ -156,6 +157,7 @@
         emit('updated', t.id, { status: 'loading' }, info(t));
         watchNext(t, w.document);
       });
+      w.document.addEventListener('click', (e) => openBookInstead(w, e), true);
       w.document.addEventListener('click', (e) => {
         const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!a) return;
@@ -200,6 +202,67 @@
       if (pop) pop.style.display = 'none';
       w.eval(open); // 사이트가 크롬에서 하는 일 그대로 (popupOpen('/mypage/make_book_view.html?…', 'pop_making', …))
     };
+  }
+
+  // 책 제목을 눌렀는데 사이트가 크롬 검사로 막는 경우(browserCheck 가 아닌 다른 모양이어도):
+  // 누른 곳의 onclick 이 크롬 검사·막는 창을 부르면, 그 줄(tr)에서 편집 화면을 여는 popupOpen(…make_book…)을 찾아 대신 실행.
+  // 찾는 곳: data-open-url, 그 줄의 HTML(주석으로 남겨 둔 크롬용 링크 포함)
+  const BLOCK_RE = /browserCheck|popBrowser|chrome|크롬/i;
+  function findOpenCall(el) {
+    const own = el.closest('[data-open-url]');
+    if (own) return own.getAttribute('data-open-url');
+    const row = el.closest('tr, li, .item, .bookItem') || el.parentElement;
+    if (!row) return '';
+    const tagged = row.querySelector('[data-open-url]');
+    if (tagged) return tagged.getAttribute('data-open-url');
+    const m = row.innerHTML.replace(/&amp;/g, '&').match(/popupOpen\(\s*(['"])[^'"]*make_book[^'"]*\1[^)]*\)/);
+    return m ? m[0] : '';
+  }
+  function openBookInstead(w, e) {
+    const el = e.target && e.target.closest ? e.target.closest('[onclick], a[href^="javascript"]') : null;
+    if (!el) return;
+    const code = (el.getAttribute('onclick') || '') + ' ' + (el.getAttribute('href') || '');
+    if (!BLOCK_RE.test(code) || /popupOpen\(/.test(code)) return;
+    const call = findOpenCall(el);
+    if (!call) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const pop = w.document.getElementById('popBrowser');
+    if (pop) pop.style.display = 'none';
+    w.eval(call);
+  }
+
+  // 진단: 사파리에서 마이픽이 어떻게 생겼는지(책 목록 링크, 크롬 검사 함수)를 복사해 채팅에 붙여 넣게
+  function diagnostics() {
+    const lines = [`Silo 아이패드 웹 · ${navigator.userAgent}`, `열린 창: ${[...tabs.values()].map((t) => `${tabTitle(t)} ${readUrl(t)}`).join(' | ')}`];
+    const t = tabs.get(shown);
+    try {
+      const w = t.frame.contentWindow;
+      const d = w.document;
+      lines.push(`보이는 창: ${w.location.href}`, `browserCheck: ${typeof w.browserCheck === 'function' ? String(w.browserCheck).slice(0, 600) : '없음'}`);
+      const pop = d.getElementById('popBrowser');
+      lines.push(`popBrowser: ${pop ? getComputedStyle(pop).display : '없음'}`);
+      const links = [...d.querySelectorAll('[onclick], a[href^="javascript"]')]
+        .filter((el) => /browserCheck|popupOpen|popBrowser|make_book|chrome|크롬/i.test((el.getAttribute('onclick') || '') + (el.getAttribute('href') || '')))
+        .slice(0, 5);
+      lines.push(`책 링크 ${links.length}개`);
+      for (const el of links) lines.push('---', (el.closest('td, li') || el).outerHTML.replace(/\s+/g, ' ').slice(0, 900));
+    } catch (err) { lines.push(`읽기 실패: ${err.message}`); }
+    return lines.join('\n');
+  }
+  function copyText(text) {
+    const done = () => toast('진단 정보를 복사했어요. 채팅에 붙여 넣어 주세요.', 5000);
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:5%;top:15%;width:90%;height:60%;z-index:9;font:12px monospace';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch {}
+      if (ok) { ta.remove(); done(); } else { toast('글을 길게 눌러 전체 선택 후 복사해 주세요. 바깥을 누르면 닫혀요.', 8000); ta.addEventListener('blur', () => ta.remove()); }
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
   }
 
   function openFromSite(opener, url, name) {
@@ -281,6 +344,7 @@
     const t = tabs.get(shown);
     if (cmd === 'back') { try { t.frame.contentWindow.history.back(); } catch {} }
     if (cmd === 'reload') { try { t.frame.contentWindow.location.reload(); } catch { t.frame.src = t.url; } }
+    if (cmd === 'diag') copyText(diagnostics());
     if (cmd === 'fit') { prefs.fit = !prefs.fit; savePrefs(); sizeFrames(); }
     if (cmd === 'panel') { root.classList.toggle('nopanel'); requestAnimationFrame(sizeFrames); }
   });
