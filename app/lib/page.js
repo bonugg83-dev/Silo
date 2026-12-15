@@ -471,7 +471,9 @@ export async function pageClaimBook(idx) {
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const wait = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await nap(200); } return null; };
   const say = (b) => [b.textContent, b.value, b.title, b.alt].filter(Boolean).join('').replace(/\s+/g, '');
-  const shown = (el) => !!el && el.offsetParent !== null && el.textContent.trim() !== '';
+  // 마이픽 팝업(#popDetail·#popPart)은 position: fixed 라 offsetParent 가 늘 null: 화면에 그려졌는지(getClientRects)와 display 로 본다
+  // (0.5.14까지 offsetParent 로 봐서 상세 창이 떠 있어도 "제작 참여하기 버튼을 못 찾았어요"가 났다)
+  const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none' && el.textContent.trim() !== '';
   const clickables = (root) => [...root.querySelectorAll('a, button, input[type="button"], input[type="submit"], [onclick]')];
   if (typeof window.layerOpen !== 'function') return { ok: false, error: '입력자원봉사 목록 화면이 아니에요.' };
   window.layerOpen(idx);
