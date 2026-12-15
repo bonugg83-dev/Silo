@@ -3,7 +3,6 @@ import { applyRules } from './lib/rules.js';
 import { diffWords, disagreements } from './lib/diff.js';
 import {
   buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
-  REVIEW_SYSTEM_PROMPT, REVIEW_SCHEMA, buildReviewMessage,
 } from './lib/prompt.js';
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
@@ -2402,8 +2401,8 @@ async function save(mode, { reviewed = true } = {}) {
 }
 
 // ---------- 자동 모드 ----------
-// AI 검수 후 자동 제출 (기기에 계정별로: local "autoSubmit:<pid>"). 켜져 있으면 자동 모드가 쪽마다 멈추지 않고 끝까지 간 뒤
-// 남은 검수 쪽을 AI가 보고, 큰 문제(serious)가 하나도 없을 때만 saveGo('complete')로 제출한다 (사용자 결정 2026-12-15).
+// 자동 제출 (기기에 계정별로: local "autoSubmit:<pid>"). 켜져 있으면 자동 모드가 쪽마다 멈추지 않고 끝까지 간 뒤
+// 간격을 기다렸다 saveGo('complete')로 제출한다 (사용자 결정 2026-12-15).
 let submitAfter = false;
 const autoSubmitKey = () => `autoSubmit:${pid()}`;
 async function autoSubmitOn() {
@@ -2418,58 +2417,17 @@ function pickSubmitWaitSec() {
 }
 
 /**
- * 마지막 쪽까지 끝난 뒤: 빨강(꼭 볼 쪽)만 AI가 원본과 비교해 보고(노랑은 표시만), 결과와 상관없이 제출한다.
- * 이 앱이 표·그림까지 다 넣으면 작은 오류가 있어도 합격이라, 제출은 무조건 (사용자 2026-12-15).
- * AI가 고칠 곳이 있다고 한 쪽은 검수 창에 이유를 남긴다. 제출은 쪽 넘김 간격(없으면 15분 안팎)을 기다린 뒤.
+ * 마지막 쪽까지 끝난 뒤: 쪽 넘김 간격(없으면 15분 안팎)을 기다렸다가 제출한다.
+ * 따로 AI 검수는 하지 않는다: 교정 때 같은 AI가 1차·2차로 이미 봤고, 빨강은 그 AI도 확신하지 못한 곳이라
+ * 다시 읽혀도 나아지지 않음. 이 앱이 표·그림까지 다 넣으면 작은 오류가 있어도 합격이라 제출은 무조건 (사용자 2026-12-15).
  */
-async function aiReviewAndSubmit(bookIdx) {
+async function submitAfterWait(bookIdx) {
   const head = $('progress').textContent;
-  const book = await getBook(bookIdx);
-  const list = sortReview(book.pages).filter((x) => x.tier === 1);
   const tab = await getEditorTab();
-  const flagged = [];
-  for (const [i, { n }] of list.entries()) {
-    if (!autoRunning) return;
-    showStepLine(`AI 검수 중 (${i + 1}/${list.length}, ${n}쪽)`);
-    const rec = (await getBook(bookIdx)).pages[n];
-    if (!rec) continue;
-    let verdict = 'serious';
-    let reason = '';
-    try {
-      const o = await runInPage(tab.id, pageFetchOriginal, [bookIdx, n]);
-      if (!o?.ok) throw new Error(`원본 이미지를 가져오지 못했어요 (${o?.error || ''})`);
-      const img = await downscaleImage(o.dataUrl, 2000);
-      abort = new AbortController();
-      const r = await withAi(async (ai) => {
-        const x = await callClaude({
-          apiKey: ai.key, model: ai.model, effort: settings.effort, signal: abort.signal,
-          images: [img.dataUrl], userText: buildReviewMessage(n, rec.text, rec.issues),
-          system: REVIEW_SYSTEM_PROMPT, schema: REVIEW_SCHEMA,
-        });
-        addCost(estimateCostUsd(ai.model, x.usage));
-        return x;
-      });
-      verdict = r.result.verdict;
-      reason = String(r.result.reason || '');
-    } catch (e) {
-      if (e.name === 'AbortError') return;
-      reason = `AI 검수를 하지 못했어요: ${e.message}`;
-    }
-    const b = await getBook(bookIdx);
-    if (b.pages[n]) {
-      b.pages[n].aiReview = { verdict, reason, at: Date.now() };
-      if (verdict !== 'serious') b.pages[n].reviewed = true;
-      await putBook(bookIdx, b);
-      updateReviewBadge(b);
-    }
-    if (verdict === 'serious') flagged.push(`${n}쪽`);
-  }
-  restoreBox();
   if (!autoRunning) return;
   const waitSec = pickSubmitWaitSec();
-  const reviewed = list.length ? ` AI 검수 ${list.length}쪽${flagged.length ? `(고칠 곳: ${flagged.join(', ')})` : ''}.` : '';
-  setProgress(`${head}${reviewed} ${Math.round(waitSec / 60) || 1}분쯤 뒤 제출해요.`);
-  if (!(await waitPace(Date.now(), waitSec))) { setProgress(`${head}${reviewed} 제출 전에 멈췄어요. 편집 화면에서 직접 제출해 주세요.`); return; }
+  setProgress(`${head} ${Math.round(waitSec / 60) || 1}분쯤 뒤 제출해요.`);
+  if (!(await waitPace(Date.now(), waitSec))) { setProgress(`${head} 제출 전에 멈췄어요. 편집 화면에서 직접 제출해 주세요.`); return; }
   showStepLine('제출하는 중');
   const r = await runInPage(tab.id, pageSubmit).catch(() => ({ ok: true, navigating: true })); // 제출되며 쪽이 넘어가면 답이 끊김
   restoreBox();
@@ -2478,17 +2436,17 @@ async function aiReviewAndSubmit(bookIdx) {
     const b = await getBook(bookIdx);
     b.submittedAt = Date.now();
     await putBook(bookIdx, b);
-    setProgress(`${head}${reviewed} 제출했어요.`);
+    setProgress(`${head} 제출했어요.`);
   } else {
-    setProgress(`${head}${reviewed} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
+    setProgress(`${head} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
   }
 }
 if ($('autoSubmit')) {
   $('autoSubmit').addEventListener('change', async () => {
     const on = $('autoSubmit').checked;
     if (on && !(await ask({
-      title: 'AI 검수 후 자동 제출을 켤까요?',
-      body: '자동 모드가 마지막 쪽까지 끝나면 꼭 볼 쪽(빨강)을 AI가 검수하고, 쪽 넘김 간격(꺼져 있으면 15분 안팎)을 기다린 뒤 "제출하기"까지 눌러요. AI가 고칠 곳을 찾아도 제출해요. 제출은 되돌릴 수 없어요.',
+      title: '끝나면 자동 제출을 켤까요?',
+      body: '자동 모드가 마지막 쪽까지 끝나면 쪽 넘김 간격(꺼져 있으면 15분 안팎)을 기다린 뒤 "제출하기"까지 눌러요. 검수할 쪽이 남아 있어도 제출해요. 제출은 되돌릴 수 없어요.',
       ok: '켜기',
     }))) { $('autoSubmit').checked = false; return; }
     if (!pid()) return;
@@ -2608,7 +2566,7 @@ async function autoLoop() {
     if (!r.moved) {
       const linked = await linkFootnotes(r.info.bookIdx);
       setProgress(`마지막 쪽(${r.info.currPage}쪽)까지 저장했어요.${linked}`);
-      if (submitAfter && autoRunning) await aiReviewAndSubmit(r.info.bookIdx);
+      if (submitAfter && autoRunning) await submitAfterWait(r.info.bookIdx);
       break;
     }
   }
@@ -3146,7 +3104,7 @@ async function renderReview() {
     main.append(top);
     // 가장 중요한 문제(빨강 먼저) 한 줄, 나머지는 "이유 N개 더 보기"를 누르면 그 자리에 펼쳐진다
     const iss = [...(rec.issues || [])].sort((x, y) => (x.cls === 'review' ? 0 : 1) - (y.cls === 'review' ? 0 : 1));
-    const msgs = [...(rec.aiReview ? [`AI 검수(${{ ok: '문제 없음', minor: '사소함', serious: '고칠 곳 있음' }[rec.aiReview.verdict] || rec.aiReview.verdict}): ${rec.aiReview.reason}`] : []), ...iss.map((it) => tidyMessage(it.text))];
+    const msgs = iss.map((it) => tidyMessage(it.text));
     if (msgs.length) {
       const open = rvExpanded.has(n);
       const ul = document.createElement('ul');

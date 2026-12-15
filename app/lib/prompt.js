@@ -330,24 +330,3 @@ export function buildTocMessage(bookInfo, tocText) {
     + '위 이미지들은 이 책의 차례 페이지들입니다(순서대로). 목차를 단계 표시와 함께 정리하세요.';
 }
 
-// ---------- AI 검수 (자동 모드가 마지막 쪽까지 끝난 뒤, 제출 전에) ----------
-export const REVIEW_SYSTEM_PROMPT = `당신은 실로암시각장애인복지관 "마이픽" 전자도서 제작 봉사의 최종 검수자입니다. 교정이 끝난 한 쪽의 원본 이미지, 편집기에 들어간 글, 교정 도구가 남긴 확인 표시를 봅니다.
-판단(verdict):
-- ok: 글이 원본과 맞고, 확인 표시는 실제 문제가 아니었다.
-- minor: 띄어쓰기·부호 같은 사소한 차이만 있다.
-- serious: 사람이 고쳐야 할 큰 오류가 있다(본문 문장이 통째로 빠짐, 잘못 읽은 낱말이 여럿, 제목·각주 형식이 크게 틀림).
-각주·표·그림 속 글자가 OCR과 다르게 들어가거나 따로 처리된 것은 오류가 아닙니다. reason에는 근거를 한국어로 한두 문장으로 씁니다(문제가 있으면 어느 구절인지).`;
-export const REVIEW_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['verdict', 'reason'],
-  properties: {
-    verdict: { type: 'string', enum: ['ok', 'minor', 'serious'] },
-    reason: { type: 'string' },
-  },
-};
-/** AI 검수 질문: 쪽 번호, 편집기에 들어간 글, 교정 도구의 확인 표시 */
-export function buildReviewMessage(page, text, issues) {
-  const list = (issues || []).map((it) => `- ${it.cls === 'review' ? '[꼭 볼 것]' : '[참고]'} ${it.text}${it.quote ? ` (위치: “${it.quote}”)` : ''}`).join('\n');
-  return `${page}쪽입니다. 이미지가 원본입니다.\n\n교정 도구의 확인 표시:\n${list || '(없음)'}\n\n편집기에 들어간 글:\n<<<\n${text || ''}\n>>>\n\n이 쪽을 그대로 제출해도 되는지 판단해 주세요.`;
-}

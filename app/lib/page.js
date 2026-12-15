@@ -1,8 +1,8 @@
 // 마이픽 편집 화면(make_book.html)에서 실행되는 함수들.
 // chrome.scripting.executeScript({ world: 'MAIN', func }) 로 주입되므로
 // 각 함수는 바깥 변수를 쓰지 않는 독립 함수여야 한다.
-// saveGo('complete')(최종 제출)는 pageSubmit 에서만 부른다: 사용자가 설정에서 "AI 검수 후 자동 제출"을 켰고,
-// 자동 모드가 마지막 쪽까지 끝나고 AI 검수에서 큰 문제가 없을 때만 (sidepanel.js aiReviewAndSubmit).
+// saveGo('complete')(최종 제출)는 pageSubmit 에서만 부른다: 사용자가 설정에서 "끝나면 자동 제출"을 켰고,
+// 자동 모드가 마지막 쪽까지 끝난 뒤 쪽 넘김 간격을 기다린 다음에만 (sidepanel.js submitAfterWait).
 
 /** 현재 쪽의 정보를 읽는다. */
 export function pageRead() {
@@ -259,7 +259,7 @@ export function pageSave(mode) {
 
 /**
  * 최종 제출: 사이트의 saveGo('complete'). 확인 창(confirm)은 "예"로 답하고, 알림창(alert) 글은 모아서 돌려준다.
- * 쪽이 넘어가면(제출되어 다른 화면으로) navigating. 사용자가 켠 "AI 검수 후 자동 제출"에서만 부른다.
+ * 쪽이 넘어가면(제출되어 다른 화면으로) navigating. 사용자가 켠 "끝나면 자동 제출"에서만 부른다.
  */
 export function pageSubmit() {
   return new Promise((resolve) => {
