@@ -36,6 +36,16 @@ test('표: 표마다 빨간 표시(제목 줄 또는 이어진 표의 첫 줄)',
   assert.equal(tableFlags('[표] 글로만 된 표\n• 우울증\n[표 끝]').length, 0, '@@t 없는 글 표는 표시 안 함');
 });
 
+test('표: 칸을 " | "로 나눈 표는 자동으로 그려지므로 표시 없음, 칸 수가 다르면 빨간 표시', () => {
+  assert.equal(tableFlags('[표 1]\n@@t\n가 | 나\n다 | 라\nt@@\n[표 끝]').length, 0);
+  const f = tableFlags('[표 1]\n@@t\n가 | 나 | 다\n라 | 마\nt@@\n[표 끝]');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].needs_review, true);
+  assert.match(f[0].message, /칸 수/);
+  // 한 줄이라도 칸 구분이 없으면 예전처럼 직접 그리기
+  assert.match(tableFlags('@@t\n가 | 나\n다 라\nt@@')[0].message, /표 그리기 필요/);
+});
+
 test('첨자 제작자 주: 배정 범위에서 한 번만', () => {
   assert.ok(hasSubscriptNote(`${SUBSCRIPT_NOTE}\nx^10`));
   assert.ok(!hasSubscriptNote('x^10'));
