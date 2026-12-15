@@ -1,4 +1,5 @@
 // 편집기 데이터(“줄<br>\n줄”)와 일반 텍스트 사이 변환, 이미지 크기 줄이기.
+import { tablesToLines } from './tables.js';
 
 const ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'",
@@ -37,6 +38,8 @@ export function displayText(s) {
 export function editorHtmlToText(html) {
   let s = String(html ?? '').replace(/\r\n?/g, '\n');
   s = s.replace(/\n/g, '');
+  // 표는 행마다 "칸 | 칸" 한 줄로 (편집기에 다시 넣을 때 표로 그려짐)
+  s = tablesToLines(s);
   s = s.replace(/<br\s*\/?>/gi, '\n');
   // 문단·그림 경계는 줄 하나로 (여러 겹이어도 빈 줄을 만들지 않음)
   s = s.replace(/<\/?(p|div|li|h[1-6]|tr|figcaption|figure)\b[^>]*>/gi, '\u0001');

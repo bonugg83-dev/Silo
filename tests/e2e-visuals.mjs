@@ -25,6 +25,7 @@ const TEXT = [
   '가운데 본문',
   '[사진] 나 사진', '@@i', '나 설명', '[사진 끝]',
   '끝 본문',
+  '[표 1] 가 표', '@@t', '가 | 나', '다 | --', 't@@', '[표 끝]',
 ].join('\n');
 const RESULT = {
   text: TEXT, page_number: String(PAGE), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false,
@@ -169,6 +170,9 @@ assert.ok(uploads[1].at - uploads[0].at >= 1000, `앞 그림을 올리고 1초�
 const data1 = await editor.evaluate(() => CKEDITOR.instances.content.getData());
 assert.ok(data1.includes('<p>[그림] 가 그림</p><p>@@i</p><figure class="image">') && data1.includes('<figcaption>가 설명</figcaption>'));
 assert.ok(data1.includes('<p>[사진] 나 사진</p><p>@@i</p><figure class="image">') && data1.includes('<figcaption>나 설명</figcaption>'));
+// 표는 @@t·t@@ 사이에 편집기 표로 그려 넣고, 빨간 표시는 없음
+assert.ok(data1.includes('<p>@@t</p><table border="1" cellpadding="1" cellspacing="1" style="width:500px"><tbody><tr><td>가</td><td>나</td></tr><tr><td>다</td><td>--</td></tr></tbody></table><p>t@@</p>'), data1);
+assert.ok(!/표 그리기/.test(await panel.textContent('#why')), '그린 표에는 빨간 표시 없음');
 
 // 2. 예전 버전이 넣은 쪽 (두 그림이 같은 파일 = 뒤 그림): 다시 교정하면 앞 그림만 다시 잘라 올리고 뒤 그림은 그대로 씀
 const legacy = '23584_45_1700000000.png';

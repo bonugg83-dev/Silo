@@ -15,6 +15,7 @@ import {
 import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/convert.js';
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
+import { parseTables } from './lib/tables.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
 import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
@@ -1810,7 +1811,7 @@ async function analyze() {
         noteLines.push(pk.changes.slice(0, 3).join(', ') + (pk.changes.length > 3 ? ` 외 ${pk.changes.length - 3}곳` : ''));
       }
     }
-    // 표는 봉사자가 직접 그린다: 표마다 빨간 표시
+    // 표: 칸을 나눈 표는 넣을 때 편집기 표로 그려진다. 그릴 수 없거나 칸 수가 다른 표만 빨간 표시
     extraFlags.push(...tableFlags(checked.text));
 
     // 누락 경보 (프로그램 검사)
@@ -2334,6 +2335,9 @@ async function applyToEditor({ reviewed = true } = {}) {
   if (!r?.ok) throw new Error('편집기에 넣지 못했어요: ' + (r?.error || ''));
   const gotFig = (String(r.data).match(/<figure/gi) || []).length;
   if (gotFig < expectFig) throw new Error(`그림 ${expectFig}개 중 ${gotFig}개만 편집기에 들어갔어요. 편집기를 확인해 주세요.`);
+  const expectTable = parseTables(text).filter((t) => t.ok).length;
+  const gotTable = (String(r.data).match(/<table/gi) || []).length;
+  if (gotTable < expectTable) throw new Error(`표 ${expectTable}개 중 ${gotTable}개만 편집기에 들어갔어요. 편집기를 확인해 주세요.`);
   renderOutputView();
 
   const book = await getBook(info.bookIdx);

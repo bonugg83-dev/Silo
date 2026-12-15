@@ -1,4 +1,5 @@
 // 시각자료(그림/사진/그래프/도표/지도) 블록 처리와 이미지 자르기.
+import { parseTables, tableHtml } from './tables.js';
 
 export const IMAGE_KINDS = ['그림', '사진', '그래프', '도표', '지도'];
 const START_RE = /^\[(그림|사진|그래프|도표|지도)(?![ ]*끝\])[^\]\n]*\](.*)$/; // [그림] 제목, [그림 2-4], [그림 제목] 모두
@@ -39,12 +40,13 @@ export function figureHtml(block, fig) {
 
 /**
  * 텍스트 → 편집기 데이터. 일반 줄은 사이트 형식대로 <br>로 잇고,
- * 이미지가 준비된 시각자료 블록은 <figure> HTML로 바꾼다.
+ * 이미지가 준비된 시각자료 블록은 <figure> HTML로, 칸을 " | "로 나눈 표(@@t … t@@)는 편집기 표로 바꾼다.
  * @param {(null|{src: string, width: number})[]} figures 블록 순서대로
  */
 export function buildEditorData(text, figures = []) {
   const lines = String(text ?? '').split('\n');
   const blocks = parseVisualBlocks(text);
+  const tables = new Map(parseTables(text).filter((t) => t.ok).map((t) => [t.start, t]));
   const parts = [];
   let buf = [];
   const flush = () => {
@@ -64,6 +66,13 @@ export function buildEditorData(text, figures = []) {
         continue;
       }
       b++;
+    }
+    const table = tables.get(i);
+    if (table) {
+      flush();
+      parts.push(tableHtml(table.rows));
+      i = table.end;
+      continue;
     }
     buf.push(lines[i]);
   }
