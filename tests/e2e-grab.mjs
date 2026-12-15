@@ -102,7 +102,7 @@ const saved = Object.entries(st).find(([k, v]) => k.startsWith('settings') && v 
 assert.equal(saved?.[1].autoGrab, false, '한 권 가져오면 꺼짐');
 assert.equal(await panel.isChecked('#autoGrab'), false);
 
-// 평일 19시에 켜기 (태블릿): 자동로그인으로 저장한 계정이어야 켤 수 있음
+// 평일 정해진 시각에 켜기 (태블릿, 시각은 고름): 자동로그인으로 저장한 계정이어야 켤 수 있음
 assert.ok(await panel.isVisible('#wakeGrab'), '태블릿(wake 있음)이면 19시 켜기 칸이 보임');
 await panel.click('#wakeGrab');
 await panel.waitForFunction(() => /자동로그인을 켜 주세요/.test(document.querySelector('#advancedMsg').textContent));
@@ -113,10 +113,16 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
+assert.equal(await panel.inputValue('#wakeTime'), '19:00', '기본 19시');
+await panel.fill('#wakeTime', '17:30');
 await panel.click('#wakeGrab');
-await panel.waitForFunction(() => /평일 19시에 Silo를 켜서/.test(document.querySelector('#advancedMsg').textContent));
+await panel.waitForFunction(() => /평일 17:30에 Silo를 켜서/.test(document.querySelector('#advancedMsg').textContent));
 let w = await panel.evaluate(() => chrome.storage.local.get(['__testWake', 'wakeGrab']));
-assert.equal(w.__testWake.on, true);
+assert.deepEqual([w.__testWake.on, w.__testWake.hour, w.__testWake.minute], [true, 17, 30], '고른 시각으로 알람');
+await panel.fill('#wakeTime', '18:05');
+await panel.dispatchEvent('#wakeTime', 'change');
+await panel.waitForFunction(() => /18:05에 켜도록 바꿨어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.deepEqual(await panel.evaluate(() => chrome.storage.local.get('__testWake').then((r) => [r.__testWake.hour, r.__testWake.minute])), [18, 5], '켜 둔 채 시각만 바꿈');
 assert.equal(w.wakeGrab.account, 'grabber');
 
 // 알람으로 켜짐: 로그인이 풀려 있어도 저장한 계정으로 로그인하고 책 가져오기를 켬
@@ -125,6 +131,20 @@ await panel.reload();
 await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
 const st2 = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(Object.entries(st2).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v)?.[1].autoGrab, true, '알람으로 켜지면 가져오기가 켜짐');
+
+// 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
+const notes = await panel.evaluate(async () => {
+  const { PATCH_NOTES } = await import('./lib/patchnotes.js');
+  const count = () => document.querySelectorAll('#notesList section').length;
+  window.__siloOpenNotes();
+  const a = [count(), !!document.querySelector('#btnNotesMore')];
+  document.querySelector('#btnNotesMore').click();
+  const b = count();
+  document.querySelector('#btnNotesOk').click();
+  return { a, b, total: PATCH_NOTES.length };
+});
+assert.deepEqual(notes.a, [3, true]);
+assert.equal(notes.b, notes.total, '이전 버전 보기를 누르면 다 보임');
 
 assert.deepEqual(errors, []);
 console.log('통과: 책 자동 가져오기', claims, await panel.textContent('#progress'));

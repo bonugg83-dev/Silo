@@ -166,6 +166,8 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
   settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 30~55초
+  // 책 자동 가져오기는 이 기기·이 계정에서 켰을 때만 (다른 계정이나 다른 기기에서 켠 것이 따라오지 않게)
+  settings.autoGrab = !!(await platform.storage.local.get(grabOnKey(p.id)))[grabOnKey(p.id)];
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
@@ -936,9 +938,10 @@ async function loadSettings() {
   settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
+const grabOnKey = (id) => `grabOn:${id}`;
 async function persist() {
   settings = applyTier(settings, myTier());
-  await platform.storage.local.set({ settings });
+  await platform.storage.local.set({ settings, ...(me()?.id ? { [grabOnKey(me().id)]: !!settings.autoGrab } : {}) });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
 const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 Claude 키나 Gemini 키를 넣어 주세요.');
@@ -2811,24 +2814,37 @@ $('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
 
 // 패치노트: 업데이트 뒤 처음 켤 때 한 번, 위쪽 막대의 패치노트 버튼(앱이 __siloOpenNotes 호출)으로 언제든
-function renderNotes() {
+const verNum = (v) => String(v || '0').split('.').reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+const NOTES_SHOWN = 3; // 패치노트 버튼: 최근 3개 버전만, 나머지는 "이전 버전 보기"로
+/** since 가 있으면 그 버전보다 새 것만 (업데이트 뒤 처음 켤 때: 새로 바뀐 것만) */
+function renderNotes(since = null) {
   const box = $('notesList');
   box.replaceChildren();
-  for (const n of PATCH_NOTES) {
+  const list = since ? PATCH_NOTES.filter((n) => verNum(n.version) > verNum(since)) : PATCH_NOTES;
+  const section = (n) => {
     const sec = document.createElement('section');
     const h = document.createElement('h3');
     h.append(`Silo ${n.version}`, Object.assign(document.createElement('span'), { className: 'note', textContent: n.date }));
     const ul = document.createElement('ul');
     for (const t of n.items) ul.append(Object.assign(document.createElement('li'), { textContent: t }));
     sec.append(h, ul);
-    box.append(sec);
+    return sec;
+  };
+  const first = since ? list : list.slice(0, NOTES_SHOWN);
+  for (const n of first) box.append(section(n));
+  const rest = since ? [] : list.slice(NOTES_SHOWN);
+  if (rest.length) {
+    const more = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: `이전 버전 보기 (${rest.length}개)` });
+    more.id = 'btnNotesMore';
+    more.addEventListener('click', () => { more.remove(); for (const n of rest) box.append(section(n)); });
+    box.append(more);
   }
 }
-function openNotes() {
-  renderNotes();
+function openNotes(since = null) {
+  renderNotes(typeof since === 'string' ? since : null);
   openOverlay('patchNotes');
 }
-window.__siloOpenNotes = openNotes;
+window.__siloOpenNotes = () => openNotes();
 $('btnCloseNotes').addEventListener('click', () => closeOverlay('patchNotes'));
 $('btnNotesOk').addEventListener('click', () => closeOverlay('patchNotes'));
 let notesChecked = false;
@@ -2844,7 +2860,7 @@ async function maybeShowNotes() {
   // 시작 모션과 로그인 뒤 배치가 끝난 다음에
   await new Promise((r) => { const t = () => (document.body.classList.contains('splashing') ? setTimeout(t, 300) : r()); t(); });
   await new Promise((r) => setTimeout(r, 1200));
-  if (unlocked && !document.body.classList.contains('auth-open')) openNotes();
+  if (unlocked && !document.body.classList.contains('auth-open')) openNotes(notesSeen || null); // 지난번에 본 버전 뒤로 바뀐 것만
 }
 $('btnSaveGKey').addEventListener('click', setGeminiKey);
 $('gKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGeminiKey(); });
@@ -3352,7 +3368,7 @@ $('btnFeedback').addEventListener('click', async () => {
 // 확인 간격은 grabDelayMs (평일 18시 전후 20초).
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '' };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', fastUntil: 0 };
 function paintGrab(text) {
   if (text != null) grab.line = text;
   const on = !!(unlocked && settings.autoGrab);
@@ -3370,7 +3386,7 @@ async function grabTick() {
   if (grab.busy || !unlocked || !settings.autoGrab) return;
   grab.busy = true;
   try { await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message}`); } finally { grab.busy = false; }
-  if (unlocked && settings.autoGrab) grabSchedule(grabDelayMs());
+  if (unlocked && settings.autoGrab) grabSchedule(Date.now() < grab.fastUntil ? Math.min(grabDelayMs(), 20000) : grabDelayMs());
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 function waitTabComplete(tabId, ms) {
@@ -3436,22 +3452,30 @@ async function grabOnce() {
 }
 
 
-// ---------- 평일 19시에 Silo 켜기 (태블릿만: platform.wake, android WakeAlarm.kt) ----------
+// ---------- 평일 정해진 시각(기본 19시)에 Silo 켜기 (태블릿만: platform.wake, android WakeAlarm.kt) ----------
 // 기기에 하나: local "wakeGrab" = {account: 켠 계정 아이디}. 켜려면 그 계정이 이 기기에 자동로그인으로 저장돼 있어야 함.
 // 알람으로 켜지면: 로그인이 풀려 있으면 그 계정으로 자동 로그인 → 그 계정의 책 가져오기를 켬.
 const WAKE_KEY = 'wakeGrab';
+/** 켜는 시각 칸 → {hour, minute} (비어 있으면 19:00) */
+function wakeTimeValue() {
+  const m = /^(\d{1,2}):(\d{2})/.exec($('wakeTime').value || '');
+  return m ? { hour: Math.min(23, Number(m[1])), minute: Math.min(59, Number(m[2])) } : { hour: 19, minute: 0 };
+}
 async function paintWake() {
   const w = platform.wake;
   $('wakeRow').classList.toggle('hidden', !w);
   if (!w) return;
   const [st, { [WAKE_KEY]: info }] = await Promise.all([w.get().catch(() => ({})), platform.storage.local.get(WAKE_KEY)]);
   $('wakeGrab').checked = !!st.on;
+  if (document.activeElement !== $('wakeTime')) $('wakeTime').value = `${String(st.hour ?? 19).padStart(2, '0')}:${String(st.minute ?? 0).padStart(2, '0')}`;
   const mine = !info?.account || info.account === me()?.name;
   $('wakeInfo').textContent = st.on && !mine
     ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
     : st.on && st.overlay === false
       ? '"다른 앱 위에 표시"가 꺼져 있으면 화면이 안 켜질 수 있어요. 안드로이드 설정 → 앱 → Silo에서 켜 주세요.'
-      : '태블릿을 충전기에 꽂아 두세요. 19시에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
+      : st.on
+        ? `평일 ${$('wakeTime').value}에 Silo가 켜져서 이 계정으로 로그인하고 책 가져오기를 켜요. 태블릿을 충전기에 꽂아 두세요.`
+        : '태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
 }
 if (platform.wake) {
   $('wakeGrab').addEventListener('change', async () => {
@@ -3461,10 +3485,17 @@ if (platform.wake) {
       msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 19시에 켜질 때 그 정보로 로그인해요.');
       return;
     }
-    await platform.wake.set({ on, hour: 19, minute: 0 });
+    await platform.wake.set({ on, ...wakeTimeValue() });
     if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
     else await platform.storage.local.remove(WAKE_KEY);
-    msg('advancedMsg', on ? '평일 19시에 Silo를 켜서 책을 가져올게요.' : '19시에 켜기를 껐어요.');
+    msg('advancedMsg', on ? `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.` : '정한 시각에 켜기를 껐어요.');
+    paintWake();
+  });
+  $('wakeTime').addEventListener('change', async () => {
+    const st = await platform.wake.get().catch(() => ({}));
+    if (!st.on) { paintWake(); return; }
+    await platform.wake.set({ on: true, ...wakeTimeValue() });
+    msg('advancedMsg', `평일 ${$('wakeTime').value}에 켜도록 바꿨어요.`);
     paintWake();
   });
   const onWake = async () => {
@@ -3480,6 +3511,7 @@ if (platform.wake) {
     }
     if (!unlocked || me()?.name !== info.account) return;
     if (!settings.autoGrab) { settings.autoGrab = true; await persist(); fillForms(); }
+    grab.fastUntil = Date.now() + 60 * 60 * 1000; // 알람으로 켜진 뒤 1시간은 20초마다 (정한 시각이 18~20시가 아니어도)
     grabSchedule();
   };
   platform.wake.onWake.addListener(() => { platform.wake.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });

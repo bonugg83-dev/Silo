@@ -76,3 +76,8 @@ test('확인 간격: 평일 18시 전후는 20초, 저녁은 1분, 그 밖은 5�
   assert.equal(grabDelayMs(kst('2026-12-15T10:00:00')), 300000);
   assert.equal(grabDelayMs(kst('2026-12-19T18:03:00')), 300000); // 토요일
 });
+
+test('책 자동 가져오기 스위치는 계정 서버에 올리지 않음 (기기마다 따로)', async () => {
+  const { pickSettings } = await import('../app/lib/cloud.js');
+  assert.equal('autoGrab' in pickSettings({ autoGrab: true, verify: true }), false);
+});
