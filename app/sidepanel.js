@@ -2814,24 +2814,37 @@ $('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
 
 // 패치노트: 업데이트 뒤 처음 켤 때 한 번, 위쪽 막대의 패치노트 버튼(앱이 __siloOpenNotes 호출)으로 언제든
-function renderNotes() {
+const verNum = (v) => String(v || '0').split('.').reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+const NOTES_SHOWN = 3; // 패치노트 버튼: 최근 3개 버전만, 나머지는 "이전 버전 보기"로
+/** since 가 있으면 그 버전보다 새 것만 (업데이트 뒤 처음 켤 때: 새로 바뀐 것만) */
+function renderNotes(since = null) {
   const box = $('notesList');
   box.replaceChildren();
-  for (const n of PATCH_NOTES) {
+  const list = since ? PATCH_NOTES.filter((n) => verNum(n.version) > verNum(since)) : PATCH_NOTES;
+  const section = (n) => {
     const sec = document.createElement('section');
     const h = document.createElement('h3');
     h.append(`Silo ${n.version}`, Object.assign(document.createElement('span'), { className: 'note', textContent: n.date }));
     const ul = document.createElement('ul');
     for (const t of n.items) ul.append(Object.assign(document.createElement('li'), { textContent: t }));
     sec.append(h, ul);
-    box.append(sec);
+    return sec;
+  };
+  const first = since ? list : list.slice(0, NOTES_SHOWN);
+  for (const n of first) box.append(section(n));
+  const rest = since ? [] : list.slice(NOTES_SHOWN);
+  if (rest.length) {
+    const more = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: `이전 버전 보기 (${rest.length}개)` });
+    more.id = 'btnNotesMore';
+    more.addEventListener('click', () => { more.remove(); for (const n of rest) box.append(section(n)); });
+    box.append(more);
   }
 }
-function openNotes() {
-  renderNotes();
+function openNotes(since = null) {
+  renderNotes(typeof since === 'string' ? since : null);
   openOverlay('patchNotes');
 }
-window.__siloOpenNotes = openNotes;
+window.__siloOpenNotes = () => openNotes();
 $('btnCloseNotes').addEventListener('click', () => closeOverlay('patchNotes'));
 $('btnNotesOk').addEventListener('click', () => closeOverlay('patchNotes'));
 let notesChecked = false;
@@ -2847,7 +2860,7 @@ async function maybeShowNotes() {
   // 시작 모션과 로그인 뒤 배치가 끝난 다음에
   await new Promise((r) => { const t = () => (document.body.classList.contains('splashing') ? setTimeout(t, 300) : r()); t(); });
   await new Promise((r) => setTimeout(r, 1200));
-  if (unlocked && !document.body.classList.contains('auth-open')) openNotes();
+  if (unlocked && !document.body.classList.contains('auth-open')) openNotes(notesSeen || null); // 지난번에 본 버전 뒤로 바뀐 것만
 }
 $('btnSaveGKey').addEventListener('click', setGeminiKey);
 $('gKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGeminiKey(); });

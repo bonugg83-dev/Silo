@@ -132,6 +132,20 @@ await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document
 const st2 = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(Object.entries(st2).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v)?.[1].autoGrab, true, '알람으로 켜지면 가져오기가 켜짐');
 
+// 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
+const notes = await panel.evaluate(async () => {
+  const { PATCH_NOTES } = await import('./lib/patchnotes.js');
+  const count = () => document.querySelectorAll('#notesList section').length;
+  window.__siloOpenNotes();
+  const a = [count(), !!document.querySelector('#btnNotesMore')];
+  document.querySelector('#btnNotesMore').click();
+  const b = count();
+  document.querySelector('#btnNotesOk').click();
+  return { a, b, total: PATCH_NOTES.length };
+});
+assert.deepEqual(notes.a, [3, true]);
+assert.equal(notes.b, notes.total, '이전 버전 보기를 누르면 다 보임');
+
 assert.deepEqual(errors, []);
 console.log('통과: 책 자동 가져오기', claims, await panel.textContent('#progress'));
 await context.close();
