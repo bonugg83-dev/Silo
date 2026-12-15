@@ -32,7 +32,12 @@
     CKEDITOR.instances.content.updateElement();
     var v = document.getElementById('content').value;
     if (v.indexOf('&gt;') > -1 || v.indexOf('&lt;') > -1) { alert('산괄호(</>), 부등호 기호는 유니코드를 사용해 주세요.'); return false; }
-    if (gubun == 'complete') { throw new Error('COMPLETE CALLED'); }
+    if (gubun == 'complete') {
+      if (!confirm('작업을 완료하고 제출하시겠습니까?')) return false;
+      fetch('/making/make_save_proc.php', { method: 'POST', body: JSON.stringify({ gubun: gubun, page: __PAGE__, content: v, page_num: document.getElementById('page_num').value }) })
+        .then(function () { alert('제출이 완료 되었습니다.'); location = '/making/book_list.html'; });
+      return;
+    }
     setTimeout(function () {
       fetch('/making/make_save_proc.php', { method: 'POST', body: JSON.stringify({ gubun: gubun, page: __PAGE__, content: v, page_num: document.getElementById('page_num').value }) })
         .then(function () {

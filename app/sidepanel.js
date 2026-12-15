@@ -3,12 +3,13 @@ import { applyRules } from './lib/rules.js';
 import { diffWords, disagreements } from './lib/diff.js';
 import {
   buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
+  REVIEW_SYSTEM_PROMPT, REVIEW_SCHEMA, buildReviewMessage,
 } from './lib/prompt.js';
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
-  pageBookList, pageBookDetails, pageClaimBook, pageMyBooks,
+  pageBookList, pageBookDetails, pageClaimBook, pageMyBooks, pageSubmit,
 } from './lib/page.js';
 import {
   parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier,
@@ -1254,6 +1255,7 @@ function fillForms() {
   paintTierLocks();
   renderMe();
   if (typeof paintWake === 'function') paintWake().catch(() => {});
+  if (typeof paintAutoSubmit === 'function') paintAutoSubmit().catch(() => {});
 }
 /**
  * 상세 설정은 바꾸는 즉시 저장 (저장 버튼 없음).
@@ -2416,10 +2418,96 @@ async function save(mode, { reviewed = true } = {}) {
 }
 
 // ---------- 자동 모드 ----------
+// AI 검수 후 자동 제출 (기기에 계정별로: local "autoSubmit:<pid>"). 켜져 있으면 자동 모드가 쪽마다 멈추지 않고 끝까지 간 뒤
+// 남은 검수 쪽을 AI가 보고, 큰 문제(serious)가 하나도 없을 때만 saveGo('complete')로 제출한다 (사용자 결정 2026-12-15).
+let submitAfter = false;
+const autoSubmitKey = () => `autoSubmit:${pid()}`;
+async function autoSubmitOn() {
+  if (!pid()) return false;
+  const k = autoSubmitKey();
+  return !!(await platform.storage.local.get(k))[k];
+}
+
+/** 마지막 쪽까지 끝난 뒤: 남은 검수 쪽을 AI가 보고, 큰 문제가 없으면 제출 */
+async function aiReviewAndSubmit(bookIdx) {
+  const head = $('progress').textContent;
+  const book = await getBook(bookIdx);
+  const list = sortReview(book.pages);
+  const tab = await getEditorTab();
+  const serious = [];
+  for (const [i, { n }] of list.entries()) {
+    if (!autoRunning) return;
+    showStepLine(`AI 검수 중 (${i + 1}/${list.length}, ${n}쪽)`);
+    const rec = (await getBook(bookIdx)).pages[n];
+    if (!rec) continue;
+    let verdict = 'serious';
+    let reason = '';
+    try {
+      const o = await runInPage(tab.id, pageFetchOriginal, [bookIdx, n]);
+      if (!o?.ok) throw new Error(`원본 이미지를 가져오지 못했어요 (${o?.error || ''})`);
+      const img = await downscaleImage(o.dataUrl, 2000);
+      abort = new AbortController();
+      const r = await withAi(async (ai) => {
+        const x = await callClaude({
+          apiKey: ai.key, model: ai.model, effort: settings.effort, signal: abort.signal,
+          images: [img.dataUrl], userText: buildReviewMessage(n, rec.text, rec.issues),
+          system: REVIEW_SYSTEM_PROMPT, schema: REVIEW_SCHEMA,
+        });
+        addCost(estimateCostUsd(ai.model, x.usage));
+        return x;
+      });
+      verdict = r.result.verdict;
+      reason = String(r.result.reason || '');
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      reason = `AI 검수를 하지 못했어요: ${e.message}`;
+    }
+    const b = await getBook(bookIdx);
+    if (b.pages[n]) {
+      b.pages[n].aiReview = { verdict, reason, at: Date.now() };
+      if (verdict !== 'serious') b.pages[n].reviewed = true;
+      await putBook(bookIdx, b);
+      updateReviewBadge(b);
+    }
+    if (verdict === 'serious') serious.push(`${n}쪽(${reason.slice(0, 60)})`);
+  }
+  restoreBox();
+  if (serious.length) {
+    setProgress(`${head} AI 검수에서 ${serious.length}쪽에 고칠 곳이 있어 제출하지 않았어요: ${serious.join(', ')}. 검수 창에서 확인해 주세요.`);
+    return;
+  }
+  if (!autoRunning) return;
+  showStepLine('제출하는 중');
+  const r = await runInPage(tab.id, pageSubmit).catch(() => ({ ok: true, navigating: true })); // 제출되며 쪽이 넘어가면 답이 끊김
+  restoreBox();
+  console.info('자동 제출', r);
+  if (r?.ok) {
+    const b = await getBook(bookIdx);
+    b.submittedAt = Date.now();
+    await putBook(bookIdx, b);
+    setProgress(`${head} AI 검수${list.length ? `(${list.length}쪽)` : ''}를 마치고 제출했어요.`);
+  } else {
+    setProgress(`${head} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
+  }
+}
+if ($('autoSubmit')) {
+  $('autoSubmit').addEventListener('change', async () => {
+    const on = $('autoSubmit').checked;
+    if (on && !(await ask({
+      title: 'AI 검수 후 자동 제출을 켤까요?',
+      body: '자동 모드가 마지막 쪽까지 끝나면 AI가 검수하고, 큰 문제가 없으면 "제출하기"까지 눌러요. 제출은 되돌릴 수 없고, 복지관 검수에서 오류가 많으면 봉사 시간이 줄 수 있어요. AI가 고칠 곳을 찾은 쪽이 있으면 제출하지 않고 멈춰요.',
+      ok: '켜기',
+    }))) { $('autoSubmit').checked = false; return; }
+    if (!pid()) return;
+    if (on) await platform.storage.local.set({ [autoSubmitKey()]: true });
+    else await platform.storage.local.remove(autoSubmitKey());
+  });
+}
+async function paintAutoSubmit() { if ($('autoSubmit')) $('autoSubmit').checked = await autoSubmitOn(); }
 function needsStop() {
   const c = current;
   const reasons = [];
-  if (settings.runThrough) return ''; // 끝까지 진행하고 검수 탭에서 한 번에 확인
+  if (settings.runThrough || submitAfter) return ''; // 끝까지 진행하고 검수 탭에서 한 번에 확인 (자동 제출이면 AI가 검수)
   if (c.flags.some((f) => f.needs_review)) reasons.push('확인할 항목이 있어요');
   if (visualIssues(c).length) reasons.push('잘라내지 못한 시각자료가 있어요');
   if (settings.stopOnPageGuess && c.page.guessed) reasons.push('쪽 번호를 추정했어요');
@@ -2481,6 +2569,7 @@ setInterval(paintPaceLock, 500);
 window.__siloPaceReset = () => { paceUntil = 0; paintPaceLock(); }; // 테스트에서 쪽 넘김 간격을 건너뛸 때만
 async function autoLoop() {
   autoRunning = true;
+  submitAfter = await autoSubmitOn();
   mypickLocked = myTier() === 'basic' && !!me()?.mypickId && (await mustCheckMypick());
   await showReview(false);
   // 시작 전에 목차부터 (없으면 제목 단계가 틀리기 쉬움)
@@ -2526,6 +2615,7 @@ async function autoLoop() {
     if (!r.moved) {
       const linked = await linkFootnotes(r.info.bookIdx);
       setProgress(`마지막 쪽(${r.info.currPage}쪽)까지 저장했어요.${linked}`);
+      if (submitAfter && autoRunning) await aiReviewAndSubmit(r.info.bookIdx);
       break;
     }
   }
@@ -3062,15 +3152,15 @@ async function renderReview() {
     main.append(top);
     // 가장 중요한 문제(빨강 먼저) 한 줄, 나머지는 "이유 N개 더 보기"를 누르면 그 자리에 펼쳐진다
     const iss = [...(rec.issues || [])].sort((x, y) => (x.cls === 'review' ? 0 : 1) - (y.cls === 'review' ? 0 : 1));
-    const msgs = iss.map((it) => tidyMessage(it.text));
-    if (iss.length) {
+    const msgs = [...(rec.aiReview ? [`AI 검수(${{ ok: '문제 없음', minor: '사소함', serious: '고칠 곳 있음' }[rec.aiReview.verdict] || rec.aiReview.verdict}): ${rec.aiReview.reason}`] : []), ...iss.map((it) => tidyMessage(it.text))];
+    if (msgs.length) {
       const open = rvExpanded.has(n);
       const ul = document.createElement('ul');
       ul.className = 'rv-reasons';
       (open ? msgs : msgs.slice(0, 1)).forEach((t, i) => ul.append(Object.assign(document.createElement('li'), { className: i ? 'rv-x' : 'rv-first', textContent: t })));
       main.append(ul);
-      if (iss.length > 1) {
-        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-more', textContent: open ? '접기' : `이유 ${iss.length - 1}개 더 보기` });
+      if (msgs.length > 1) {
+        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-more', textContent: open ? '접기' : `이유 ${msgs.length - 1}개 더 보기` });
         more.setAttribute('aria-expanded', String(open));
         more.addEventListener('click', (e) => {
           e.stopPropagation();
