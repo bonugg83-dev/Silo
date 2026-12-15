@@ -61,7 +61,14 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   }
   if (url.pathname === '/making/file.php' || url.pathname === '/common/file.php') return route.fulfill({ status: 200, contentType: 'image/jpeg', body: pageImg });
   if (url.pathname === '/module/book/table_of_content.php') return html('<html><body><div class="feed_wrap"><h1>목차</h1><div><img src="/common/file.php?toc=1"></div></div></body></html>');
-  if (url.pathname === '/mypage/book.html') return html(fs.readFileSync(path.join(here, 'fixtures/mypage_book.html'), 'utf8'));
+  // 마이페이지: 사파리(크롬 아닌 브라우저)에 내려 주는 모양. 책 제목을 누르면 browserCheck 가 "크롬만 지원" 창만 띄움
+  if (url.pathname === '/mypage/book.html') return html(`<!doctype html><html><head><meta charset="utf-8"><title>마이페이지</title></head><body>
+    <table><tbody>${fs.readFileSync(path.join(here, 'fixtures/mypage_book.html'), 'utf8')}</tbody></table>
+    <div class="layerPop" id="popBrowser" style="display:none"><p>입력봉사 프로그램은 크롬(Chrome) 브라우저만 지원하고 있습니다.</p></div>
+    <script>function popupOpen(u,id,w,h){var pop=window.open('',id,'width='+w+',height='+h);pop.location.href='/toss.html?url='+encodeURIComponent(u);}
+    function browserCheck(num) { var open_url = document.querySelector('td[data-num-'+num+']').getAttribute('data-open-url'); document.getElementById('popBrowser').style.display = 'block'; }</script>
+    </body></html>`);
+  if (url.pathname === '/mypage/make_book_view.html') return html(`<script>location.replace('/making/make_book.html?idx=23584&book_page=${FIRST}')</script>`);
   if (url.pathname === '/mypage/pop_feed.html') return html(fs.readFileSync(path.join(here, 'fixtures/pop_feed.html'), 'utf8'));
   if (url.pathname === '/making/make_save_proc.php') {
     saves.push(JSON.parse(route.request().postData()));
@@ -147,10 +154,12 @@ await page.waitForFunction(() => document.querySelectorAll('#silo-left iframe').
 await page.click('#silo-tabs .tab:nth-child(2) .x');
 await page.waitForFunction(() => document.querySelectorAll('#silo-left iframe').length === 1);
 
-// 편집하기 → 팝업(빈 창 → toss.html → 편집 화면)이 왼쪽 칸에 탭으로 열림
-await site.click('#go');
+// 마이페이지에서 책 제목 → (사파리면 "크롬만 지원" 창이 뜨는 자리) → 팝업(빈 창 → toss.html → 편집 화면)이 왼쪽 칸 탭으로 열림
+await site.goto('https://www.mypickebook.org/mypage/book.html');
+await site.click('text=임헌영의 미국문학기행');
 await page.waitForFunction(() => /편집 화면 151쪽/.test(document.getElementById('silo-tabs').textContent), null, { timeout: 10000 });
 assert.deepEqual(popups, [], '사파리 새 탭은 열리지 않음');
+assert.equal(await site.evaluate(() => document.getElementById('popBrowser').style.display), 'none', '"크롬만 지원" 창이 뜨지 않음');
 if (SHOT) await page.screenshot({ path: path.join(SHOT, 'ipad-2-editor.png') });
 
 // 쪽 넘김 간격 0초 (시험이 빨리 끝나게)
