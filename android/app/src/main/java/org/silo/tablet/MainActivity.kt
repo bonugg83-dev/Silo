@@ -197,6 +197,9 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- 평일 19시에 Silo 켜기 (WakeAlarm.kt)
+    private fun canFullScreen(): Boolean =
+        Build.VERSION.SDK_INT < 34 || getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+
     /** 알람으로 켜졌다는 표시: 패널이 아직 안 떴으면 패널이 시작할 때 wake.launched() 로 가져감 */
     private var wakePending = false
     private val dropScreenOn = Runnable { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -215,6 +218,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(dropScreenOn)
         main.postDelayed(dropScreenOn, 70 * 60 * 1000L)
         WakeAlarm.schedule(this)
+        getSystemService(android.app.NotificationManager::class.java).cancel(WakeAlarm.NOTICE_WAKE)
         wakePending = true
         emitAll("wake")
     }
@@ -828,7 +832,7 @@ class MainActivity : Activity() {
             "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, ""), a.optBoolean(2)); ok("null") }
             "run.note" -> if (owner !== panel) fail("권한 없음") else { if (keeping) RunService.updateNote(this, a.optString(0, "")); ok("null") }
             "wake.get" -> ok(JSONObject().put("on", WakeAlarm.isOn(this)).put("hour", WakeAlarm.hour(this)).put("minute", WakeAlarm.minute(this))
-                .put("overlay", Settings.canDrawOverlays(this)).toString())
+                .put("overlay", Settings.canDrawOverlays(this)).put("fullScreen", canFullScreen()).toString())
             "wake.set" -> if (owner !== panel) fail("권한 없음") else {
                 val o = a.optJSONObject(0) ?: JSONObject()
                 val on = o.optBoolean("on")
@@ -836,7 +840,11 @@ class MainActivity : Activity() {
                 // 뒤에 있을 때 화면을 열려면 "다른 앱 위에 표시" 허락이 필요 (한 번)
                 if (on && !Settings.canDrawOverlays(this)) {
                     try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+                } else if (on && !canFullScreen()) {
+                    // 화면 열기가 막혔을 때 대신 잠금 화면에서 여는 전체 화면 알림 (안드로이드 14부터 따로 허락)
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
                 }
+                if (on) askNotifyOnce()
                 ok("null")
             }
             "wake.launched" -> { val w = wakePending; wakePending = false; ok(if (w) "true" else "false") }

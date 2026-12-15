@@ -1,6 +1,10 @@
 package org.silo.tablet
 
+import android.app.ActivityOptions
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -41,29 +45,82 @@ object WakeAlarm {
         return c
     }
 
-    private fun launchIntent(ctx: Context): PendingIntent {
+    /**
+     * Silo 화면을 여는 PendingIntent. 안드로이드 15(targetSdk 35)부터는 만든 앱이 "뒤에서 화면 열기" 권한을 넘겨준다고
+     * 밝혀야 그 권한(다른 앱 위에 표시)이 쓰인다: setPendingIntentCreatorBackgroundActivityStartMode.
+     * 0.5.13까지는 이걸 안 해서, 알람이 울려도 앱이 꺼져 있으면 화면이 열리지 않았다.
+     */
+    fun openPending(ctx: Context, req: Int = REQ): PendingIntent {
         val i = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(EXTRA_WAKE, true)
-        return PendingIntent.getActivity(ctx, REQ, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val opts = if (Build.VERSION.SDK_INT >= 34) ActivityOptions.makeBasic()
+            .setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+        return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE, opts)
     }
+
+    /** 알람이 울리면 WakeFire 가 받는다 (앱이 꺼져 있어도) */
+    private fun firePending(ctx: Context): PendingIntent =
+        PendingIntent.getBroadcast(ctx, REQ, Intent(ctx, WakeFire::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** 켜져 있으면 다음 평일 알람을 걸고, 꺼져 있으면 지운다 */
     fun schedule(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
-        val pi = launchIntent(ctx)
+        val pi = firePending(ctx)
         am.cancel(pi)
+        am.cancel(openPending(ctx)) // 0.5.12~0.5.13 에 건 예전 알람
         if (!isOn(ctx)) return
         val at = nextAt(Calendar.getInstance(), hour(ctx), minute(ctx)).timeInMillis
         try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) // 몇 분 늦을 수 있음
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             } else {
-                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, pi), pi)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, openPending(ctx, REQ + 1)), pi)
             }
         } catch (e: SecurityException) {
             Log.w("Silo", "알람을 걸지 못함", e)
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        }
+    }
+
+    const val CH_WAKE = "silo_wake"
+    const val NOTICE_WAKE = 3
+
+    /**
+     * 화면 열기가 막혀도 놓치지 않게 알림을 같이 띄운다: 전체 화면 알림(잠금 화면에서 화면을 켜고 Silo 를 엶)이 되면 그걸로,
+     * 안 되면 소리·진동 알림을 눌러 열기. Silo 가 열리면 MainActivity 가 이 알림을 지운다.
+     */
+    fun notice(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_WAKE, "책 가져오기 시각", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "정한 시각에 Silo 를 켜서 책을 가져와요"
+            enableVibration(true)
+        })
+        val open = openPending(ctx, REQ + 2)
+        val n = Notification.Builder(ctx, CH_WAKE)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Silo 책 가져오기 시각이에요")
+            .setContentText("화면이 안 열렸으면 눌러서 Silo 를 열어 주세요.")
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .build()
+        try { nm.notify(NOTICE_WAKE, n) } catch (e: SecurityException) { Log.w("Silo", "알림 못 띄움", e) }
+    }
+}
+
+/** 알람이 울림: 다음 평일 알람을 걸고, Silo 화면을 열고(다른 앱 위에 표시 허락이 있으면 바로), 알림도 띄운다 */
+class WakeFire : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        WakeAlarm.schedule(ctx)
+        WakeAlarm.notice(ctx)
+        try {
+            ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(WakeAlarm.EXTRA_WAKE, true))
+        } catch (e: Exception) {
+            Log.w("Silo", "알람으로 화면을 열지 못함 (알림으로 대신)", e)
         }
     }
 }
