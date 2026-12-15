@@ -8,10 +8,10 @@ import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
-  pageBookList, pageBookDetails, pageClaimBook,
+  pageBookList, pageBookDetails, pageClaimBook, pageMyBooks,
 } from './lib/page.js';
 import {
-  parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier, grabDelayMs,
+  parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier,
 } from './lib/bookpick.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks } from './lib/feedback.js';
 import { findOmissions, tooShort, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -59,7 +59,6 @@ const DEFAULT_SETTINGS = {
   dashSpacing: 'attach',
   unitSymbols: true,
   autoVisuals: true,
-  autoGrab: false, // 책 자동 가져오기 (좋은 책이 나오면 제작 참여)
   stopOnVisuals: true,
   stopOnSpecial: true,
   stopOnPageGuess: true,
@@ -166,8 +165,6 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
   settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 30~55초
-  // 책 자동 가져오기는 이 기기·이 계정에서 켰을 때만 (다른 계정이나 다른 기기에서 켠 것이 따라오지 않게)
-  settings.autoGrab = !!(await platform.storage.local.get(grabOnKey(p.id)))[grabOnKey(p.id)];
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });
@@ -184,7 +181,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   maybeShowNotes().catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
   afterLoginMypick(p).catch((e) => console.warn('마이픽 로그인 처리 실패', e));
-  grabSchedule();
+  grabSchedule(5000); // 오늘 찾기가 도는 중이었으면 이어서
   if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
   loginCheckAt = 0;
   (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
@@ -938,10 +935,9 @@ async function loadSettings() {
   settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
-const grabOnKey = (id) => `grabOn:${id}`;
 async function persist() {
   settings = applyTier(settings, myTier());
-  await platform.storage.local.set({ settings, ...(me()?.id ? { [grabOnKey(me().id)]: !!settings.autoGrab } : {}) });
+  await platform.storage.local.set({ settings });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
 const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 Claude 키나 Gemini 키를 넣어 주세요.');
@@ -1166,7 +1162,7 @@ async function deleteProfile() {
 }
 
 const ADV_FIELDS = {
-  verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', autoGrab: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
+  verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
 };
 /** 프로필 사진 바꾸기: 계정 문서에 올려 어느 기기에서나 보이게, 이 기기에 저장한 목록에도 */
 async function setPhoto({ photo, avatar }) {
@@ -1272,7 +1268,6 @@ async function saveAdvanced({ typing = false } = {}) {
   if (settings.paceMaxSec < settings.paceMinSec) settings.paceMaxSec = settings.paceMinSec;
   if (!typing) fillForms();
   await persist();
-  grabSchedule();
   msg('advancedMsg', '저장했어요.');
 }
 let advTimer;
@@ -3362,31 +3357,65 @@ $('btnFeedback').addEventListener('click', async () => {
 
 
 // ---------- 책 자동 가져오기 ----------
-// 설정 → 작업 → 책 가져오기를 켜 두면, 편집 화면이 열려 있지 않고 교정이 돌지 않을 때
-// 마이픽 창을 입력자원봉사 목록으로 옮겨(새로 고쳐) 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
-// 상세 창 → 제작 참여하기를 누른다. 편집 화면이 열리면 성공이고 스위치를 끈다(한 번에 한 권).
-// 확인 간격은 grabDelayMs (평일 18시 전후 20초).
+// 정해진 시각에 앱이 알아서 켜질 때(태블릿 알람) 또는 설정의 "지금 한 번 찾기"를 눌렀을 때만 찾는다 (사용자 2026-12-15).
+// 한 번 찾기 = 그날의 "찾기"(이 기기·이 계정, local grabSess:<계정 id> = {day, state, why}):
+//   마이페이지에 작업중·완료요청인 책이 있음 → 새 책을 못 받으니 오늘은 끝
+//   책을 가져옴 → 오늘은 끝
+//   가져올 책이 없음(다 0% 등)·실패·편집 화면이 열려 있음 → 10분 뒤 다시 (그날 안에서만)
+// 그 밖에 앱을 켤 때(예: 교정을 끝내고 21시에 켬)는 찾지 않는다. 날이 바뀌면 찾기도 끝.
+// 찾을 때는 마이픽 창을 입력자원봉사 목록으로 옮겨 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
+// 상세 창 → 제작 참여하기 → 확인 창 계속 진행을 누른다. 편집 화면이 열리면 성공.
+$('btnGrabNow').addEventListener('click', async () => {
+  if (!unlocked) return;
+  await startGrab();
+  msg('advancedMsg', '지금 책을 찾아볼게요. 못 찾으면 10분마다 다시 봐요(오늘 안에서만).');
+});
+const GRAB_RETRY_MS = 10 * 60 * 1000;
+const kstDay = (t = Date.now()) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
+const grabSessKey = () => `grabSess:${pid()}`;
+async function grabSess() {
+  if (!unlocked) return null;
+  const { [grabSessKey()]: g } = await platform.storage.local.get(grabSessKey());
+  return g && g.day === kstDay() ? g : null;
+}
+async function setGrabSess(state, why = '') {
+  await platform.storage.local.set({ [grabSessKey()]: { day: kstDay(), state, why } });
+}
+/** 오늘의 찾기 시작 (알람으로 켜졌을 때, 지금 한 번 찾기) */
+async function startGrab() {
+  await setGrabSess('active');
+  grab.failed = {};
+  grabSchedule(3000);
+}
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', fastUntil: 0 };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '' };
 function paintGrab(text) {
   if (text != null) grab.line = text;
-  const on = !!(unlocked && settings.autoGrab);
-  $('grabLine').classList.toggle('hidden', !on);
-  $('grabLine').textContent = on ? `책 자동 가져오기 켜짐${grab.line ? ' · ' + grab.line : ''}` : '';
+  grabSess().then((g) => {
+    const on = g?.state === 'active';
+    $('grabLine').classList.toggle('hidden', !on);
+    $('grabLine').textContent = on ? `책 찾는 중${grab.line ? ' · ' + grab.line : ''}` : '';
+  }).catch(() => {});
 }
-function grabSchedule(ms) {
+async function grabSchedule(ms = GRAB_RETRY_MS) {
   clearTimeout(grab.timer);
   grab.timer = null;
   paintGrab();
-  if (!unlocked || !settings.autoGrab) return;
-  grab.timer = setTimeout(grabTick, ms ?? Math.min(grabDelayMs(), 5000)); // 켜자마자 한 번 보고, 그다음은 간격대로
+  if ((await grabSess())?.state !== 'active') return;
+  grab.timer = setTimeout(grabTick, ms);
 }
 async function grabTick() {
-  if (grab.busy || !unlocked || !settings.autoGrab) return;
+  if (grab.busy || (await grabSess())?.state !== 'active') return;
   grab.busy = true;
-  try { await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message}`); } finally { grab.busy = false; }
-  if (unlocked && settings.autoGrab) grabSchedule(Date.now() < grab.fastUntil ? Math.min(grabDelayMs(), 20000) : grabDelayMs());
+  let out = 'retry';
+  try { out = await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message} (${hhmm()}, 10분 뒤 다시)`); } finally { grab.busy = false; }
+  if (out && out !== 'retry') {
+    await setGrabSess('done', out);
+    paintGrab();
+    return;
+  }
+  grabSchedule(GRAB_RETRY_MS);
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 function waitTabComplete(tabId, ms) {
@@ -3409,19 +3438,29 @@ async function waitEditorTab(ms) {
   }
   return false;
 }
+/** 한 번 보기 → 'retry'(10분 뒤 다시) 또는 오늘 끝난 이유 */
 async function grabOnce() {
-  if (running) { paintGrab('교정 중이라 쉬어요'); return; }
-  if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab('편집 화면이 열려 있어 쉬어요'); return; }
+  if (running) { paintGrab(`교정 중이라 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
+  if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab(`편집 화면이 열려 있어 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
   const t = await mypickSiteTab();
-  if (!t) { paintGrab('마이픽 창이 없어요'); return; }
+  if (!t) { paintGrab(`마이픽 창이 없어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  // 마이페이지에 작업중·완료요청인 책이 있으면 새 책을 받을 수 없음 (완료가 떠야 다음 책): 목록을 보지 않고 쉼
+  const my = await runInPageNow(t.id, pageMyBooks).catch(() => null);
+  if (my && !my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  const busy = my ? unfinishedBooks(my.html) : [];
+  if (busy.length) {
+    const why = `「${busy[0].title}」이 ${busy[0].result}이라 오늘은 새 책을 받을 수 없어요`;
+    setProgress(`${why}. 책 찾기를 마쳤어요.`);
+    return why;
+  }
   const loaded = waitTabComplete(t.id, 20000);
   await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
   await loaded;
   await nap(600);
-  if (running || !settings.autoGrab) return;
+  if (running) return 'retry';
   const r = await runInPageNow(t.id, pageBookList);
-  if (!r?.onList) { paintGrab('목록 화면을 열지 못했어요'); return; }
-  if (!r.loggedIn) { paintGrab('마이픽에 로그인되어 있지 않아요'); return; }
+  if (!r?.onList) { paintGrab(`목록 화면을 열지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  if (!r.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   const books = parseMakingList(r.html);
   const need = books.filter((b) => isOpen(b) && percentTier(b.percent) > 0 && !(b.idx in grab.limits)).map((b) => b.idx);
   if (need.length) {
@@ -3432,23 +3471,20 @@ async function grabOnce() {
   const skip = Object.entries(grab.failed).filter(([, at]) => now - at < 10 * 60 * 1000).map(([i]) => i); // 실패한 책은 10분 쉼
   const withH = books.map((b) => ({ ...b, hours: grab.limits[b.idx] ?? null }));
   const pick = pickBook(withH, { skip });
-  if (!pick) { paintGrab(`${explainPick(withH, null)} (${hhmm()} 확인)`); return; }
+  if (!pick) { paintGrab(`${explainPick(withH, null)} (${hhmm()} 확인, 10분 뒤 다시)`); return 'retry'; }
   const what = explainPick(withH, pick);
   paintGrab(`${what} 참여하는 중…`);
   let c;
   try { c = await runInPageNow(t.id, pageClaimBook, [pick.idx]); } catch { c = { ok: true, step: 'nav' }; } // 쪽이 넘어가면 답이 끊김: 편집 화면으로 확인
-  if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.error || '참여하지 못했어요'}`); console.warn('책 가져오기 실패', c); return; }
+  if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.refused ? '마이픽: ' + c.refused : c?.error || '참여하지 못했어요'} (10분 뒤 다시)`); console.warn('책 가져오기 실패', c); return 'retry'; }
   if (await waitEditorTab(20000)) {
-    settings.autoGrab = false;
-    await persist();
-    fillForms();
-    paintGrab(`${what} 가져왔어요 (${hhmm()})`);
-    setProgress(`${what}을 가져왔어요. 책 자동 가져오기는 꺼 뒀어요.`);
-    return;
+    setProgress(`${what}을 가져왔어요 (${hhmm()}).`);
+    return `${what}을 가져왔어요`;
   }
   grab.failed[pick.idx] = now;
   console.warn('책 가져오기: 편집 화면이 안 열림', c);
-  paintGrab(`${what}: 참여를 눌렀는데 편집 화면이 안 열렸어요${c.text ? ` (창 내용: ${c.text.replace(/\s+/g, ' ').slice(0, 80)})` : ''}`);
+  paintGrab(`${what}: 참여를 눌렀는데 편집 화면이 안 열렸어요${c.text ? ` (창 내용: ${c.text.replace(/\s+/g, ' ').slice(0, 80)})` : ''} (10분 뒤 다시)`);
+  return 'retry';
 }
 
 
@@ -3512,9 +3548,7 @@ if (platform.wake) {
       await quickLogin(e);
     }
     if (!unlocked || me()?.name !== info.account) return;
-    if (!settings.autoGrab) { settings.autoGrab = true; await persist(); fillForms(); }
-    grab.fastUntil = Date.now() + 60 * 60 * 1000; // 알람으로 켜진 뒤 1시간은 20초마다 (정한 시각이 18~20시가 아니어도)
-    grabSchedule();
+    await startGrab(); // 알람으로 켜졌을 때만 책을 찾음
   };
   platform.wake.onWake.addListener(() => { platform.wake.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });
   // 알람으로 막 켜졌으면 (패널이 뜨기 전에 울림): 시작 처리가 끝난 뒤
@@ -3540,5 +3574,5 @@ playSplash($('brand')).catch(() => {});
   await loadSaved();
   fillForms();
   await cleanupBooks();
-  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); grabSchedule(); } else showGate(true);
+  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); grabSchedule(5000); } else showGate(true);
 })();

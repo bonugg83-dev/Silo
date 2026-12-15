@@ -22,6 +22,21 @@ function rows(html) {
   return [...body[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => c[1]));
 }
 
+/**
+ * 마이페이지 봉사실적 표에서 아직 끝나지 않은 책 [{title, result}].
+ * 결과가 "작업중"이나 "완료요청"인 책이 있으면 새 책을 받을 수 없다 (마이픽의 쿨타임, 사용자 2026-12-15).
+ * "완료"가 떠야 다음 책을 할 수 있다.
+ */
+export function unfinishedBooks(html) {
+  const out = [];
+  for (const tds of rows(html)) {
+    if (tds.length < 9) continue;
+    const result = cellText(tds[8]).replace(/\s+/g, '');
+    if (/작업중|완료요청/.test(result)) out.push({ title: cellText(tds[2]).split('\n')[0], result: result.replace(/\(.*$/, '') });
+  }
+  return out;
+}
+
 /** 마이페이지 봉사실적 표 → 피드백이 있는 책 [{idx, title, range, count}] */
 export function parseBookList(html) {
   const out = [];

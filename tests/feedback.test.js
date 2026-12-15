@@ -72,3 +72,14 @@ test('모두의 피드백: 올리면 같은 내용은 횟수만 늘고, 회원�
   const stored = [...fb.docs].filter(([k]) => k.startsWith('/feedback/')).map(([, f]) => Object.keys(f).sort().join(','));
   assert.deepEqual([...new Set(stored)], ['count,text,type'], '사람·책 정보는 올리지 않음');
 });
+
+test('마이페이지: 작업중·완료요청인 책 (새 책을 못 받음)', async () => {
+  const { unfinishedBooks } = await import('../app/lib/feedback.js');
+  const fs = await import('node:fs');
+  const h = fs.readFileSync(new URL('./fixtures/mypage_book.html', import.meta.url), 'utf8');
+  const u = unfinishedBooks(h);
+  assert.ok(u.length >= 1);
+  assert.equal(u[0].result, '완료요청');
+  assert.equal(u[0].title, '영화관에서 듣는 클래식');
+  assert.deepEqual(unfinishedBooks(h.replace(/완료요청/g, '완료<br>(2026.12.15)')), []);
+});

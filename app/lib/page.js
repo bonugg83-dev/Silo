@@ -482,10 +482,36 @@ export async function pageClaimBook(idx) {
   if (!btn) return { ok: false, error: '상세 창에서 "제작 참여하기" 버튼을 못 찾았어요.', text: (pop && pop.innerText || '').slice(0, 600) };
   btn.click();
   const part = document.getElementById('popPart');
-  const ok = await wait(() => shown(part) && clickables(part).find((b) => /확인|참여|시작|제작|동의|^예$/.test(say(b)) && !/취소|닫기|아니/.test(say(b))), 4000);
+  // 확인 창: "도서 제작에 참여해주셔서 감사합니다 … 계속 진행하시겠습니까?" [돌아가기] [계속 진행] (2026-12-15 갤탭 화면)
+  const go = (b) => !/취소|닫기|아니|돌아가기|뒤로/.test(say(b));
+  const ok = await wait(() => {
+    if (!shown(part)) return null;
+    const bs = clickables(part).filter(go);
+    return bs.find((b) => /계속진행|계속/.test(say(b))) || bs.find((b) => /확인|참여|시작|제작|동의|진행|^예$/.test(say(b)));
+  }, 6000);
   if (!ok) return { ok: true, step: 'detail', text: (part && part.innerText || '').slice(0, 600) };
   for (const c of part.querySelectorAll('input[type="checkbox"]')) if (!c.checked) c.click();
   const text = part.innerText.slice(0, 600);
-  setTimeout(() => ok.click(), 150); // 쪽이 넘어가도 답을 잃지 않게 잠깐 뒤에
+  // 사이트가 알림창(alert)으로 거절하면(예: 이미 진행 중인 책이 있음) 그 글을 받아 앱에 알린다. 알림창은 띄우지 않음
+  const said = [];
+  const oldAlert = window.alert;
+  const oldConfirm = window.confirm;
+  window.alert = (m) => { said.push(String(m)); };
+  window.confirm = (m) => { said.push(String(m)); return true; };
+  try {
+    ok.click();
+    await wait(() => said.length > 0, 3000);
+  } finally {
+    setTimeout(() => { window.alert = oldAlert; window.confirm = oldConfirm; }, 2000);
+  }
+  if (said.length) return { ok: false, refused: said.join(' / ').slice(0, 300), text };
   return { ok: true, step: 'confirm', text };
+}
+
+/** 마이페이지 봉사실적 표 (첫 쪽, 최근 책이 위). 로그인 화면이면 loggedIn false */
+export async function pageMyBooks() {
+  const res = await fetch('/mypage/book.html', { credentials: 'include' });
+  const h = await res.text();
+  const out = (res.redirected && /member\/login/i.test(res.url)) || (/member\/login|name="user_id"/i.test(h) && !/봉사실적|<tbody/i.test(h));
+  return { loggedIn: !out, html: h };
 }
