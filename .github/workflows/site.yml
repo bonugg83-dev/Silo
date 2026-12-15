@@ -2,12 +2,13 @@ name: 설치 웹사이트 (GitHub Pages)
 
 # site/ 폴더를 GitHub Pages로 올린다. 페이지가 열릴 때 최신 릴리스를 직접 읽어 오므로
 # 새 버전을 낼 때마다 사이트를 다시 올릴 필요는 없다. (site/ 를 고쳤을 때만 다시 배포)
+# 아이패드(웹) 판 Silo 패널도 같이 올린다: app/ 을 /app/ 으로 (scripts/build-site.mjs). 그래서 app/ 을 고치면 다시 배포한다.
 # 처음 한 번: 저장소 Settings → Pages → Source 를 "GitHub Actions" 로.
 
 on:
   workflow_dispatch:
   push:
-    paths: ['site/**', '.github/workflows/site.yml']
+    paths: ['site/**', 'app/**', 'scripts/build-site.mjs', '.github/workflows/site.yml']
 
 permissions:
   contents: read
@@ -27,9 +28,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/build-site.mjs _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

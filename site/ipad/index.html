@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Silo · 아이패드에서 쓰기</title>
+<meta name="description" content="아이패드 사파리에서 마이픽을 열고 Silo 교정 패널을 같이 쓰는 방법.">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<style>
+  :root { color-scheme: dark; --ink: #f4f4f2; --sub: #a3a39e; --line: #242424; --accent: #4f9dff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0b0b; color: var(--ink); font: 17px/1.65 "Pretendard", -apple-system, "Apple SD Gothic Neo", sans-serif; word-break: keep-all; }
+  main { max-width: 760px; margin: 0 auto; padding: calc(40px + env(safe-area-inset-top, 0px)) 22px calc(60px + env(safe-area-inset-bottom, 0px)); }
+  h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 10px; }
+  h1 i { color: var(--accent); font-style: normal; }
+  h2 { font-size: 22px; margin: 44px 0 6px; letter-spacing: -.01em; }
+  p.lead { color: var(--sub); margin: 0 0 8px; }
+  .tag { display: inline-block; font-size: 13px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--accent); color: var(--accent); margin-left: 6px; vertical-align: 3px; }
+  ol { padding-left: 22px; } li { margin: 10px 0; }
+  li small, .note { color: var(--sub); font-size: 15px; display: block; }
+  .btn { display: inline-block; margin: 6px 8px 6px 0; padding: 12px 18px; border-radius: 12px; background: var(--accent); color: #04101f; font-weight: 700; text-decoration: none; border: 0; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn.ghost { background: #161616; color: var(--ink); border: 1px solid #2c2c2c; }
+  code, textarea { font: 13px/1.5 ui-monospace, Menlo, monospace; }
+  textarea { width: 100%; height: 92px; background: #121212; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px; resize: none; }
+  .box { border: 1px solid var(--line); border-radius: 16px; padding: 4px 20px 14px; margin-top: 14px; background: #101010; }
+  ul.tips li { margin: 6px 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>아이패드에서 <i>Silo</i></h1>
+  <p class="lead">설치 앱 없이 사파리에서 마이픽을 열면, 왼쪽은 마이픽, 오른쪽은 Silo 패널로 화면이 나뉩니다. 계정·설정·교정은 윈도·태블릿 앱과 같아요.</p>
+  <p class="note">한 번만 준비하면 됩니다. 아래 두 방법 중 하나를 고르세요. Silo 본체는 열 때마다 최신판을 받아 와서 업데이트할 일이 없어요.</p>
+
+  <section class="box">
+    <h2>방법 1. Userscripts 확장 <span class="tag">추천</span></h2>
+    <p class="note">마이픽을 열기만 하면 Silo가 자동으로 켜집니다.</p>
+    <ol>
+      <li>App Store에서 무료 앱 <b>Userscripts</b>를 설치하고 한 번 엽니다.
+        <a class="btn ghost" href="https://apps.apple.com/app/userscripts/id1463298887">App Store에서 받기</a></li>
+      <li><b>설정 → 앱 → Safari → 확장 프로그램 → Userscripts</b>를 켜고, 웹사이트 권한에서 <b>www.mypickebook.org</b>(또는 모든 웹사이트)를 <b>허용</b>합니다.</li>
+      <li>아래 버튼을 눌러 Silo 스크립트를 엽니다. 사파리 주소창의 <b>확장 아이콘(퍼즐 모양)</b> → <b>Userscripts</b>를 누르면 설치 안내가 뜨고, <b>설치</b>를 누릅니다.
+        <a class="btn" href="silo.user.js">Silo 스크립트 열기</a></li>
+      <li>사파리에서 <a href="https://www.mypickebook.org/">마이픽</a>을 열면 Silo 화면이 뜹니다. 처음 한 번은 Userscripts가 이 사이트 권한을 물을 수 있어요(<b>허용</b>).</li>
+    </ol>
+  </section>
+
+  <section class="box">
+    <h2>방법 2. 북마크 하나로</h2>
+    <p class="note">앱을 깔 수 없을 때. 마이픽을 연 다음 북마크를 한 번 누르면 켜집니다.</p>
+    <ol>
+      <li>아래 코드를 복사합니다.
+        <textarea id="bm" readonly></textarea>
+        <button class="btn" type="button" id="copy">코드 복사</button></li>
+      <li>지금 이 페이지를 북마크에 추가합니다(공유 버튼 → <b>북마크 추가</b>, 이름은 <b>Silo</b>).</li>
+      <li>북마크 목록에서 방금 만든 <b>Silo</b>를 길게 눌러 <b>편집</b> → 주소 칸을 지우고 복사한 코드를 붙여 넣습니다.</li>
+      <li>사파리에서 <a href="https://www.mypickebook.org/">마이픽</a>을 열고 주소창을 눌러 <b>Silo</b> 북마크를 누릅니다. (마이픽을 새로 열 때마다 한 번씩)</li>
+    </ol>
+  </section>
+
+  <h2>쓰는 법</h2>
+  <ul class="tips">
+    <li>Silo에 로그인한 뒤 왼쪽 마이픽에서 평소처럼 편집 화면을 엽니다. 편집 화면은 새 탭이 아니라 왼쪽 칸에 열리고, 위쪽 줄에서 <b>마이픽 / 편집 화면 151쪽 ×</b>로 오갑니다.</li>
+    <li><b>가로 화면</b>을 권해요. 왼쪽 칸이 좁으면 마이픽을 PC 화면처럼 줄여 보여 줍니다(위쪽 <b>실제 크기 / 화면 맞춤</b>).</li>
+    <li>자동 모드가 도는 동안에는 <b>사파리를 앞에 띄워 두세요.</b> 다른 앱으로 가거나 화면이 꺼지면 아이패드가 사파리를 멈춰서 교정도 멈춥니다. 교정 중에는 Silo가 화면이 꺼지지 않게 잡아 둡니다.</li>
+    <li>책 진행 기록과 이 기기 자동로그인은 이 아이패드의 사파리에만 저장돼요. 사파리 방문 기록·웹사이트 데이터를 지우면 함께 지워집니다(계정과 API 키는 온라인에 있어 다시 로그인하면 돼요).</li>
+    <li>“제출하기”(최종 제출)는 Silo가 절대 누르지 않습니다.</li>
+  </ul>
+</main>
+<script>
+  var code = "javascript:(function(){var s=document.createElement('script');s.src='https://bonugg83-dev.github.io/Silo/ipad/shell.js?v='+Date.now();document.body.appendChild(s);})();";
+  document.getElementById('bm').value = code;
+  document.getElementById('copy').onclick = function () {
+    var done = function () { document.getElementById('copy').textContent = '복사했어요'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, function () { var t = document.getElementById('bm'); t.select(); document.execCommand('copy'); done(); });
+    else { var t = document.getElementById('bm'); t.select(); document.execCommand('copy'); done(); }
+  };
+</script>
+</body>
+</html>
