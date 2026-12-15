@@ -134,13 +134,27 @@
     t.url = w.location.href;
     t.title = w.document.title || '';
     if (t.url === 'about:blank' && t.frame.getAttribute('src') && t.frame.getAttribute('src') !== 'about:blank') return; // 아직 첫 빈 문서
+    patch(t, w);
+    t.status = 'complete';
+    emit('updated', t.id, { status: 'complete', url: t.url }, info(t));
+    renderBar();
+  }
+
+  // 문서 하나에 한 번: window.open·close 바꿔 끼우기, 크롬 전용 막기 풀기, 새 창으로 가는 링크 붙잡기.
+  // 다 열리기(load) 전에 누르는 일도 있어서, 쪽이 넘어가면 새 문서의 글이 다 읽히는 즉시(interactive) 한다.
+  function patch(t, w) {
     try {
+      if (w.__siloPatched) return;
+      w.__siloPatched = true;
       w.open = function (url, name) { return openFromSite(t, url, name); };
       w.close = function () { setTimeout(() => closeTab(t.id), 0); };
+      unblockBrowser(w);
+      if (w.document.readyState === 'loading') w.document.addEventListener('DOMContentLoaded', () => unblockBrowser(w));
       if (t.openerId && tabs.has(t.openerId)) { try { w.opener = tabs.get(t.openerId).frame.contentWindow; } catch {} }
       w.addEventListener('pagehide', () => {
         t.status = 'loading';
         emit('updated', t.id, { status: 'loading' }, info(t));
+        watchNext(t, w.document);
       });
       w.document.addEventListener('click', (e) => {
         const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -156,9 +170,36 @@
         openFromSite(t, href, target === '_blank' ? '' : target);
       }, true);
     } catch (err) { console.warn('Silo: 창 연결 실패', err); }
-    t.status = 'complete';
-    emit('updated', t.id, { status: 'complete', url: t.url }, info(t));
-    renderBar();
+  }
+  /** 쪽이 넘어가는 동안: 새 문서가 생기면 load 를 기다리지 않고 바로 patch */
+  function watchNext(t, oldDoc) {
+    const until = Date.now() + 60000;
+    const tick = () => {
+      if (!tabs.has(t.id) || Date.now() > until) return;
+      try {
+        const w = t.frame.contentWindow;
+        const d = w.document;
+        if (d !== oldDoc && d.readyState !== 'loading' && w.location.href !== 'about:blank') { patch(t, w); return; }
+      } catch { return; } // 다른 사이트로 감
+      setTimeout(tick, 50);
+    };
+    setTimeout(tick, 50);
+  }
+
+  // 마이픽의 "크롬만 지원" 막기: 마이페이지에서 책 제목을 누르면 browserCheck(n)이 불린다.
+  // 서버가 브라우저(User-Agent)를 보고, 크롬이면 eval(그 줄의 data-open-url) → 편집 화면 팝업,
+  // 사파리 등이면 "입력봉사 프로그램은 크롬 브라우저만 지원" 창(#popBrowser)만 띄우도록 이 함수를 다르게 내려 준다.
+  // 편집 화면 주소(data-open-url)는 어느 브라우저에나 들어 있으므로, 크롬일 때와 똑같이 그 주소를 연다.
+  function unblockBrowser(w) {
+    if (typeof w.browserCheck !== 'function') return;
+    w.browserCheck = function (num) {
+      const td = w.document.querySelector(`td[data-num-${Number(num)}]`);
+      const open = td && td.getAttribute('data-open-url');
+      if (!open) return;
+      const pop = w.document.getElementById('popBrowser');
+      if (pop) pop.style.display = 'none';
+      w.eval(open); // 사이트가 크롬에서 하는 일 그대로 (popupOpen('/mypage/make_book_view.html?…', 'pop_making', …))
+    };
   }
 
   function openFromSite(opener, url, name) {
