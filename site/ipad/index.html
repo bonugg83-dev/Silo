@@ -33,10 +33,10 @@
 <main>
   <h1>아이패드에서 <i>Silo</i></h1>
   <p class="lead">설치 앱 없이 사파리에서 마이픽을 열면, 왼쪽은 마이픽, 오른쪽은 Silo 패널로 화면이 나뉩니다. 계정·설정·교정은 윈도·태블릿 앱과 같아요.</p>
-  <p class="note">한 번만 준비하면 됩니다. 아래 두 방법 중 하나를 고르세요. Silo 본체는 열 때마다 최신판을 받아 와서 업데이트할 일이 없어요.</p>
+  <p class="note">한 번만 준비하면 됩니다. Silo 본체는 열 때마다 최신판을 받아 와서 업데이트할 일이 없어요.</p>
 
   <section class="box">
-    <h2>방법 1. Userscripts 확장 <span class="tag">추천</span></h2>
+    <h2>Userscripts 확장으로 준비하기</h2>
     <p class="note">마이픽을 열기만 하면 Silo가 자동으로 켜집니다.</p>
     <ol>
       <li>App Store에서 무료 앱 <b>Userscripts</b>를 설치하고 한 번 엽니다.
@@ -45,19 +45,6 @@
       <li>아래 버튼을 눌러 Silo 스크립트를 엽니다. 사파리 주소창의 <b>확장 아이콘(퍼즐 모양)</b> → <b>Userscripts</b>를 누르면 설치 안내가 뜨고, <b>설치</b>를 누릅니다.
         <a class="btn" href="silo.user.js">Silo 스크립트 열기</a></li>
       <li>사파리에서 <a href="https://www.mypickebook.org/">마이픽</a>을 열면 Silo 화면이 뜹니다. 처음 한 번은 Userscripts가 이 사이트 권한을 물을 수 있어요(<b>허용</b>).</li>
-    </ol>
-  </section>
-
-  <section class="box">
-    <h2>방법 2. 북마크 하나로</h2>
-    <p class="note">앱을 깔 수 없을 때. 마이픽을 연 다음 북마크를 한 번 누르면 켜집니다.</p>
-    <ol>
-      <li>아래 코드를 복사합니다.
-        <textarea id="bm" readonly></textarea>
-        <button class="btn" type="button" id="copy">코드 복사</button></li>
-      <li>지금 이 페이지를 북마크에 추가합니다(공유 버튼 → <b>북마크 추가</b>, 이름은 <b>Silo</b>).</li>
-      <li>북마크 목록에서 방금 만든 <b>Silo</b>를 길게 눌러 <b>편집</b> → 주소 칸을 지우고 복사한 코드를 붙여 넣습니다.</li>
-      <li>사파리에서 <a href="https://www.mypickebook.org/">마이픽</a>을 열고 주소창을 눌러 <b>Silo</b> 북마크를 누릅니다. (마이픽을 새로 열 때마다 한 번씩)</li>
     </ol>
   </section>
 
@@ -71,14 +58,5 @@
     <li>“제출하기”(최종 제출)는 Silo가 절대 누르지 않습니다.</li>
   </ul>
 </main>
-<script>
-  var code = "javascript:(function(){var s=document.createElement('script');s.src='https://bonugg83-dev.github.io/Silo/ipad/shell.js?v='+Date.now();document.body.appendChild(s);})();";
-  document.getElementById('bm').value = code;
-  document.getElementById('copy').onclick = function () {
-    var done = function () { document.getElementById('copy').textContent = '복사했어요'; };
-    if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, function () { var t = document.getElementById('bm'); t.select(); document.execCommand('copy'); done(); });
-    else { var t = document.getElementById('bm'); t.select(); document.execCommand('copy'); done(); }
-  };
-</script>
 </body>
 </html>

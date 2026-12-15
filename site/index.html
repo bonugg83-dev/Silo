@@ -210,8 +210,9 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
       <div class="cta">
         <a class="pill lg white" data-os="win" data-dl="exe" href="https://github.com/bonugg83-dev/Silo/releases/latest">윈도용 다운로드</a>
         <a class="pill lg" data-os="android" data-dl="apk" href="https://github.com/bonugg83-dev/Silo/releases/latest">태블릿용 받기</a>
+        <a class="pill lg" data-os="ipad" id="ctaIpad" href="#install">아이패드에서 쓰기</a>
       </div>
-      <p class="files">윈도 10·11용 <span data-size="exe">78MB</span>. 갤럭시 탭용 <span data-size="apk">4MB</span>.</p>
+      <p class="files">윈도 10·11용 <span data-size="exe">78MB</span>. 갤럭시 탭용 <span data-size="apk">4MB</span>. 아이패드는 사파리에서 바로.</p>
     </div>
     <div class="shot">
       <img class="book" src="book-page.webp" width="900" height="1340" alt="예시 책 쪽 사진. 엘 그레코의 그림 〈눈먼 사람을 고치심〉과 실로암을 설명하는 글이 있는 쪽.">
@@ -297,6 +298,7 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
         <div class="chips" role="group" aria-label="기기 고르기">
           <button type="button" class="chip" id="chipWin" aria-pressed="true">윈도</button>
           <button type="button" class="chip" id="chipTab" aria-pressed="false">갤럭시 탭</button>
+          <button type="button" class="chip" id="chipIpad" aria-pressed="false">아이패드</button>
         </div>
         <p>로그인에 필요한 것은 관리자에게 받은 <b>가입 코드</b>와 내 <b>API 키</b>, 이 두 가지.</p>
         <p>버튼이 동작하지 않을 땐 <a href="https://github.com/bonugg83-dev/Silo/releases/latest">릴리스 페이지</a>에서 바로.</p>
@@ -323,6 +325,18 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
         </ol>
         <p class="warnbar">“유해한 파일일 수 있음” 경고에는 <b>무시하고 다운로드</b>.</p>
       </div>
+      <div class="ipanel" id="ipIpad" hidden>
+        <h3>아이패드 · 사파리</h3><p class="spec">앱 설치 없이 · 가로 화면</p>
+        <a class="pill lg white" href="https://apps.apple.com/app/userscripts/id1463298887" target="_blank" rel="noopener">Userscripts 받기 (무료)</a>
+        <span class="file">사파리 확장 앱 · 처음 한 번</span>
+        <ol>
+          <li>App Store에서 받은 <b>Userscripts</b>를 한 번 열기.</li>
+          <li><b>설정 → 앱 → Safari → 확장 프로그램 → Userscripts</b> 켜고, 웹사이트 권한에서 <b>www.mypickebook.org</b> 허용.</li>
+          <li>아이패드 사파리에서 <a href="ipad/silo.user.js"><b>Silo 스크립트 열기</b></a>. 주소창의 <b>퍼즐 모양</b> → <b>Userscripts</b> → <b>설치</b>.</li>
+          <li>그다음부터는 사파리로 <a href="https://www.mypickebook.org/" target="_blank" rel="noopener">마이픽</a>을 열기만 하면 왼쪽 마이픽, 오른쪽 Silo.</li>
+        </ol>
+        <p class="warnbar">자동모드가 도는 동안엔 사파리를 화면에 띄워 둘 것. 다른 앱으로 가면 아이패드가 멈춤.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -345,16 +359,22 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
   var ease = function (t) { return 1 - Math.pow(1 - t, 3); };
   document.querySelectorAll('svg[data-logo]').forEach(function (el) { el.innerHTML = $('brandTop').innerHTML; });
 
-  var isTab = /Android/i.test(navigator.userAgent || '');
-  if (isTab) document.querySelectorAll('.cta .pill').forEach(function (a) { a.classList.toggle('white', a.dataset.os === 'android'); });
-  function pick(tab) {
-    $('chipWin').setAttribute('aria-pressed', String(!tab));
-    $('chipTab').setAttribute('aria-pressed', String(tab));
-    $('ipWin').hidden = tab; $('ipTab').hidden = !tab;
+  var ua = navigator.userAgent || '';
+  // 아이패드 사파리는 맥처럼 자신을 알리므로 터치 화면인 맥 = 아이패드
+  var isIpad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var os = isIpad ? 'ipad' : /Android/i.test(ua) ? 'android' : 'win';
+  if (os !== 'win') document.querySelectorAll('.cta .pill').forEach(function (a) { a.classList.toggle('white', a.dataset.os === os); });
+  function pick(which) {
+    $('chipWin').setAttribute('aria-pressed', String(which === 'win'));
+    $('chipTab').setAttribute('aria-pressed', String(which === 'android'));
+    $('chipIpad').setAttribute('aria-pressed', String(which === 'ipad'));
+    $('ipWin').hidden = which !== 'win'; $('ipTab').hidden = which !== 'android'; $('ipIpad').hidden = which !== 'ipad';
   }
-  $('chipWin').onclick = function () { pick(false); };
-  $('chipTab').onclick = function () { pick(true); };
-  pick(isTab);
+  $('chipWin').onclick = function () { pick('win'); };
+  $('chipTab').onclick = function () { pick('android'); };
+  $('chipIpad').onclick = function () { pick('ipad'); };
+  $('ctaIpad').addEventListener('click', function () { pick('ipad'); });
+  pick(os);
 
   // 최신 릴리스의 설치 파일로 바로 연결 (실패하면 릴리스 페이지로 감)
   fetch('https://api.github.com/repos/bonugg83-dev/Silo/releases/latest')

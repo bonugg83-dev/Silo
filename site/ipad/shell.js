@@ -1,5 +1,5 @@
 // 아이패드(웹) 판 Silo 화면 틀. 마이픽 페이지(https://www.mypickebook.org) 안에서 돈다.
-// Userscripts 확장(silo.user.js) 또는 북마크(javascript:)가 이 파일을 마이픽 페이지에 넣는다.
+// Userscripts 확장(silo.user.js)이 이 파일을 마이픽 페이지에 넣는다.
 //
 // 하는 일 (데스크톱 앱 desktop/main.js, 태블릿 앱 MainActivity.kt 와 같은 역할):
 //   - 지금 마이픽 페이지를 비우고 화면을 둘로 나눔: 왼쪽 = 마이픽(같은 주소의 iframe), 오른쪽 = Silo 패널(GitHub Pages의 iframe)
@@ -10,7 +10,7 @@
   'use strict';
   if (window.top !== window || window.__siloShell) return;
   if (!/(^|\.)mypickebook\.org$/.test(location.hostname)) {
-    if (confirm('Silo는 마이픽 사이트에서 켜야 해요. 마이픽으로 갈까요?\n(마이픽이 열리면 Silo 북마크를 한 번 더 눌러 주세요)')) location.href = 'https://www.mypickebook.org/';
+    if (confirm('Silo는 마이픽 사이트에서 켜져요. 마이픽으로 갈까요?')) location.href = 'https://www.mypickebook.org/';
     return;
   }
   window.__siloShell = true;

@@ -1,7 +1,7 @@
 // 아이패드(웹) 판 Silo 플랫폼 창구. 패널(app/sidepanel.html)이 시작되기 전에 들어간다 (scripts/build-site.mjs 가 <head>에 넣음).
 // 모양은 app/lib/platform.js 에 적힌 것과 같다.
 //
-// 구조: 사파리에서 마이픽(www.mypickebook.org)을 열면 Userscripts 확장(또는 북마크)이 shell.js 를 마이픽 페이지에 넣는다.
+// 구조: 사파리에서 마이픽(www.mypickebook.org)을 열면 Userscripts 확장이 shell.js 를 마이픽 페이지에 넣는다.
 //   shell.js 가 화면을 둘로 나눠 왼쪽에 마이픽(같은 주소의 iframe), 오른쪽에 이 패널(GitHub Pages의 iframe)을 띄운다.
 //   패널은 다른 주소라 마이픽 화면을 직접 만질 수 없으므로, 탭·함수 실행은 postMessage 로 shell.js 에 부탁한다.
 //   저장소(storage.local/session)와 이 기기 저장(vault)은 패널 쪽에 둔다 (풀린 API 키가 마이픽 페이지에 닿지 않게).
