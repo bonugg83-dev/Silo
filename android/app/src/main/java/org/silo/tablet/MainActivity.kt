@@ -192,6 +192,31 @@ class MainActivity : Activity() {
         val every = object : Runnable { override fun run() { updater.check(); main.postDelayed(this, 4 * 3600 * 1000L) } }
         main.postDelayed(every, 10_000)
         noticeUpdated()
+        if (WakeAlarm.isOn(this)) WakeAlarm.schedule(this) // 알람이 빠져 있어도 다시
+        if (intent?.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false) == true) onWake()
+    }
+
+    // ---------------------------------------------------------------- 평일 19시에 Silo 켜기 (WakeAlarm.kt)
+    /** 알람으로 켜졌다는 표시: 패널이 아직 안 떴으면 패널이 시작할 때 wake.launched() 로 가져감 */
+    private var wakePending = false
+    private val dropScreenOn = Runnable { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false)) onWake()
+    }
+
+    /** 알람으로 켜짐: 화면을 켜고(잠금 화면 위에도) 70분 동안 꺼지지 않게, 다음 평일 알람 걸기, 패널에 알림 */
+    private fun onWake() {
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        main.removeCallbacks(dropScreenOn)
+        main.postDelayed(dropScreenOn, 70 * 60 * 1000L)
+        WakeAlarm.schedule(this)
+        wakePending = true
+        emitAll("wake")
     }
 
     /**
@@ -802,6 +827,19 @@ class MainActivity : Activity() {
             "mypick.check" -> ok("true")
             "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, ""), a.optBoolean(2)); ok("null") }
             "run.note" -> if (owner !== panel) fail("권한 없음") else { if (keeping) RunService.updateNote(this, a.optString(0, "")); ok("null") }
+            "wake.get" -> ok(JSONObject().put("on", WakeAlarm.isOn(this)).put("hour", WakeAlarm.hour(this)).put("minute", WakeAlarm.minute(this))
+                .put("overlay", Settings.canDrawOverlays(this)).toString())
+            "wake.set" -> if (owner !== panel) fail("권한 없음") else {
+                val o = a.optJSONObject(0) ?: JSONObject()
+                val on = o.optBoolean("on")
+                WakeAlarm.set(this, on, o.optInt("hour", 19), o.optInt("minute", 0))
+                // 뒤에 있을 때 화면을 열려면 "다른 앱 위에 표시" 허락이 필요 (한 번)
+                if (on && !Settings.canDrawOverlays(this)) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+                }
+                ok("null")
+            }
+            "wake.launched" -> { val w = wakePending; wakePending = false; ok(if (w) "true" else "false") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }

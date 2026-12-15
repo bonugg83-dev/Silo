@@ -1254,6 +1254,7 @@ function fillForms() {
   $('verifyFull').disabled = !settings.verify; // 2차 검증을 켜야 의미가 있음
   paintTierLocks();
   renderMe();
+  if (typeof paintWake === 'function') paintWake().catch(() => {});
 }
 /**
  * 상세 설정은 바꾸는 즉시 저장 (저장 버튼 없음).
@@ -3432,6 +3433,58 @@ async function grabOnce() {
   grab.failed[pick.idx] = now;
   console.warn('책 가져오기: 편집 화면이 안 열림', c);
   paintGrab(`${what}: 참여를 눌렀는데 편집 화면이 안 열렸어요${c.text ? ` (창 내용: ${c.text.replace(/\s+/g, ' ').slice(0, 80)})` : ''}`);
+}
+
+
+// ---------- 평일 19시에 Silo 켜기 (태블릿만: platform.wake, android WakeAlarm.kt) ----------
+// 기기에 하나: local "wakeGrab" = {account: 켠 계정 아이디}. 켜려면 그 계정이 이 기기에 자동로그인으로 저장돼 있어야 함.
+// 알람으로 켜지면: 로그인이 풀려 있으면 그 계정으로 자동 로그인 → 그 계정의 책 가져오기를 켬.
+const WAKE_KEY = 'wakeGrab';
+async function paintWake() {
+  const w = platform.wake;
+  $('wakeRow').classList.toggle('hidden', !w);
+  if (!w) return;
+  const [st, { [WAKE_KEY]: info }] = await Promise.all([w.get().catch(() => ({})), platform.storage.local.get(WAKE_KEY)]);
+  $('wakeGrab').checked = !!st.on;
+  const mine = !info?.account || info.account === me()?.name;
+  $('wakeInfo').textContent = st.on && !mine
+    ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
+    : st.on && st.overlay === false
+      ? '"다른 앱 위에 표시"가 꺼져 있으면 화면이 안 켜질 수 있어요. 안드로이드 설정 → 앱 → Silo에서 켜 주세요.'
+      : '태블릿을 충전기에 꽂아 두세요. 19시에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
+}
+if (platform.wake) {
+  $('wakeGrab').addEventListener('change', async () => {
+    const on = $('wakeGrab').checked;
+    if (on && !findSaved(saved, me()?.name)) {
+      $('wakeGrab').checked = false;
+      msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 19시에 켜질 때 그 정보로 로그인해요.');
+      return;
+    }
+    await platform.wake.set({ on, hour: 19, minute: 0 });
+    if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
+    else await platform.storage.local.remove(WAKE_KEY);
+    msg('advancedMsg', on ? '평일 19시에 Silo를 켜서 책을 가져올게요.' : '19시에 켜기를 껐어요.');
+    paintWake();
+  });
+  const onWake = async () => {
+    const { [WAKE_KEY]: info } = await platform.storage.local.get(WAKE_KEY);
+    if (!info?.account) return;
+    if (!unlocked) {
+      await loadSaved();
+      const e = findSaved(saved, info.account);
+      if (!e) { setProgress('19시 자동 켜기: 저장한 로그인이 없어 로그인하지 못했어요.'); return; }
+      for (let i = 0; i < 30 && !unlocked && !document.body.classList.contains('auth-open'); i++) await nap(300); // 시작 화면이 끝날 때까지
+      if (unlocked) return onWake();
+      await quickLogin(e);
+    }
+    if (!unlocked || me()?.name !== info.account) return;
+    if (!settings.autoGrab) { settings.autoGrab = true; await persist(); fillForms(); }
+    grabSchedule();
+  };
+  platform.wake.onWake.addListener(() => { platform.wake.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });
+  // 알람으로 막 켜졌으면 (패널이 뜨기 전에 울림): 시작 처리가 끝난 뒤
+  setTimeout(async () => { if (await platform.wake.launched().catch(() => false)) onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); }, 2500);
 }
 
 platform.tabs.onActivated.addListener(() => { if (!running) refreshStatus(); });

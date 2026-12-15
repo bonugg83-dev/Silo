@@ -101,6 +101,31 @@ const st = await panel.evaluate(() => chrome.storage.local.get(null));
 const saved = Object.entries(st).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v);
 assert.equal(saved?.[1].autoGrab, false, '한 권 가져오면 꺼짐');
 assert.equal(await panel.isChecked('#autoGrab'), false);
+
+// 평일 19시에 켜기 (태블릿): 자동로그인으로 저장한 계정이어야 켤 수 있음
+assert.ok(await panel.isVisible('#wakeGrab'), '태블릿(wake 있음)이면 19시 켜기 칸이 보임');
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /자동로그인을 켜 주세요/.test(document.querySelector('#advancedMsg').textContent));
+assert.equal(await panel.isChecked('#wakeGrab'), false, '저장한 로그인이 없으면 못 켬');
+await panel.evaluate(() => chrome.storage.local.set({ __testVault: JSON.stringify([{ id: 'grabber', name: '봉사자', pw: 'pw12', mypick: {} }]) }));
+await panel.reload();
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 30000 });
+await panel.click('#btnOpenSettings');
+await panel.waitForTimeout(500);
+await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /평일 19시에 Silo를 켜서/.test(document.querySelector('#advancedMsg').textContent));
+let w = await panel.evaluate(() => chrome.storage.local.get(['__testWake', 'wakeGrab']));
+assert.equal(w.__testWake.on, true);
+assert.equal(w.wakeGrab.account, 'grabber');
+
+// 알람으로 켜짐: 로그인이 풀려 있어도 저장한 계정으로 로그인하고 책 가져오기를 켬
+await panel.evaluate(() => Promise.all([chrome.storage.session.clear(), chrome.storage.local.set({ __testWakeLaunched: true })]));
+await panel.reload();
+await panel.waitForFunction(() => /책 자동 가져오기 켜짐/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
+const st2 = await panel.evaluate(() => chrome.storage.local.get(null));
+assert.equal(Object.entries(st2).find(([k, v]) => k.startsWith('settings') && v && 'autoGrab' in v)?.[1].autoGrab, true, '알람으로 켜지면 가져오기가 켜짐');
+
 assert.deepEqual(errors, []);
 console.log('통과: 책 자동 가져오기', claims, await panel.textContent('#progress'));
 await context.close();

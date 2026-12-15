@@ -6,7 +6,7 @@
   if (window.siloPlatform || typeof SiloNative === 'undefined') return;
   let seq = 0;
   const waiting = new Map();
-  const L = { updated: [], activated: [], message: [], storage: [] };
+  const L = { updated: [], activated: [], message: [], storage: [], wake: [] };
 
   window.__siloNative = {
     resolve(id, ok, value) {
@@ -117,6 +117,14 @@
     vault: { get: () => call('vault.get'), set: (text) => call('vault.set', String(text)) },
     // 교정 중 앱을 내려도 계속 (RunService.kt): keep(true) 시작, keep(false, 끝난 이유) 끝. 패널에서만
     mypickCheck: () => call('mypick.check'), // 마이픽 계정 확인을 할지 (앱은 항상 true, 테스트에서 끔)
+    // 평일 정해진 시각에 Silo 켜기 (WakeAlarm.kt). get() → {on, hour, minute, overlay}, set({on, hour, minute}),
+    // launched() → 알람으로 켜졌는지 (한 번 묻고 나면 false), onWake: 앱이 떠 있는 동안 알람이 울리면
+    wake: {
+      get: () => call('wake.get'),
+      set: (o) => call('wake.set', o || {}),
+      launched: () => call('wake.launched'),
+      onWake: event('wake'),
+    },
     run: {
       keep: (on, text, alarm) => call('run.keep', !!on, String(text || ''), !!alarm),
       note: (text) => call('run.note', String(text || '')), // 알림줄 "5/15 교정 중"
