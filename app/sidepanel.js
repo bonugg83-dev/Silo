@@ -3352,7 +3352,7 @@ $('btnFeedback').addEventListener('click', async () => {
 // 확인 간격은 grabDelayMs (평일 18시 전후 20초).
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '' };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', fastUntil: 0 };
 function paintGrab(text) {
   if (text != null) grab.line = text;
   const on = !!(unlocked && settings.autoGrab);
@@ -3370,7 +3370,7 @@ async function grabTick() {
   if (grab.busy || !unlocked || !settings.autoGrab) return;
   grab.busy = true;
   try { await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message}`); } finally { grab.busy = false; }
-  if (unlocked && settings.autoGrab) grabSchedule(grabDelayMs());
+  if (unlocked && settings.autoGrab) grabSchedule(Date.now() < grab.fastUntil ? Math.min(grabDelayMs(), 20000) : grabDelayMs());
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 function waitTabComplete(tabId, ms) {
@@ -3436,22 +3436,30 @@ async function grabOnce() {
 }
 
 
-// ---------- 평일 19시에 Silo 켜기 (태블릿만: platform.wake, android WakeAlarm.kt) ----------
+// ---------- 평일 정해진 시각(기본 19시)에 Silo 켜기 (태블릿만: platform.wake, android WakeAlarm.kt) ----------
 // 기기에 하나: local "wakeGrab" = {account: 켠 계정 아이디}. 켜려면 그 계정이 이 기기에 자동로그인으로 저장돼 있어야 함.
 // 알람으로 켜지면: 로그인이 풀려 있으면 그 계정으로 자동 로그인 → 그 계정의 책 가져오기를 켬.
 const WAKE_KEY = 'wakeGrab';
+/** 켜는 시각 칸 → {hour, minute} (비어 있으면 19:00) */
+function wakeTimeValue() {
+  const m = /^(\d{1,2}):(\d{2})/.exec($('wakeTime').value || '');
+  return m ? { hour: Math.min(23, Number(m[1])), minute: Math.min(59, Number(m[2])) } : { hour: 19, minute: 0 };
+}
 async function paintWake() {
   const w = platform.wake;
   $('wakeRow').classList.toggle('hidden', !w);
   if (!w) return;
   const [st, { [WAKE_KEY]: info }] = await Promise.all([w.get().catch(() => ({})), platform.storage.local.get(WAKE_KEY)]);
   $('wakeGrab').checked = !!st.on;
+  if (document.activeElement !== $('wakeTime')) $('wakeTime').value = `${String(st.hour ?? 19).padStart(2, '0')}:${String(st.minute ?? 0).padStart(2, '0')}`;
   const mine = !info?.account || info.account === me()?.name;
   $('wakeInfo').textContent = st.on && !mine
     ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
     : st.on && st.overlay === false
       ? '"다른 앱 위에 표시"가 꺼져 있으면 화면이 안 켜질 수 있어요. 안드로이드 설정 → 앱 → Silo에서 켜 주세요.'
-      : '태블릿을 충전기에 꽂아 두세요. 19시에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
+      : st.on
+        ? `평일 ${$('wakeTime').value}에 Silo가 켜져서 이 계정으로 로그인하고 책 가져오기를 켜요. 태블릿을 충전기에 꽂아 두세요.`
+        : '태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
 }
 if (platform.wake) {
   $('wakeGrab').addEventListener('change', async () => {
@@ -3461,10 +3469,17 @@ if (platform.wake) {
       msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 19시에 켜질 때 그 정보로 로그인해요.');
       return;
     }
-    await platform.wake.set({ on, hour: 19, minute: 0 });
+    await platform.wake.set({ on, ...wakeTimeValue() });
     if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
     else await platform.storage.local.remove(WAKE_KEY);
-    msg('advancedMsg', on ? '평일 19시에 Silo를 켜서 책을 가져올게요.' : '19시에 켜기를 껐어요.');
+    msg('advancedMsg', on ? `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.` : '정한 시각에 켜기를 껐어요.');
+    paintWake();
+  });
+  $('wakeTime').addEventListener('change', async () => {
+    const st = await platform.wake.get().catch(() => ({}));
+    if (!st.on) { paintWake(); return; }
+    await platform.wake.set({ on: true, ...wakeTimeValue() });
+    msg('advancedMsg', `평일 ${$('wakeTime').value}에 켜도록 바꿨어요.`);
     paintWake();
   });
   const onWake = async () => {
@@ -3480,6 +3495,7 @@ if (platform.wake) {
     }
     if (!unlocked || me()?.name !== info.account) return;
     if (!settings.autoGrab) { settings.autoGrab = true; await persist(); fillForms(); }
+    grab.fastUntil = Date.now() + 60 * 60 * 1000; // 알람으로 켜진 뒤 1시간은 20초마다 (정한 시각이 18~20시가 아니어도)
     grabSchedule();
   };
   platform.wake.onWake.addListener(() => { platform.wake.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });
