@@ -15,11 +15,11 @@ test('특별 계정은 설정 그대로', () => {
   assert.equal(applyTier(s, 'premium'), s);
 });
 
-test('일반 계정: 쪽 넘김만 30~55초 고정, 나머지는 각자', () => {
+test('일반 계정도 쪽 넘김 간격을 직접 정함 (0.5.19)', () => {
   const s = applyTier({ priority: 'gemini', claudeModel: 'claude-fable-5-2', verify: false, zoom: false, pacing: false, paceMinSec: 5, paceMaxSec: 10 }, 'basic');
-  assert.deepEqual([s.pacing, s.paceMinSec, s.paceMaxSec], [true, 30, 55]);
+  assert.deepEqual([s.pacing, s.paceMinSec, s.paceMaxSec], [false, 5, 10]);
   assert.deepEqual([s.priority, s.claudeModel, s.verify, s.zoom], ['gemini', 'claude-fable-5-2', false, false]);
-  assert.deepEqual(BASIC_FIXED, { pacing: true, paceMinSec: 30, paceMaxSec: 55 });
+  assert.deepEqual(BASIC_FIXED, {});
 });
 
 test('2순위 AI 없음이면 1순위만', () => {
@@ -29,8 +29,14 @@ test('2순위 AI 없음이면 1순위만', () => {
 });
 
 test('0.5.8: 예전 기본 쪽 넘김 간격(60~90초, 40~60초)만 30~55초로 한 번 바꿈', () => {
-  assert.deepEqual((({ paceMinSec, paceMaxSec, paceRev }) => [paceMinSec, paceMaxSec, paceRev])(migratePace({ paceMinSec: 60, paceMaxSec: 90 })), [30, 55, 1]);
+  assert.deepEqual((({ paceMinSec, paceMaxSec, paceRev }) => [paceMinSec, paceMaxSec, paceRev])(migratePace({ paceMinSec: 60, paceMaxSec: 90 })), [30, 55, 2]);
   assert.deepEqual((({ paceMinSec, paceMaxSec }) => [paceMinSec, paceMaxSec])(migratePace({ paceMinSec: 40, paceMaxSec: 60 })), [30, 55]);
   assert.deepEqual((({ paceMinSec, paceMaxSec }) => [paceMinSec, paceMaxSec])(migratePace({ paceMinSec: 10, paceMaxSec: 20 })), [10, 20], '직접 바꾼 값은 그대로');
   assert.deepEqual((({ paceMinSec, paceMaxSec }) => [paceMinSec, paceMaxSec])(migratePace({ paceMinSec: 60, paceMaxSec: 90, paceRev: 1 })), [60, 90], '이미 바꿨으면 다시 안 바꿈');
+});
+
+test('0.5.19: 쪽 넘김 간격을 모두 한 번 끔, 그 뒤 직접 켠 건 그대로', () => {
+  assert.equal(migratePace({ pacing: true, paceMinSec: 30, paceMaxSec: 55, paceRev: 1 }).pacing, false);
+  assert.equal(migratePace({ pacing: true, paceRev: 1 }).paceRev, 2);
+  assert.equal(migratePace({ pacing: true, paceMinSec: 8, paceMaxSec: 9, paceRev: 2 }).pacing, true);
 });

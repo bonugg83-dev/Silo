@@ -66,10 +66,10 @@ const DEFAULT_SETTINGS = {
   timeWarnMin: 20,
   showCost: true,
   runThrough: true,
-  pacing: true,
-  paceMinSec: 30, // 0.5.8: 60~90초 → 30~55초
+  pacing: false, // 0.5.19: 기본 간격 없음 (켜면 30~55초)
+  paceMinSec: 30,
   paceMaxSec: 55,
-  paceRev: 1,
+  paceRev: 2,
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -164,7 +164,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   mypickVerified = '';
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
-  settings = applyTier(settings, tierOf(p)); // 일반 계정: 쪽 넘김 30~55초
+  settings = applyTier(settings, tierOf(p)); // 일반 계정 고정값 (0.5.19부터 없음)
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
   await platform.storage.session.set({ unlock: unlocked, cloud: cloudSes });

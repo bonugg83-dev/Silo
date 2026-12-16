@@ -370,7 +370,8 @@ for (const id of ['btnApplySave', 'btnApplyNext', 'pageStatus', 'timeWarn', 'vis
 // 6. 자동 모드: 151 → 152 → 153(마지막, 그림 자동 넣기)까지 멈추지 않음
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
-assert.ok(await panel.isChecked('#pacing'), '기본으로 켜짐');
+assert.ok(!(await panel.isChecked('#pacing')), '기본으로 꺼짐 (0.5.19)');
+await panel.click('label:has(#pacing)'); // 켜서 시험
 assert.equal(await panel.inputValue('#paceMinSec'), '30');
 assert.equal(await panel.inputValue('#paceMaxSec'), '55');
 await panel.fill('#paceMinSec', '8');
