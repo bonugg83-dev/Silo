@@ -3536,7 +3536,7 @@ async function grabOnce() {
   if (!r?.onList) { paintGrab(`목록 화면을 열지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   if (!r.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   const books = parseMakingList(r.html);
-  // 가져올 수 있는 책은 0%짜리까지 모두 상세 창을 열어 제한시간을 본다 (5→4→3시간 순서를 지키려면 아직 10% 미만인 긴 책도 알아야 함).
+  // 가져올 수 있는 책은 0%짜리까지 모두 상세 창을 열어 제한시간을 본다 (5→4→3시간 순서를 지키려면 아직 5% 미만인 긴 책도 알아야 함).
   // 한 번 읽은 제한시간은 기억해 두고 다시 열지 않는다. 한 권씩 사람 빠르기로 (사용자 2026-12-16)
   const need = books.filter((b) => isOpen(b) && !(b.idx in grab.limits));
   for (let i = 0; i < need.length; i++) {

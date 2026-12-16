@@ -1,6 +1,6 @@
 // 책 자동 가져오기 테스트 (가짜 Firebase, 가짜 마이픽 입력자원봉사 목록).
 // 설정 → 작업 → 책 가져오기를 켜면: 마이픽 창을 목록으로 옮겨 책을 보고, 상세 창에서 제한시간을 읽어
-// 제한시간이 가장 긴 책 중 완성도 10~80%인 책에 제작 참여(상세 창 → 제작 참여하기 → 확인 창 확인)한다.
+// 제한시간이 가장 긴 책 중 완성도 5~80%인 책에 제작 참여(상세 창 → 제작 참여하기 → 확인 창 확인)한다.
 // 편집 화면이 열리면 스위치를 끈다.
 // 실행: node tests/e2e-grab.mjs
 import { appForChrome } from './harness.mjs';
@@ -31,7 +31,7 @@ const BOOKS = [
   [15, '다 나눔', 100, 5, '분배완료'],
 ];
 let allZero = false; // 목록의 책이 모두 0% (막 올라온 때)
-let fiveLow = false; // 5시간 좋은 책(13)이 아직 7%: 3시간짜리(12)가 먼저 10%를 넘은 때
+let fiveLow = false; // 5시간 좋은 책(13)이 아직 3%: 3시간짜리(12)가 먼저 5%를 넘은 때
 let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
 let myDate = '2026.11.30'; // 그 책의 등록일: 오늘이면 하루 한 권이라 새 책을 못 받음
 let wp517 = false; // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서" 알림창을 띄움
@@ -43,7 +43,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   const html = (b) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: b });
   const page = (b) => html(`<!doctype html><meta charset="utf-8"><body><a href="/member/logout.php">로그아웃</a>${b}</body>`);
   if (url.pathname === '/making/book_list.html') {
-    const lis = BOOKS.map(([idx, t, p0, , badge]) => [idx, t, allZero && !badge ? 0 : fiveLow && idx === 13 ? 7 : p0, null, badge]).map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
+    const lis = BOOKS.map(([idx, t, p0, , badge]) => [idx, t, allZero && !badge ? 0 : fiveLow && idx === 13 ? 3 : p0, null, badge]).map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
     return page(`<div class="listTypeB"><ul>${lis}</ul></div>
       <div class="layerPop" id="popDetail" style="display:none;position:fixed;top:0;left:0"></div><div class="layerPop" id="popPart" style="display:none;position:fixed;top:0;left:0"></div>
       <script>
@@ -134,12 +134,12 @@ assert.deepEqual(claims, []);
 assert.deepEqual([...new Set(views)].sort(), [11, 12, 13, 14], `열어 본 책: ${views}`);
 assert.match(await panel.textContent('#grabLine'), /5시간짜리 「(첫머리 5시간|5시간 좋은 책|끝머리 5시간)」가 아직 0%/);
 
-// 3시간짜리가 먼저 10%를 넘어도 5시간짜리가 아직 10% 미만이면 기다림 (5→4→3시간 순서)
+// 3시간짜리가 먼저 5%를 넘어도 5시간짜리가 아직 5% 미만이면 기다림 (5→4→3시간 순서)
 allZero = false;
 fiveLow = true;
 views.length = 0;
 await panel.click('#btnGrabNow');
-await panel.waitForFunction(() => /5시간짜리 「5시간 좋은 책」가 아직 7%예요\. 3시간짜리는 잡지 않고/.test(document.querySelector('#grabLine').textContent), null, { timeout: 60000 });
+await panel.waitForFunction(() => /5시간짜리 「5시간 좋은 책」가 아직 3%예요\. 3시간짜리는 잡지 않고/.test(document.querySelector('#grabLine').textContent), null, { timeout: 60000 });
 assert.deepEqual(claims, [], '3시간짜리를 잡지 않음');
 assert.deepEqual(views, [], '한 번 읽은 제한시간은 다시 열지 않음');
 fiveLow = false;
@@ -160,7 +160,7 @@ for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
 wp517 = false;
 claims.length = 0;
 
-// 10%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
+// 5%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
 await panel.click('#btnGrabNow');
 views.length = 0;
 const end = Date.now() + 90000;
