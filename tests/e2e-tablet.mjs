@@ -199,14 +199,11 @@ await panel.fill('#newCode', 'TESTCODE');
 await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 20000 });
 
-// 쪽 넘김 간격 0초 (시험이 빨리 끝나게)
+// 쪽 넘김 간격: 기본 꺼짐 (0.5.19)
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-await panel.fill('#paceMinSec', '0');
-await panel.fill('#paceMaxSec', '0');
-await panel.press('#paceMaxSec', 'Tab');
-await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.ok(!(await panel.isChecked('#pacing')), '쪽 넘김 간격 기본 꺼짐');
 await panel.click('#btnCloseSettings');
 assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드');
 

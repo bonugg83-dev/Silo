@@ -115,11 +115,11 @@ assert.ok(!JSON.stringify(docOf('basic1')).includes('mp-pass'), '마이픽 비�
 await waitMypick('mp-user');
 let st = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(st.profiles[0].tier, 'basic');
-assert.deepEqual([st.settings.pacing, st.settings.paceMinSec, st.settings.paceMaxSec], [true, 30, 55], '일반 계정은 쪽 넘김 30~55초');
+assert.equal(st.settings.pacing, false, '일반 계정도 기본은 쪽 넘김 간격 없음 (0.5.19)');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
-for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(await panel.isDisabled(`#${id}`), `${id} 잠김`);
+for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}도 일반 계정이 바꿈 (0.5.19)`);
 for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
 assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2, '모델도 다 고름');

@@ -370,7 +370,8 @@ for (const id of ['btnApplySave', 'btnApplyNext', 'pageStatus', 'timeWarn', 'vis
 // 6. 자동 모드: 151 → 152 → 153(마지막, 그림 자동 넣기)까지 멈추지 않음
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
-assert.ok(await panel.isChecked('#pacing'), '기본으로 켜짐');
+assert.ok(!(await panel.isChecked('#pacing')), '기본으로 꺼짐 (0.5.19)');
+await panel.click('label:has(#pacing)'); // 켜서 시험
 assert.equal(await panel.inputValue('#paceMinSec'), '30');
 assert.equal(await panel.inputValue('#paceMaxSec'), '55');
 await panel.fill('#paceMinSec', '8');
@@ -619,6 +620,7 @@ await panel.click('#askOk');
 await panel.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null)).some(([k, v]) => k.startsWith('autoSubmit:') && v === true));
 await panel.click('#btnCloseSettings');
 await panel.click('#btnAuto'); // 자동모드 켬
+await panel.evaluate(() => { window.__siloSubmitWaitSec = 3; }); // 진짜는 8분 ±1분: 테스트에서는 3초
 await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153');
 await panel.waitForTimeout(800);
 const callsSubmit = apiCalls.length;

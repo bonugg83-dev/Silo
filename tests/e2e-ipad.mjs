@@ -169,15 +169,24 @@ await page.click('[data-cmd="diag"]');
 await page.waitForFunction(() => window.__copied.includes('책 링크'));
 if (SHOT) await page.screenshot({ path: path.join(SHOT, 'ipad-2-editor.png') });
 
-// 쪽 넘김 간격 0초 (시험이 빨리 끝나게)
+// 쪽 넘김 간격: 기본 꺼짐 (0.5.19)
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 if (SHOT) { await new Promise((r) => setTimeout(r, 700)); await page.screenshot({ path: path.join(SHOT, 'ipad-3-settings.png') }); }
 await panel.click('.set-tab[data-tab="setCheck"]');
-await panel.fill('#paceMinSec', '0');
-await panel.fill('#paceMaxSec', '0');
-await panel.press('#paceMaxSec', 'Tab');
-await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.ok(!(await panel.isChecked('#pacing')), '쪽 넘김 간격 기본 꺼짐');
+// 아이패드는 Silo를 스스로 켤 수 없으니: 창이 켜져 있으면 평일 정한 시각에 책 찾기 시작
+assert.ok(await panel.isVisible('#wakeGrab'), '아이패드에도 정한 시각에 책 찾기 칸이 보임');
+assert.match(await panel.textContent('#wakeRow'), /정한 시각에 책 찾기/);
+const kNow = new Date(Date.now() + 9 * 3600 * 1000);
+await panel.fill('#wakeTime', kNow.toISOString().slice(11, 16));
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /Silo 창이 켜져 있으면 책을 가져올게요/.test(document.querySelector('#advancedMsg').textContent));
+if (kNow.getUTCDay() >= 1 && kNow.getUTCDay() <= 5) {
+  await panel.waitForFunction(() => !!localStorage.getItem('silo:webWakeDay'), null, { timeout: 30000 });
+  await panel.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('silo:grabSess:')), null, { timeout: 15000 });
+}
+await panel.click('#wakeGrab'); // 끄기 (아래 교정 시험과 섞이지 않게)
 await panel.click('#btnCloseSettings');
 assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드');
 
