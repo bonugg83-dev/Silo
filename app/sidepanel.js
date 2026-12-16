@@ -8,10 +8,10 @@ import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
-  pageBookList, pageBookDetails, pageClaimBook, pageMyBooks, pageSubmit,
+  pageBookList, pageReadBookDetail, pageClaimBook, pageMyBooks, pageSubmit,
 } from './lib/page.js';
 import {
-  parseMakingList, parseLimitHours, pickBook, explainPick, isOpen, percentTier,
+  parseMakingList, parseLimitHours, decidePick, explainPick, isOpen,
 } from './lib/bookpick.js';
 import {
   findLinks, putNoteAtMarker, removeNoteLine, markUnlinked, deriveFootnotes, isNoteOnOtherPage, softenOtherPageNotes, dropOwnNextNotes,
@@ -2411,13 +2411,14 @@ async function autoSubmitOn() {
   return !!(await platform.storage.local.get(k))[k];
 }
 
-/** 제출 전 기다릴 시간(초): 쪽 넘김 간격이 켜져 있으면 그 간격, 꺼져 있으면 15분 안팎(12~18분) */
+/** 제출 전 기다릴 시간(초): 책을 다 끝낸 뒤 8분 ±1분(7~9분), 쪽 넘김 간격과 상관없이 (사용자 2026-12-16) */
 function pickSubmitWaitSec() {
-  return applyTier(settings, myTier()).pacing ? pickPaceSec() : 720 + Math.random() * 360;
+  if (Number.isFinite(window.__siloSubmitWaitSec)) return window.__siloSubmitWaitSec; // 테스트에서만
+  return 420 + Math.random() * 120;
 }
 
 /**
- * 마지막 쪽까지 끝난 뒤: 쪽 넘김 간격(없으면 15분 안팎)을 기다렸다가 제출한다.
+ * 마지막 쪽까지 끝난 뒤: 8분 ±1분을 기다렸다가 제출한다.
  * 따로 AI 검수는 하지 않는다: 교정 때 같은 AI가 1차·2차로 이미 봤고, 빨강은 그 AI도 확신하지 못한 곳이라
  * 다시 읽혀도 나아지지 않음. 이 앱이 표·그림까지 다 넣으면 작은 오류가 있어도 합격이라 제출은 무조건 (사용자 2026-12-15).
  */
@@ -2446,7 +2447,7 @@ if ($('autoSubmit')) {
     const on = $('autoSubmit').checked;
     if (on && !(await ask({
       title: '끝나면 자동 제출을 켤까요?',
-      body: '자동 모드가 마지막 쪽까지 끝나면 쪽 넘김 간격(꺼져 있으면 15분 안팎)을 기다린 뒤 "제출하기"까지 눌러요. 검수할 쪽이 남아 있어도 제출해요. 제출은 되돌릴 수 없어요.',
+      body: '자동 모드가 마지막 쪽까지 끝나면 8분쯤(7~9분) 기다린 뒤 "제출하기"까지 눌러요. 검수할 쪽이 남아 있어도 제출해요. 제출은 되돌릴 수 없어요.',
       ok: '켜기',
     }))) { $('autoSubmit').checked = false; return; }
     if (!pid()) return;
@@ -2501,11 +2502,17 @@ function runNote(info) {
   platform.run?.note?.(Number.isFinite(max) && max > 0 ? `${cur}/${max} 교정 중` : `${cur}쪽 교정 중`)?.catch?.(() => {});
 }
 
-// 수동 모드: 한 쪽을 교정한 뒤 쪽 넘김 간격이 지날 때까지 교정하기를 못 누름 (0.5.8)
-// 자동 모드는 쪽마다 waitPace 가 기다렸다 넘기므로 여기와 상관없음
+// 쪽 넘김 간격 잠금: 한 쪽을 교정한 뒤 간격이 지날 때까지(교정하기 오른쪽 타이머가 도는 동안) 교정하기를 못 누름.
+// 수동·자동 모두 (사용자 2026-12-16): 자동 모드가 간격을 기다리는 중에 멈추고 수동으로 바로 다시 누르거나,
+// 자동 모드를 켰다 껐다 해서 간격을 건너뛰지 못하게. 앱을 다시 열어도 남은 간격은 이어짐 (local "paceUntil").
 let paceUntil = 0;
 const paceLeft = () => Math.ceil((paceUntil - Date.now()) / 1000);
-const paceLocked = () => !running && !autoOn() && paceLeft() > 0;
+const paceLocked = () => !running && paceLeft() > 0;
+function setPaceUntil(t) {
+  paceUntil = t;
+  platform.storage.local.set({ paceUntil: t }).catch?.(() => {});
+}
+platform.storage.local.get('paceUntil').then((r) => { if (Number(r?.paceUntil) > Date.now()) paceUntil = Math.max(paceUntil, Number(r.paceUntil)); }).catch(() => {});
 function paintPaceLock() {
   const b = $('btnAnalyze');
   const on = paceLocked();
@@ -2514,10 +2521,10 @@ function paintPaceLock() {
   b.title = on ? '쪽 넘김 간격이 지나면 누를 수 있어요' : '';
   if (running) return; // 자동 모드 대기 표시는 waitPace 가 함
   const w = $('wait');
-  if (on) { w.textContent = `${paceLeft()}s`; w.hidden = false; } else if (paceUntil) { w.hidden = true; paceUntil = 0; }
+  if (on) { w.textContent = `${paceLeft()}s`; w.hidden = false; } else if (paceUntil) { w.hidden = true; setPaceUntil(0); }
 }
 setInterval(paintPaceLock, 500);
-window.__siloPaceReset = () => { paceUntil = 0; paintPaceLock(); }; // 테스트에서 쪽 넘김 간격을 건너뛸 때만
+window.__siloPaceReset = () => { setPaceUntil(0); paintPaceLock(); }; // 테스트에서 쪽 넘김 간격을 건너뛸 때만
 async function autoLoop() {
   autoRunning = true;
   submitAfter = await autoSubmitOn();
@@ -2549,6 +2556,8 @@ async function autoLoop() {
     if (!st) throw new Error(lastStatusError || '편집 화면을 찾지 못했어요.');
     runNote(st.info);
     await analyze();
+    // 이 쪽의 간격: 여기서 멈춰도(멈추기, 확인할 항목 등) 간격이 지나기 전에는 다시 교정하기를 못 누름
+    if (applyTier(settings, myTier()).pacing) setPaceUntil(openedAt + paceSec * 1000);
     if (!autoRunning) break; // 멈추기를 눌렀으면 이 쪽 결과를 보여 주고 끝
     const stop = needsStop();
     if (stop) {
@@ -2631,7 +2640,7 @@ async function startRun() {
       runNote(st?.info);
       await analyze();
       // 수동 모드: 이 쪽을 연 때부터 쪽 넘김 간격이 지날 때까지 다음 교정하기를 막음
-      if (applyTier(settings, myTier()).pacing) paceUntil = t0 + pickPaceSec() * 1000;
+      if (applyTier(settings, myTier()).pacing) setPaceUntil(t0 + pickPaceSec() * 1000);
     }
   } catch (e) {
     stepper.stop();
@@ -2661,7 +2670,7 @@ async function startRun() {
 }
 $('btnAnalyze').addEventListener('click', () => {
   if (stopReq) return; // 멈추는 중에는 더 눌러도 그대로
-  if (!running && paceLocked()) return; // 수동 모드: 쪽 넘김 간격 동안은 못 누름
+  if (!running && paceLocked()) return; // 쪽 넘김 간격(타이머) 동안은 수동·자동 모두 시작 못 함
   pop($('btnAnalyze'));
   if (!running) {
     // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
@@ -3460,6 +3469,7 @@ async function grabTick() {
   grabSchedule(GRAB_RETRY_MS);
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
+const humanNap = (lo, hi) => nap(lo + Math.random() * (hi - lo)); // 책 가져오기: 사람 손 빠르기
 function waitTabComplete(tabId, ms) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => { platform.tabs.onUpdated.removeListener(on); resolve(false); }, ms);
@@ -3520,22 +3530,31 @@ async function grabOnce() {
   const loaded = waitTabComplete(t.id, 20000);
   await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
   await loaded;
-  await nap(600);
+  await humanNap(2000, 4000); // 사람처럼: 목록이 뜨고 잠깐 본 뒤
   if (running) return 'retry';
   const r = await runInPageNow(t.id, pageBookList);
   if (!r?.onList) { paintGrab(`목록 화면을 열지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   if (!r.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   const books = parseMakingList(r.html);
-  const need = books.filter((b) => isOpen(b) && percentTier(b.percent) > 0 && !(b.idx in grab.limits)).map((b) => b.idx);
-  if (need.length) {
-    const d = await runInPageNow(t.id, pageBookDetails, [need]);
-    for (const [i, txt] of Object.entries(d || {})) { const h = parseLimitHours(txt); if (h != null) grab.limits[i] = h; }
+  // 가져올 수 있는 책은 0%짜리까지 모두 상세 창을 열어 제한시간을 본다 (5→4→3시간 순서를 지키려면 아직 10% 미만인 긴 책도 알아야 함).
+  // 한 번 읽은 제한시간은 기억해 두고 다시 열지 않는다. 한 권씩 사람 빠르기로 (사용자 2026-12-16)
+  const need = books.filter((b) => isOpen(b) && !(b.idx in grab.limits));
+  for (let i = 0; i < need.length; i++) {
+    if (running || (await grabSess())?.state !== 'active') return 'retry';
+    paintGrab(`책 제한시간 보는 중 ${i + 1}/${need.length}`);
+    const txt = await runInPageNow(t.id, pageReadBookDetail, [need[i].idx]).catch(() => '');
+    const h = parseLimitHours(txt || '');
+    if (h != null) grab.limits[need[i].idx] = h;
+    else console.warn('책 가져오기: 제한시간을 못 읽음', need[i].idx, need[i].title, String(txt || '').slice(0, 300));
+    await humanNap(1000, 3000);
   }
   const now = Date.now();
   const skip = Object.entries(grab.failed).filter(([, at]) => now - at < 10 * 60 * 1000).map(([i]) => i); // 실패한 책은 10분 쉼
   const withH = books.map((b) => ({ ...b, hours: grab.limits[b.idx] ?? null }));
-  const pick = pickBook(withH, { skip });
-  if (!pick) { paintGrab(`${explainPick(withH, null)} (${hhmm()} 확인, 10분 뒤 다시)`); return 'retry'; }
+  const { pick, why } = decidePick(withH, { skip });
+  if (!pick) { paintGrab(`${why} (${hhmm()} 확인, 10분 뒤 다시)`); return 'retry'; }
+  if (running) return 'retry';
+  await humanNap(2000, 4000);
   const what = explainPick(withH, pick);
   paintGrab(`${what} 참여하는 중…`);
   let c;

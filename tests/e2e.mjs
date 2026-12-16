@@ -619,6 +619,7 @@ await panel.click('#askOk');
 await panel.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null)).some(([k, v]) => k.startsWith('autoSubmit:') && v === true));
 await panel.click('#btnCloseSettings');
 await panel.click('#btnAuto'); // 자동모드 켬
+await panel.evaluate(() => { window.__siloSubmitWaitSec = 3; }); // 진짜는 8분 ±1분: 테스트에서는 3초
 await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153');
 await panel.waitForTimeout(800);
 const callsSubmit = apiCalls.length;

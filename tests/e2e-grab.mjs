@@ -31,6 +31,7 @@ const BOOKS = [
   [15, '다 나눔', 100, 5, '분배완료'],
 ];
 let allZero = false; // 목록의 책이 모두 0% (막 올라온 때)
+let fiveLow = false; // 5시간 좋은 책(13)이 아직 7%: 3시간짜리(12)가 먼저 10%를 넘은 때
 let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
 let myDate = '2026.11.30'; // 그 책의 등록일: 오늘이면 하루 한 권이라 새 책을 못 받음
 let wp517 = false; // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서" 알림창을 띄움
@@ -42,7 +43,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   const html = (b) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: b });
   const page = (b) => html(`<!doctype html><meta charset="utf-8"><body><a href="/member/logout.php">로그아웃</a>${b}</body>`);
   if (url.pathname === '/making/book_list.html') {
-    const lis = BOOKS.map(([idx, t, p0, , badge]) => [idx, t, allZero && !badge ? 0 : p0, null, badge]).map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
+    const lis = BOOKS.map(([idx, t, p0, , badge]) => [idx, t, allZero && !badge ? 0 : fiveLow && idx === 13 ? 7 : p0, null, badge]).map(([idx, t, p, , badge]) => `<li><a href="javascript:;" onclick="browserCheck(${idx});"><div class="book">${badge ? `<span class="arlim2"><span class="altxt"><span>${badge}</span></span></span>` : ''}<div class="img"><img src="/c/${idx}.jpg" alt=""></div></div><div class="tit">${t}</div><div class="grap"><span class="line"><span style="width:${p}%"></span></span><span class="num">${p}%</span></div></a></li>`).join('');
     return page(`<div class="listTypeB"><ul>${lis}</ul></div>
       <div class="layerPop" id="popDetail" style="display:none;position:fixed;top:0;left:0"></div><div class="layerPop" id="popPart" style="display:none;position:fixed;top:0;left:0"></div>
       <script>
@@ -126,9 +127,22 @@ myDate = '2026.11.30';
 // 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
 allZero = true;
 await panel.click('#btnGrabNow');
-await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 30000 });
+await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'active', '0%뿐이면 찾기는 계속');
 assert.deepEqual(claims, []);
+// 0%짜리까지 가져올 수 있는 책은 모두 상세 창을 열어 제한시간을 봄 (분배완료는 안 봄)
+assert.deepEqual([...new Set(views)].sort(), [11, 12, 13, 14], `열어 본 책: ${views}`);
+assert.match(await panel.textContent('#grabLine'), /5시간짜리 「(첫머리 5시간|5시간 좋은 책|끝머리 5시간)」가 아직 0%/);
+
+// 3시간짜리가 먼저 10%를 넘어도 5시간짜리가 아직 10% 미만이면 기다림 (5→4→3시간 순서)
+allZero = false;
+fiveLow = true;
+views.length = 0;
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /5시간짜리 「5시간 좋은 책」가 아직 7%예요\. 3시간짜리는 잡지 않고/.test(document.querySelector('#grabLine').textContent), null, { timeout: 60000 });
+assert.deepEqual(claims, [], '3시간짜리를 잡지 않음');
+assert.deepEqual(views, [], '한 번 읽은 제한시간은 다시 열지 않음');
+fiveLow = false;
 
 // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서"를 띄우면 10분 뒤 다시가 아니라 오늘은 끝
 allZero = false;
@@ -139,7 +153,7 @@ context.on('page', (p) => p.on('dialog', async (d) => {
   await panel.evaluate((t) => chrome.storage.local.set({ __testDialog: { text: t, at: Date.now() } }), text); // 태블릿의 onJsAlert 흉내
 }));
 await panel.click('#btnGrabNow');
-await panel.waitForFunction(() => /작업 요청 완료한 도서.*책 찾기를 마쳤어요/.test(document.querySelector('#progress').textContent), null, { timeout: 40000 });
+await panel.waitForFunction(() => /작업 요청 완료한 도서.*책 찾기를 마쳤어요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'done', 'WP517 이면 오늘 찾기 끝');
 assert.ok(!/10분 뒤 다시/.test(await panel.textContent('#progress')));
 for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
@@ -148,10 +162,11 @@ claims.length = 0;
 
 // 10%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
 await panel.click('#btnGrabNow');
-const end = Date.now() + 40000;
+views.length = 0;
+const end = Date.now() + 90000;
 while (!claims.length && Date.now() < end) await sleep(300);
 assert.deepEqual(claims, ['13'], `5시간·40% 책을 가져옴 (가져간 것: ${claims}, 줄: ${await panel.textContent('#grabLine')})`);
-assert.ok(!views.includes(11) && !views.includes(14) && !views.includes(15), '0%·95%·분배완료 책은 상세도 안 봄');
+assert.deepEqual(views, [13], '고른 책의 상세 창만 다시 열어 참여 (나머지는 이미 읽음)');
 await panel.waitForFunction(() => /가져왔어요/.test(document.querySelector('#progress').textContent), null, { timeout: 30000 });
 assert.equal((await sess()).state, 'done', '가져오면 오늘 찾기 끝');
 

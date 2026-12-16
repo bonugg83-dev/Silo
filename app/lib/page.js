@@ -478,11 +478,20 @@ export function pageBookList() {
 }
 
 /**
- * 책 상세 창 글(제한시간을 읽으려고). 사이트가 상세 창을 열 때와 같은 호출(AJ.callAjax "book_view.html")을 쓴다.
- * @param {number[]} idxs → {idx: 상세 창 글}
+ * 책 하나의 상세 창 글(제한시간을 읽으려고). 사람이 하듯 목록에서 그 책 쪽으로 내려가 상세 창을 열고(layerOpen),
+ * 잠깐 읽은 뒤 닫는다 (사용자 2026-12-16: 목록의 책을 다 열어서 시간을 보고, 매크로처럼 빠르지 않게).
+ * 창에서 "시간"을 못 찾으면 사이트가 상세 창을 채울 때 쓰는 호출(book_view.html)로 한 번 더 읽는다.
+ * 한 권에 4~8초쯤 걸린다. 앱이 책마다 따로 부르고 책 사이에도 쉰다.
+ * @param {number} idx → 상세 창 글
  */
-export async function pageBookDetails(idxs) {
-  const one = (idx) => new Promise((resolve) => {
+export async function pageReadBookDetail(idx) {
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  const wait = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await nap(200); } return null; };
+  const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none' && el.textContent.trim() !== '';
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const say = (b) => [b.textContent, b.value, b.title, b.alt, b.className].filter(Boolean).join(' ');
+  const ajax = () => new Promise((resolve) => {
     const done = (h) => resolve(String(h || ''));
     setTimeout(() => done(''), 8000);
     try {
@@ -490,15 +499,27 @@ export async function pageBookDetails(idxs) {
     } catch { /* 아래로 */ }
     fetch('/making/book_view.html?idx=' + encodeURIComponent(idx), { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
       .then((r) => r.text()).then(done, () => done(''));
-  });
-  const out = {};
-  for (const idx of idxs) {
-    const h = await one(idx);
+  }).then((h) => {
     const doc = new DOMParser().parseFromString(h, 'text/html');
     for (const s of doc.querySelectorAll('script, style')) s.remove();
-    out[idx] = (doc.body ? doc.body.textContent : h).replace(/\s+/g, ' ').slice(0, 4000);
+    return clean(doc.body ? doc.body.textContent : h);
+  });
+  let text = '';
+  const pop = document.getElementById('popDetail');
+  if (pop && typeof window.layerOpen === 'function') {
+    const item = document.querySelector(`[onclick*="(${idx})"], [onclick*="('${idx}')"]`);
+    if (item) { item.scrollIntoView({ block: 'center', behavior: 'smooth' }); await nap(rand(700, 1500)); }
+    const before = shown(pop) ? clean(pop.innerText) : '';
+    window.layerOpen(idx);
+    await wait(() => shown(pop) && clean(pop.innerText) !== before, 8000);
+    await nap(rand(1800, 3500)); // 읽는 시간
+    text = shown(pop) ? clean(pop.innerText) : '';
+    const close = [...pop.querySelectorAll('a, button, [onclick]')].find((b) => /닫기|close|btn_?x|×/i.test(say(b)));
+    if (close) close.click();
+    await nap(rand(600, 1400));
   }
-  return out;
+  if (!/시간/.test(text)) text = clean(text + ' ' + (await ajax()));
+  return text.slice(0, 4000);
 }
 
 /**
@@ -514,11 +535,16 @@ export async function pageClaimBook(idx) {
   // (0.5.14까지 offsetParent 로 봐서 상세 창이 떠 있어도 "제작 참여하기 버튼을 못 찾았어요"가 났다)
   const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none' && el.textContent.trim() !== '';
   const clickables = (root) => [...root.querySelectorAll('a, button, input[type="button"], input[type="submit"], [onclick]')];
+  // 사람 손 빠르기로: 단계마다 1~4초쯤 쉰다 (사용자 2026-12-16: 너무 빨라 매크로처럼 보임)
+  const human = (lo, hi) => nap(lo + Math.random() * (hi - lo));
   if (typeof window.layerOpen !== 'function') return { ok: false, error: '입력자원봉사 목록 화면이 아니에요.' };
+  const item = document.querySelector(`[onclick*="(${idx})"], [onclick*="('${idx}')"]`);
+  if (item) { item.scrollIntoView({ block: 'center', behavior: 'smooth' }); await human(800, 1800); }
   window.layerOpen(idx);
   const pop = document.getElementById('popDetail');
   const btn = await wait(() => shown(pop) && clickables(pop).find((b) => /제작참여|참여하기|제작하러/.test(say(b))), 8000);
   if (!btn) return { ok: false, error: '상세 창에서 "제작 참여하기" 버튼을 못 찾았어요.', text: (pop && pop.innerText || '').slice(0, 600) };
+  await human(2000, 4000); // 상세 창을 읽고
   btn.click();
   const part = document.getElementById('popPart');
   // 확인 창: "도서 제작에 참여해주셔서 감사합니다 … 계속 진행하시겠습니까?" [돌아가기] [계속 진행] (2026-12-15 갤탭 화면)
@@ -529,7 +555,9 @@ export async function pageClaimBook(idx) {
     return bs.find((b) => /계속진행|계속/.test(say(b))) || bs.find((b) => /확인|참여|시작|제작|동의|진행|^예$/.test(say(b)));
   }, 6000);
   if (!ok) return { ok: true, step: 'detail', text: (part && part.innerText || '').slice(0, 600) };
-  for (const c of part.querySelectorAll('input[type="checkbox"]')) if (!c.checked) c.click();
+  await human(1500, 3000); // 확인 창 글을 읽고
+  for (const c of part.querySelectorAll('input[type="checkbox"]')) if (!c.checked) { c.click(); await human(500, 1200); }
+  await human(800, 1800);
   const text = part.innerText.slice(0, 600);
   // 사이트가 알림창(alert)으로 거절하면(예: 이미 진행 중인 책이 있음) 그 글을 받아 앱에 알린다. 알림창은 띄우지 않음
   const said = [];

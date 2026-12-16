@@ -6,6 +6,8 @@
 //     그래서 10% 미만과 90% 이상은 아예 고르지 않는다(0%짜리는 기다리면 10%를 넘으니 다음 확인 때 잡힌다).
 //     81~89%는 좋은 책이 없을 때만 고른다.
 //  3. 같은 제한시간·같은 구간이면 45%에 가까운 책(책 한가운데)부터.
+//  4. 더 긴 책이 아직 10% 미만이면 짧은 책을 잡지 않고 기다린다 (5→4→3시간 순서, 2026-12-16).
+//     그래서 목록의 책은 0%짜리까지 모두 상세 창을 열어 제한시간을 본다.
 // 이미 다 나눠진 책("분배완료")과 100%인 책은 가져올 수 없으니 뺀다.
 // 새 책은 평일 18시에 한꺼번에 0%로 올라온다. 기다렸다가 10%를 넘으면 잡는다(사용자). 그래서 평일 저녁엔 자주 확인한다.
 
@@ -71,18 +73,46 @@ export function percentTier(p) {
 
 /**
  * 가져올 책 고르기. books 는 parseMakingList 결과에 hours(제한시간, 모르면 null)를 붙인 것.
- * 고를 책이 없으면 null. 제한시간을 모르는 책은 3시간짜리보다도 뒤.
+ * 결과: { pick: 고른 책 또는 null, why: 못 골랐을 때 까닭 한 줄 }
  * opts.skip: 고르지 않을 idx 목록(이미 실패한 책 등)
+ *
+ * 5시간 → 4시간 → 3시간 순서를 지킨다 (사용자 2026-12-16):
+ *  - 더 긴 책이 아직 10% 미만이면(곧 10%를 넘을 책) 짧은 책이 먼저 10%를 넘었다고 잡지 않고 그 책을 기다린다.
+ *    (예전에는 18시 뒤 3시간짜리가 먼저 10%를 넘으면 5시간짜리가 7%여도 바로 잡았다)
+ *  - 고를 수 있거나 곧 고를 수 있는 책 가운데 제한시간을 못 읽은 책이 있으면 순서를 모르니 고르지 않는다.
  */
-export function pickBook(books, opts = {}) {
+export function decidePick(books, opts = {}) {
   const skip = new Set((opts.skip || []).map(Number));
-  const cands = (books || []).filter((b) => isOpen(b) && !skip.has(Number(b.idx)) && percentTier(b.percent) > 0);
+  const open = (books || []).filter((b) => isOpen(b) && !skip.has(Number(b.idx)));
+  const cands = open.filter((b) => percentTier(b.percent) > 0);
+  const pending = open.filter((b) => b.percent != null && !Number.isNaN(b.percent) && b.percent < GOOD_MIN);
+  const unknown = [...cands, ...pending].filter((b) => b.hours == null);
+  if (unknown.length) {
+    return { pick: null, why: `제한시간을 못 읽은 책이 ${unknown.length}권 있어요(「${unknown[0].title}」). 순서를 지키려고 고르지 않았어요` };
+  }
+  if (!cands.length) {
+    if (pending.length) {
+      const top = [...pending].sort((a, b) => b.hours - a.hours || b.percent - a.percent)[0];
+      return { pick: null, why: `${top.hours}시간짜리 「${top.title}」가 아직 ${top.percent}%라 ${GOOD_MIN}%를 넘으면 잡을게요` };
+    }
+    return { pick: null, why: explainPick(books, null) };
+  }
   cands.sort((a, b) =>
-    (b.hours ?? -1) - (a.hours ?? -1)
+    b.hours - a.hours
     || percentTier(b.percent) - percentTier(a.percent)
     || Math.abs(a.percent - MIDDLE) - Math.abs(b.percent - MIDDLE)
     || a.idx - b.idx);
-  return cands[0] || null;
+  const best = cands[0];
+  const longer = pending.filter((b) => b.hours > best.hours).sort((a, b) => b.hours - a.hours || b.percent - a.percent)[0];
+  if (longer) {
+    return { pick: null, why: `${longer.hours}시간짜리 「${longer.title}」가 아직 ${longer.percent}%예요. ${best.hours}시간짜리는 잡지 않고 ${GOOD_MIN}%를 넘을 때까지 기다릴게요` };
+  }
+  return { pick: best, why: '' };
+}
+
+/** decidePick 의 책만 (고를 책이 없거나 기다려야 하면 null) */
+export function pickBook(books, opts = {}) {
+  return decidePick(books, opts).pick;
 }
 
 /** 왜 그 책인지 / 왜 못 골랐는지 한 줄 */

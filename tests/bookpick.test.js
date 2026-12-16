@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMakingList, parseLimitHours, pickBook, percentTier, isOpen, explainPick, grabDelayMs } from '../app/lib/bookpick.js';
+import { parseMakingList, parseLimitHours, pickBook, decidePick, percentTier, isOpen, explainPick, grabDelayMs } from '../app/lib/bookpick.js';
 
 const LIST = `
 <div class="listTypeB"><ul>
@@ -47,8 +47,26 @@ test('제한시간이 긴 책이 무조건 먼저', () => {
 });
 
 test('0~9%, 90% 이상은 5시간이어도 안 고름', () => {
-  assert.equal(pickBook([book(1, 5, 0), book(2, 5, 95), book(3, 3, 50)]).idx, 3);
+  assert.equal(pickBook([book(2, 5, 95), book(3, 3, 50)]).idx, 3);
   assert.equal(pickBook([book(1, 5, 0), book(2, 5, 92)]), null);
+});
+
+test('더 긴 책이 아직 10% 미만이면 짧은 책을 잡지 않고 기다림 (5→4→3시간 순서)', () => {
+  // 18시 뒤: 3시간짜리가 먼저 12%가 됐어도 5시간짜리가 7%면 기다림
+  const d = decidePick([book(1, 5, 7), book(2, 3, 12)]);
+  assert.equal(d.pick, null);
+  assert.match(d.why, /5시간짜리 「책1」가 아직 7%/);
+  // 5시간짜리가 10%를 넘으면 그 책
+  assert.equal(pickBook([book(1, 5, 11), book(2, 3, 40)]).idx, 1);
+  // 4시간이 고를 수 있고 5시간이 아직 0%면 기다림, 3시간만 0%면 4시간을 잡음
+  assert.equal(pickBook([book(1, 5, 0), book(2, 4, 30)]), null);
+  assert.equal(pickBook([book(1, 3, 0), book(2, 4, 30)]).idx, 2);
+  // 같은 시간짜리가 0%인 건 기다리지 않음
+  assert.equal(pickBook([book(1, 5, 0), book(2, 5, 30)]).idx, 2);
+  // 90% 이상 긴 책은 더 이상 고를 수 없으니 기다리지 않음
+  assert.equal(pickBook([book(1, 5, 95), book(2, 3, 30)]).idx, 2);
+  // 아직 고를 책이 없고 10% 미만만 있으면 무엇을 기다리는지 알려 줌
+  assert.match(decidePick([book(1, 4, 3), book(2, 5, 1)]).why, /5시간짜리 「책2」가 아직 1%/);
 });
 
 test('같은 시간이면 좋은 구간, 그다음 가운데(45%)에 가까운 책', () => {
@@ -56,10 +74,14 @@ test('같은 시간이면 좋은 구간, 그다음 가운데(45%)에 가까운 �
   assert.equal(pickBook([book(1, 5, 12), book(2, 5, 50), book(3, 5, 78)]).idx, 2);
 });
 
-test('분배완료·건너뛸 책은 빼고, 제한시간 모르는 책은 맨 뒤', () => {
-  assert.equal(pickBook([book(1, 5, 50, '분배완료'), book(2, null, 50), book(3, 3, 50)]).idx, 3);
+test('분배완료·건너뛸 책은 빼고, 제한시간 모르는 책이 있으면 고르지 않음', () => {
+  assert.equal(pickBook([book(1, 5, 50, '분배완료'), book(3, 3, 50)]).idx, 3);
   assert.equal(pickBook([book(1, 5, 50), book(2, 4, 50)], { skip: [1] }).idx, 2);
-  assert.equal(pickBook([book(2, null, 50)]).idx, 2);
+  assert.equal(pickBook([book(2, null, 50), book(3, 3, 50)]), null);
+  assert.equal(pickBook([book(2, null, 3), book(3, 3, 50)]), null);
+  assert.match(decidePick([book(2, null, 50)]).why, /제한시간을 못 읽은 책이 1권/);
+  // 90% 이상·분배완료 책은 시간을 몰라도 상관없음
+  assert.equal(pickBook([book(1, null, 95), book(2, null, 50, '분배완료'), book(3, 3, 50)]).idx, 3);
 });
 
 test('설명 한 줄', () => {
