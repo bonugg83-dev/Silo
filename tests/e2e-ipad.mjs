@@ -178,6 +178,18 @@ await panel.fill('#paceMinSec', '0');
 await panel.fill('#paceMaxSec', '0');
 await panel.press('#paceMaxSec', 'Tab');
 await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
+// 아이패드는 Silo를 스스로 켤 수 없으니: 창이 켜져 있으면 평일 정한 시각에 책 찾기 시작
+assert.ok(await panel.isVisible('#wakeGrab'), '아이패드에도 정한 시각에 책 찾기 칸이 보임');
+assert.match(await panel.textContent('#wakeRow'), /정한 시각에 책 찾기/);
+const kNow = new Date(Date.now() + 9 * 3600 * 1000);
+await panel.fill('#wakeTime', kNow.toISOString().slice(11, 16));
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /Silo 창이 켜져 있으면 책을 가져올게요/.test(document.querySelector('#advancedMsg').textContent));
+if (kNow.getUTCDay() >= 1 && kNow.getUTCDay() <= 5) {
+  await panel.waitForFunction(() => !!localStorage.getItem('silo:webWakeDay'), null, { timeout: 30000 });
+  await panel.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('silo:grabSess:')), null, { timeout: 15000 });
+}
+await panel.click('#wakeGrab'); // 끄기 (아래 교정 시험과 섞이지 않게)
 await panel.click('#btnCloseSettings');
 assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드');
 

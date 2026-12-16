@@ -3578,19 +3578,56 @@ async function grabOnce() {
 // 기기에 하나: local "wakeGrab" = {account: 켠 계정 아이디}. 켜려면 그 계정이 이 기기에 자동로그인으로 저장돼 있어야 함.
 // 알람으로 켜지면: 로그인이 풀려 있으면 그 계정으로 자동 로그인 → 그 계정의 책 가져오기를 켬.
 const WAKE_KEY = 'wakeGrab';
+// 앱을 스스로 켤 수 없는 기기(아이패드 웹 등, platform.wake 없음): Silo 창이 켜져 있으면 평일 정한 시각에 책 찾기를 시작 (사용자 2026-12-16).
+// local "webWake" = {on, hour, minute}, "webWakeDay" = 이미 시작한 날(한국 날짜). 정한 시각부터 1시간 안에만 시작
+// (그 뒤에 창을 켜도 찾지 않음: 그냥 앱을 켤 때는 찾지 않는다는 규칙 그대로). 20초마다 시각을 본다.
+const webWake = platform.wake ? null : (() => {
+  const fns = [];
+  const get = async () => ({ on: false, hour: 19, minute: 0, ...((await platform.storage.local.get('webWake')).webWake || {}) });
+  const tick = async () => {
+    const st = await get();
+    if (!st.on) return;
+    const k = new Date(Date.now() + 9 * 3600 * 1000);
+    const day = k.getUTCDay();
+    const min = k.getUTCHours() * 60 + k.getUTCMinutes();
+    const at = st.hour * 60 + st.minute;
+    if (day < 1 || day > 5 || min < at || min >= at + 60) return;
+    const today = kstDay();
+    if ((await platform.storage.local.get('webWakeDay')).webWakeDay === today) return;
+    await platform.storage.local.set({ webWakeDay: today });
+    for (const f of fns.slice()) f();
+  };
+  setInterval(() => { tick().catch(() => {}); }, 20000);
+  return {
+    get,
+    set: (o) => platform.storage.local.set({ webWake: { on: !!o?.on, hour: o?.hour ?? 19, minute: o?.minute ?? 0 } }),
+    launched: async () => false,
+    onWake: { addListener: (f) => fns.push(f) },
+  };
+})();
+const wakeApi = platform.wake || webWake;
 /** 켜는 시각 칸 → {hour, minute} (비어 있으면 19:00) */
 function wakeTimeValue() {
   const m = /^(\d{1,2}):(\d{2})/.exec($('wakeTime').value || '');
   return m ? { hour: Math.min(23, Number(m[1])), minute: Math.min(59, Number(m[2])) } : { hour: 19, minute: 0 };
 }
 async function paintWake() {
-  const w = platform.wake;
+  const w = wakeApi;
   $('wakeRow').classList.toggle('hidden', !w);
   if (!w) return;
   const [st, { [WAKE_KEY]: info }] = await Promise.all([w.get().catch(() => ({})), platform.storage.local.get(WAKE_KEY)]);
   $('wakeGrab').checked = !!st.on;
   if (document.activeElement !== $('wakeTime')) $('wakeTime').value = `${String(st.hour ?? 19).padStart(2, '0')}:${String(st.minute ?? 0).padStart(2, '0')}`;
   const mine = !info?.account || info.account === me()?.name;
+  if (webWake) {
+    $('wakeRow').querySelector('.opt-t').textContent = '정한 시각에 책 찾기';
+    $('wakeInfo').textContent = st.on && !mine
+      ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
+      : st.on
+        ? `평일 ${$('wakeTime').value}에 Silo 창이 켜져 있으면 책을 찾기 시작해요. 그때 화면이 켜져 있어야 해요(자동 잠금 끄기, 충전기에 꽂아 두기).`
+        : '이 기기는 Silo를 스스로 켤 수 없어요. 평일 정한 시각에 Silo 창이 켜져 있으면 책을 찾기 시작해요. 그 시각부터 1시간 안에 켜져 있어야 해요.';
+    return;
+  }
   $('wakeInfo').textContent = st.on && !mine
     ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
     : st.on && st.overlay === false
@@ -3601,25 +3638,25 @@ async function paintWake() {
         ? `평일 ${$('wakeTime').value}에 Silo가 켜져서 이 계정으로 로그인하고 책 가져오기를 켜요. 태블릿을 충전기에 꽂아 두세요.`
         : '태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
 }
-if (platform.wake) {
+if (wakeApi) {
   $('wakeGrab').addEventListener('change', async () => {
     const on = $('wakeGrab').checked;
-    if (on && !findSaved(saved, me()?.name)) {
+    if (on && !webWake && !findSaved(saved, me()?.name)) {
       $('wakeGrab').checked = false;
       msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 19시에 켜질 때 그 정보로 로그인해요.');
       return;
     }
-    await platform.wake.set({ on, ...wakeTimeValue() });
+    await wakeApi.set({ on, ...wakeTimeValue() });
     if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
     else await platform.storage.local.remove(WAKE_KEY);
-    msg('advancedMsg', on ? `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.` : '정한 시각에 켜기를 껐어요.');
+    msg('advancedMsg', on ? (webWake ? `평일 ${$('wakeTime').value}에 Silo 창이 켜져 있으면 책을 가져올게요.` : `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.`) : '정한 시각에 켜기를 껐어요.');
     paintWake();
   });
   $('wakeTime').addEventListener('change', async () => {
-    const st = await platform.wake.get().catch(() => ({}));
+    const st = await wakeApi.get().catch(() => ({}));
     if (!st.on) { paintWake(); return; }
-    await platform.wake.set({ on: true, ...wakeTimeValue() });
-    msg('advancedMsg', `평일 ${$('wakeTime').value}에 켜도록 바꿨어요.`);
+    await wakeApi.set({ on: true, ...wakeTimeValue() });
+    msg('advancedMsg', `평일 ${$('wakeTime').value}에 ${webWake ? '찾도록' : '켜도록'} 바꿨어요.`);
     paintWake();
   });
   const onWake = async () => {
@@ -3628,7 +3665,7 @@ if (platform.wake) {
     if (!unlocked) {
       await loadSaved();
       const e = findSaved(saved, info.account);
-      if (!e) { setProgress('19시 자동 켜기: 저장한 로그인이 없어 로그인하지 못했어요.'); return; }
+      if (!e) { setProgress(`${webWake ? '정한 시각에 책 찾기' : '자동 켜기'}: 로그인되어 있지 않고 저장한 로그인도 없어 찾지 못했어요.`); return; }
       for (let i = 0; i < 30 && !unlocked && !document.body.classList.contains('auth-open'); i++) await nap(300); // 시작 화면이 끝날 때까지
       if (unlocked) return onWake();
       await quickLogin(e);
@@ -3636,9 +3673,9 @@ if (platform.wake) {
     if (!unlocked || me()?.name !== info.account) return;
     await startGrab(); // 알람으로 켜졌을 때만 책을 찾음
   };
-  platform.wake.onWake.addListener(() => { platform.wake.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });
+  wakeApi.onWake.addListener(() => { wakeApi.launched().catch(() => {}); onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); });
   // 알람으로 막 켜졌으면 (패널이 뜨기 전에 울림): 시작 처리가 끝난 뒤
-  setTimeout(async () => { if (await platform.wake.launched().catch(() => false)) onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); }, 2500);
+  setTimeout(async () => { if (await wakeApi.launched().catch(() => false)) onWake().catch((e) => console.warn('19시 켜기 처리 실패', e)); }, 2500);
 }
 
 platform.tabs.onActivated.addListener(() => { if (!running) refreshStatus(); });
