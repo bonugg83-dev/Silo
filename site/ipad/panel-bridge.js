@@ -34,6 +34,19 @@
     post({ silo: 1, type: 'req', id, method, args });
   });
   const cb = (p, done) => (typeof done === 'function' ? p.then(done) : p);
+
+  // ---- 마이픽 쪽 저장소에 맡겨 두기 (2026-12-17) ----
+  // 사파리는 직접 들어가지 않은 사이트(이 패널의 GitHub Pages 주소)의 저장소를 정리해서, 로그인 화면의 저장한 로그인 목록(vault)과
+  // 설정이 사라졌다. 화면 틀(shell.js)은 날마다 직접 여는 마이픽 주소에서 돌아서 그 저장소는 정리되지 않는다.
+  // 그래서 저장 글(책 기록 빼고)과 vault를 shell.js 를 거쳐 마이픽 주소 저장소에도 맡겨 두고, 패널 저장소가 비면 거기서 되살린다.
+  // 아이패드의 Userscripts 스크립트는 그대로(shell.js 는 열 때마다 새로 받아 옴). 사용자 동의: 마이픽 페이지 스크립트도 이론상 읽을 수 있음.
+  const store = (op, key, value, ms = 3000) => Promise.race([
+    call('keep', op, key, value).catch(() => null),
+    new Promise((res) => setTimeout(() => res(null), ms)),
+  ]);
+  const storeOn = store('ping', '', undefined, 1500).then((v) => v === true);
+  const mirrored = (k) => !/^(book|toc):/.test(k); // 책 기록은 크고 다시 만들 수 있어 빼고
+  const mirror = (k, v) => { storeOn.then((on) => { if (on && mirrored(k)) store(v === undefined ? 'del' : 'set', 'local:' + k, v === undefined ? undefined : JSON.stringify(v)); }); };
   const event = (k) => ({
     addListener: (f) => { L[k].push(f); },
     removeListener: (f) => { const i = L[k].indexOf(f); if (i >= 0) L[k].splice(i, 1); },
@@ -46,11 +59,20 @@
     if (!Object.keys(changes).length) return;
     for (const f of L.storage.slice()) { try { f(changes, name); } catch (err) { console.error(err); } }
   };
+  // 패널 저장소에 Silo 글이 하나도 없으면(사파리가 지웠으면) 확장 저장소에서 되살린 뒤에 읽고 쓴다
+  const restored = (async () => {
+    if (Object.keys(window.localStorage).some((k) => k.startsWith(PREFIX))) return;
+    if (!(await storeOn)) return;
+    const all = await store('all', 'local:', undefined, 5000);
+    for (const [k, v] of Object.entries(all || {})) if (typeof v === 'string') window.localStorage.setItem(PREFIX + k.slice('local:'.length), v);
+  })().catch(() => {});
   function area(name) {
     const s = name === 'local' ? window.localStorage : window.sessionStorage;
+    const local = name === 'local';
     const read = (k) => { const v = s.getItem(PREFIX + k); if (v == null) return undefined; try { return JSON.parse(v); } catch { return undefined; } };
     const allKeys = () => Object.keys(s).filter((k) => k.startsWith(PREFIX)).map((k) => k.slice(PREFIX.length));
     const get = async (keys) => {
+      if (local) await restored;
       const out = {};
       if (keys == null) { for (const k of allKeys()) out[k] = read(k); return out; }
       if (typeof keys === 'string') keys = [keys];
@@ -59,21 +81,25 @@
       return out;
     };
     const set = async (items) => {
+      if (local) await restored;
       const changes = {};
       for (const [k, v] of Object.entries(items || {})) {
         const oldValue = read(k);
         if (v === undefined) continue;
         s.setItem(PREFIX + k, JSON.stringify(v));
+        if (local) mirror(k, v);
         changes[k] = { oldValue, newValue: v };
       }
       fire(changes, name);
     };
     const remove = async (keys) => {
+      if (local) await restored;
       const changes = {};
       for (const k of [].concat(keys)) {
         const oldValue = read(k);
         if (oldValue === undefined) continue;
         s.removeItem(PREFIX + k);
+        if (local) mirror(k, undefined);
         changes[k] = { oldValue };
       }
       fire(changes, name);
@@ -118,15 +144,29 @@
   const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
   const vault = {
     async get() {
-      const blob = await idbDo('readonly', (st) => st.get('blob'));
-      if (!blob) return null;
-      try {
-        const key = await vaultKey();
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv) }, key, unb64(blob.data));
-        return new TextDecoder().decode(plain);
-      } catch { return null; }
+      let text = null;
+      const blob = await idbDo('readonly', (st) => st.get('blob')).catch(() => null);
+      if (blob) {
+        try {
+          const key = await vaultKey();
+          const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv) }, key, unb64(blob.data));
+          text = new TextDecoder().decode(plain);
+        } catch { text = null; }
+      }
+      if (text == null && (await storeOn)) {
+        // 사파리가 패널 저장소를 지웠으면 확장 저장소에 맡겨 둔 것으로 되살림
+        const kept = await store('get', 'vault');
+        if (typeof kept === 'string') { text = kept; await this.save(kept).catch(() => {}); }
+      } else if (text != null && (await storeOn)) {
+        store('set', 'vault', text); // 이 판을 처음 여는 기기: 지금 있는 것도 맡겨 둠
+      }
+      return text;
     },
     async set(text) {
+      await this.save(text);
+      if (await storeOn) await store('set', 'vault', String(text));
+    },
+    async save(text) {
       const key = await vaultKey();
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(String(text))));

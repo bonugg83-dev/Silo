@@ -143,6 +143,7 @@ const widths = await page.evaluate(() => ({ left: document.getElementById('silo-
 assert.ok(widths.left > 600 && widths.panel >= 340, `화면이 둘로 나뉨 ${JSON.stringify(widths)}`);
 // 저장소는 패널 쪽(GitHub Pages 주소)에만, 마이픽 페이지에는 Silo 저장 글이 없음
 assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('silo:')).length), 0);
+await page.waitForFunction(() => !!localStorage.getItem('siloKeep:local:profiles'), null, { timeout: 5000 }); // 마이픽 주소 저장소에도 맡김 (shell.js)
 assert.ok(await panel.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('silo:'))));
 assert.ok(await panel.evaluate(() => !!window.siloPlatform.vault), '이 기기 저장(자동로그인) 가능');
 
@@ -205,6 +206,21 @@ assert.deepEqual(saves.map((s) => `${s.page}:${s.gubun}`), ['151:next', '152:nex
 assert.ok(saves[0].content.includes('@@{151쪽 제목') && saves[1].content.includes('@@{152쪽 제목'));
 assert.match(await page.textContent('#silo-tabs'), /편집 화면 153쪽/);
 assert.ok(claudeCalls >= 3);
+
+// 사파리가 패널 저장소(localStorage·IndexedDB)를 지워도 마이픽 주소 저장소에서 자동로그인과 설정이 되살아남
+assert.ok(await page.evaluate(() => !!localStorage.getItem('siloKeep:vault') && !Object.keys(localStorage).some((k) => k.startsWith('siloKeep:local:book:'))), '자동로그인은 맡기고 책 기록은 안 맡김');
+const panelOld = panel;
+await panelOld.evaluate(() => new Promise((r) => { Object.keys(localStorage).forEach((k) => localStorage.removeItem(k)); sessionStorage.clear(); const q = indexedDB.deleteDatabase('silo-vault'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
+await page.goto('https://www.mypickebook.org/');
+await page.evaluate(userJs);
+await page.waitForSelector('#silo-panel');
+await new Promise((r) => setTimeout(r, 1000));
+const panel2 = await panelFrame();
+await panel2.waitForFunction(() => window.siloWeb?.inShell === true, null, { timeout: 10000 });
+await panel2.waitForFunction(() => !!localStorage.getItem('silo:profiles'), null, { timeout: 10000 });
+assert.equal(await panel2.evaluate(() => window.siloPlatform.vault.get()), '비밀 글', '자동로그인 되살아남');
+assert.ok(await panel2.evaluate(() => window.siloPlatform.storage.local.get('settings').then((r) => !!r.settings)), '설정 되살아남');
+
 assert.deepEqual(errors, []);
 console.log('\n통과: 아이패드(웹) 판이 마이픽 안에서 화면을 나누고, 팝업을 탭으로 열고, 자동 모드로 끝까지 감');
 await browser.close();

@@ -400,6 +400,21 @@
     exec,
     'run.keep': (on, text) => { $('silo-note').textContent = on ? '교정 중' : ''; if (!on && text) toast(text); return true; },
     'run.note': (text) => { $('silo-note').textContent = text; return true; },
+    // 패널 저장 글을 마이픽 주소 저장소에도 맡겨 둠 (사파리가 패널 쪽 저장소를 정리해도 되살리게, panel-bridge.js 참고)
+    keep: (op, key, value) => {
+      const K = 'siloKeep:';
+      const ls = window.localStorage;
+      if (op === 'ping') return true;
+      if (op === 'get') return ls.getItem(K + key);
+      if (op === 'set') { ls.setItem(K + key, String(value)); return true; }
+      if (op === 'del') { ls.removeItem(K + key); return true; }
+      if (op === 'all') {
+        const out = {};
+        for (const k of Object.keys(ls)) if (k.startsWith(K + key)) out[k.slice(K.length)] = ls.getItem(k);
+        return out;
+      }
+      throw new Error('모르는 일');
+    },
   };
   window.addEventListener('message', async (e) => {
     if (e.source !== panel.contentWindow || e.origin !== PANEL_ORIGIN) return;
