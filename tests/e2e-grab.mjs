@@ -37,6 +37,7 @@ let myDate = '2026.11.30'; // 그 책의 등록일: 오늘이면 하루 한 권�
 let wp517 = false; // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서" 알림창을 띄움
 const todayDot = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '.');
 const claims = [];
+const mockEditor = fs.readFileSync(new URL('./fixtures/mock_make_book.html', import.meta.url), 'utf8');
 const views = [];
 await context.route('https://www.mypickebook.org/**', async (route) => {
   const url = new URL(route.request().url());
@@ -74,8 +75,10 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   if (url.pathname === '/making/make_book.html') {
     claims.push(url.searchParams.get('book_idx'));
     if (wp517) return page(`<script>alert('작업 요청 완료한 도서 입니다.\\n빠른 시간안에 검토 하겠습니다.\\n- 오류 코드 : WP517 [Windows | Chrome | PC]')</script>`);
-    return page('편집 화면');
+    // 진짜 편집 화면 흉내 (가져온 뒤 교정하기까지 누르는지 보려고)
+    return html(mockEditor.replaceAll('__PAGE__', '1').replaceAll('__END__', '3').replace('__OCR__', '1쪽 OCR 본문'));
   }
+  if (url.pathname === '/making/file.php') return route.fulfill({ status: 200, contentType: 'image/jpeg', body: fs.readFileSync(new URL('./fixtures/page.jpg', import.meta.url)) });
   return page('마이픽 홈');
 });
 await context.route('https://api.anthropic.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[]}' }));
@@ -169,6 +172,10 @@ assert.deepEqual(claims, ['13'], `5시간·40% 책을 가져옴 (가져간 것: 
 assert.deepEqual(views, [13], '고른 책의 상세 창만 다시 열어 참여 (나머지는 이미 읽음)');
 await panel.waitForFunction(() => /가져왔어요/.test(document.querySelector('#progress').textContent), null, { timeout: 30000 });
 assert.equal((await sess()).state, 'done', '가져오면 오늘 찾기 끝');
+// 편집 화면이 열리면 교정하기까지 누름 (자동 모드). 목차가 없어도 묻지 않고 교정이 돌기 시작
+await panel.waitForFunction(() => document.querySelector('#askDlg')?.open || document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 90000 });
+assert.ok(!(await panel.evaluate(() => document.querySelector('#askDlg')?.open)), '목차 없이 계속할지 묻지 않음');
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드로 시작');
 
 // 다시 켜도(예: 21시) 찾지 않음
 await panel.reload();
