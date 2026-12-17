@@ -3440,7 +3440,7 @@ async function startGrab() {
 }
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '' };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false };
 function paintGrab(text) {
   if (text != null) grab.line = text;
   grabSess().then((g) => {
@@ -3464,9 +3464,32 @@ async function grabTick() {
   if (out && out !== 'retry') {
     await setGrabSess('done', out);
     paintGrab();
+    if (grab.claimed) { grab.claimed = false; startAfterGrab().catch((e) => console.warn('가져온 책 교정 시작 실패', e)); }
     return;
   }
   grabSchedule(GRAB_RETRY_MS);
+}
+/**
+ * 책을 가져와 편집 화면이 열리면 교정하기까지 누른다 (사용자 2026-12-17). 자동 모드로 끝까지.
+ * 손으로 누를 때와 같은 길(startRun)이라 일반 계정의 마이픽 아이디 확인·쪽 넘김 간격(타이머)·한도는 그대로 지킨다.
+ * 타이머가 돌고 있으면 끝날 때까지 기다렸다 누른다.
+ */
+async function startAfterGrab() {
+  const head = $('progress').textContent;
+  let st = null;
+  for (let i = 0; i < 20 && !st; i++) { // 편집 화면이 다 뜰 때까지 (최대 1분쯤)
+    await nap(3000);
+    st = await refreshStatus();
+  }
+  if (!st) { setProgress(`${head} 편집 화면을 찾지 못해 교정은 시작하지 못했어요. 교정하기를 눌러 주세요.`); return; }
+  await humanNap(3000, 6000); // 사람처럼: 편집 화면을 잠깐 본 뒤
+  while (paceLocked()) await nap(1000);
+  if (!unlocked || running || startRun.busy) return;
+  $('btnAuto').setAttribute('aria-checked', 'true');
+  updateEmphasis();
+  setProgress(`${head} 교정을 시작해요.`);
+  startRun.busy = true;
+  try { await startRun(); } finally { startRun.busy = false; }
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 const humanNap = (lo, hi) => nap(lo + Math.random() * (hi - lo)); // 책 가져오기: 사람 손 빠르기
@@ -3564,6 +3587,7 @@ async function grabOnce() {
   const opened = await waitClaimResult(20000, now);
   if (opened === 'doneToday') return doneToday(what);
   if (opened) {
+    grab.claimed = true; // 오늘 찾기를 마친 뒤 교정하기까지 누름
     setProgress(`${what}을 가져왔어요 (${hhmm()}).`);
     return `${what}을 가져왔어요`;
   }
