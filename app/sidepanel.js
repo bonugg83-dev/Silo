@@ -2428,7 +2428,15 @@ async function submitAfterWait(bookIdx) {
   if (!autoRunning) return;
   const waitSec = pickSubmitWaitSec();
   setProgress(`${head} ${Math.round(waitSec / 60) || 1}분쯤 뒤 제출해요.`);
-  if (!(await waitPace(Date.now(), waitSec))) { setProgress(`${head} 제출 전에 멈췄어요. 편집 화면에서 직접 제출해 주세요.`); return; }
+  // 태블릿 알림줄: "마지막 쪽 교정 중" 대신 "N분 기다리고 자동 제출할게요" (사용자 2026-12-17). 1분마다 남은 분을 바꿈
+  const t0 = Date.now();
+  const note = () => platform.run?.note?.(`${Math.max(1, Math.ceil((waitSec - (Date.now() - t0) / 1000) / 60))}분 기다리고 자동 제출할게요`)?.catch?.(() => {});
+  note();
+  const noteTimer = setInterval(note, 60000);
+  let waited;
+  try { waited = await waitPace(t0, waitSec); } finally { clearInterval(noteTimer); }
+  if (!waited) { setProgress(`${head} 제출 전에 멈췄어요. 편집 화면에서 직접 제출해 주세요.`); return; }
+  platform.run?.note?.('자동 제출하는 중')?.catch?.(() => {});
   showStepLine('제출하는 중');
   const r = await runInPage(tab.id, pageSubmit).catch(() => ({ ok: true, navigating: true })); // 제출되며 쪽이 넘어가면 답이 끊김
   restoreBox();
@@ -2546,7 +2554,8 @@ async function autoLoop() {
       } finally {
         restoreBox();
       }
-      if (!book0.toc && !(await ask({ title: '목차 없이 계속할까요?', body: `목차를 읽지 못했어요(${book0.tocError || '이유 모름'}). 이대로 교정하면 제목 단계가 틀릴 수 있어요.`, ok: '계속하기' }))) return;
+      // 목차를 못 읽으면 묻지 않고 그대로 진행 (사용자 2026-12-17: 그런 책은 실제로 목차가 없는 책이고, 편집 화면 참고사항에 안내가 있음)
+      if (!book0.toc) console.info('목차 없이 진행', book0.tocError || '');
     }
   }
   while (autoRunning) {
