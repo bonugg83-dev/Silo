@@ -118,7 +118,8 @@ assert.ok(!(await panel.isVisible('#nameDlg')), '이름이 있는 계정은 묻�
 const again = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(again.profiles.length, 1);
 assert.equal(again.profiles[0].monthlyLimit, 1, '월 한도도 따라옴');
-assert.equal(again.settings.model, 'claude-opus-5-5', '설정도 따라옴');
+assert.equal(again.settings.model, 'gemini-3-flash-preview', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
+assert.equal(again.settings.verify, false, '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
 assert.notEqual(await panel.textContent('#claudeKeyState'), '키 없음');
