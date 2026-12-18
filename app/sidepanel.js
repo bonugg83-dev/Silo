@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -46,13 +46,19 @@ import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from '.
 const $ = (id) => document.getElementById(id);
 const TOC_VERSION = 2;
 
+// 새로 쓰는 사람의 기본값 (사용자 2026-12-18): 1순위 Gemini 3 Flash, 2순위 Claude, 한 번 더 확인·원본 전체 다시 보기·확대 끔,
+// 시각자료 자동으로 잘라 넣기 켬, 끝나면 자동 제출 켬(새 계정만, NEW_ACCOUNT_AUTO_SUBMIT). 이미 쓰던 사람의 설정은 바꾸지 않는다(LEGACY_DEFAULTS).
 const DEFAULT_SETTINGS = {
   keys: [], // 예전 버전(계정 없던 때)의 평문 키. 회원가입 때 골라 쓰면 지움
-  model: 'claude-opus-5-5',
+  model: 'gemini-3-flash-preview',
+  priority: 'gemini',
+  geminiModel: 'gemini-3-flash-preview',
+  claudeModel: 'claude-opus-5-5',
+  fallback: true,
   effort: 'high',
-  verify: true,
+  verify: false,
   verifyFull: false, // 2차 검증 때 원본 전체를 다시 훑어 누락·형식까지
-  zoom: true, // 불확실한 글자·누락 의심·작은 글씨가 있는 쪽만 위·아래 반쪽 확대본으로 다시 확인
+  zoom: false, // 불확실한 글자·누락 의심·작은 글씨가 있는 쪽만 위·아래 반쪽 확대본으로 다시 확인
   settingsRev: 2,
   useToc: true,
   imageMax: 2000,
@@ -71,8 +77,16 @@ const DEFAULT_SETTINGS = {
   paceMaxSec: 55,
   paceRev: 2,
 };
+// 0.5.22 전의 기본값: 이미 저장된 설정에 칸이 비어 있으면 새 기본값 대신 이것으로 채워, 쓰던 사람의 설정이 바뀌지 않게 한다
+// (priority가 없으면 model로 정함, routing.js normalizeAiSettings)
+const LEGACY_DEFAULTS = { model: 'claude-opus-5-5', priority: undefined, geminiModel: undefined, claudeModel: undefined, verify: true, verifyFull: false, zoom: true };
+const NEW_ACCOUNT_AUTO_SUBMIT = true; // 새로 가입한 계정은 이 기기에서 "끝나면 자동 제출" 켬
 
 let settings = { ...DEFAULT_SETTINGS };
+const pickNewDefaults = () => {
+  const { model, priority, geminiModel, claudeModel, fallback, verify, verifyFull, zoom, autoVisuals } = DEFAULT_SETTINGS;
+  return { model, priority, geminiModel, claudeModel, fallback, verify, verifyFull, zoom, autoVisuals };
+};
 let usedBefore = false; // 켤 때 이 기기에 계정이 있었음 (패치노트)
 let current = null;
 let autoRunning = false;
@@ -695,6 +709,9 @@ async function signup() {
     await mypickLogout(() => true).catch(() => {});
   }
   $('gateMsg').textContent = '계정을 만드는 중…';
+  // 새 계정은 새 기본값으로 시작 (이 기기를 앞사람이 쓰던 설정이 있어도). 쪽 넘김 간격 같은 나머지는 이 기기 것 그대로
+  // (Claude 키만 있어도 1순위는 Gemini: 키가 없는 AI는 건너뛰므로 Claude로 교정하고, 나중에 Gemini 키를 넣으면 Gemini가 먼저)
+  settings = normalizeAiSettings({ ...settings, ...pickNewDefaults() });
   const first = !profiles.length;
   const p = await makeProfile({ name, apiKey, geminiKey, password: pw, index: profiles.length });
   if (mypickId && mypickPw) { p.mypickId = mypickId; p.menc = await encryptKey(mypickPw, pw); }
@@ -712,6 +729,7 @@ async function signup() {
   p.id = p.uid = ses.uid;
   p.tier = ses.tier || 'premium';
   profiles.push(p);
+  if (NEW_ACCOUNT_AUTO_SUBMIT) await platform.storage.local.set({ [`autoSubmit:${p.id}`]: true });
   await platform.storage.local.set({ profiles });
   if (first) { await adoptLegacy(p); await uploadLocalCosts(p, ses); }
   if (legacy) {
@@ -761,7 +779,7 @@ async function login(cred = null) {
   await platform.storage.local.set({ profiles });
   if (first) await adoptLegacy(p);
   if (r.settings) {
-    settings = migratePace(normalizeAiSettings({ ...settings, ...r.settings, keys: settings.keys, paceRev: r.settings.paceRev || 0 }));
+    settings = migratePace(normalizeAiSettings({ ...settings, ...LEGACY_DEFAULTS, ...r.settings, keys: settings.keys, paceRev: r.settings.paceRev || 0 }));
     await platform.storage.local.set({ settings });
   }
   await openProfile(p, k.key, r.session, k.gkey, k.mpw, pw);
@@ -918,9 +936,10 @@ let editing = false;
 async function loadSettings() {
   const s = await platform.storage.local.get(['settings', 'profiles']);
   const raw = s.settings || {};
+  const fresh = !Object.keys(raw).length; // 이 기기에 저장된 설정이 없음 = 새로 쓰는 사람
   profiles = s.profiles || [];
   // 먼저 쓸 AI·회사별 모델 (예전 설정은 고른 모델 하나로 정함)
-  settings = normalizeAiSettings({ ...DEFAULT_SETTINGS, ...raw });
+  settings = normalizeAiSettings({ ...DEFAULT_SETTINGS, ...(fresh ? {} : LEGACY_DEFAULTS), ...raw });
   // 예전 버전: 키 하나(apiKey) → 이름 붙은 키 목록 (프로필로 옮기기 전까지만 둠)
   if (raw.apiKey && !(raw.keys && raw.keys.length)) {
     settings.keys = [{ id: crypto.randomUUID(), name: '내 키', key: raw.apiKey }];
@@ -931,7 +950,7 @@ async function loadSettings() {
   // 줄표 앞뒤는 원칙대로 항상 붙여 씀 (설정 없앰)
   Object.assign(settings, { effort: 'high', useToc: true, imageMax: 2000, unitSymbols: true, runThrough: true, timeWarnMin: 0, dashSpacing: 'attach' });
   // 2026-11-26: 2차 검증 때 원본 전체 다시 보기는 기본 꺼짐으로 (예전에 저장된 켜짐도 한 번 끔)
-  if ((raw.settingsRev || 0) < 2) { settings.verifyFull = false; settings.zoom = true; settings.settingsRev = 2; }
+  if (!fresh && (raw.settingsRev || 0) < 2) { settings.verifyFull = false; settings.zoom = true; settings.settingsRev = 2; }
   settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
@@ -1488,7 +1507,7 @@ async function autoFeedback(tabId) {
   try {
     const r = await syncFeedback({ tabId });
     feedbackDone.add(id); // 로그인 확인됨 (마이페이지를 읽음)
-    if (r.added && pid() === id) setProgress(`새 관리자 피드백 ${r.added}건을 가져왔어요. 다음 쪽부터 반영해요.`);
+    if (r.added && pid() === id) setProgress(`새 관리자 피드백 ${r.added}건을 가져왔어요.`);
   } catch (e) {
     // 마이픽 로그인 전이거나 사이트 창이 없음: 다음에 마이픽 쪽이 열릴 때 다시 확인
     console.debug('피드백 자동 가져오기 건너뜀:', e?.message || e);
@@ -1714,7 +1733,7 @@ async function analyze() {
     const pendingFootnotes = [info.currPage - 2, info.currPage - 1]
       .flatMap((p) => (book.pages[p]?.footMissing || []).filter((l) => !linked.has(`${p}:${l}`)).map((l) => `${p}쪽 [${l}]`))
       .join(', ');
-    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기, 기다리지 않음 (이번 쪽에는 저장된 피드백을 씀)
+    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기 (기록용, 교정 지침에는 넣지 않음)
     const ctx = {
       bookInfo: info.bookInfo,
       tip: info.tipText + (info.tipImages?.length ? '\n(제작 Tip에 이미지가 있어요. 이미지 내용은 볼 수 없으니 관련 판단이 필요하면 flags에 적으세요.)' : ''),
@@ -1730,7 +1749,8 @@ async function analyze() {
       dashSpacing: settings.dashSpacing,
       pendingFootnotes,
       subscriptNoteUsed: subscriptNoteUsed(book, info),
-      adminFeedback: await (async () => { const fb = await loadFeedback(); return feedbackDigest(fb.list, fb.shared); })(),
+      // 관리자 피드백은 교정 지침에 넣지 않는다 (0.5.22, 사용자 2026-12-18): 다른 책·쪽 전용이거나 서로 어긋나는 피드백이
+      // 쌓일수록 모든 책에 붙어 오히려 오류를 늘렸다. 수집·기록은 그대로 두고, 반복되는 실수는 SYSTEM_PROMPT 규칙으로 옮긴다.
       imageWidth: sent.width,
       imageHeight: sent.height,
       zoomed: false,
@@ -3408,7 +3428,7 @@ $('btnFeedback').addEventListener('click', async () => {
     const r = await syncFeedback();
     feedbackDone.add(pid());
     paintFeedback(r.fb);
-    msg('settingsMsg', r.added ? `새 피드백 ${r.added}건을 가져왔어요. 다음 쪽부터 반영해요.` : '새 피드백이 없어요.');
+    msg('settingsMsg', r.added ? `새 피드백 ${r.added}건을 가져왔어요.` : '새 피드백이 없어요.');
   } catch (e) {
     paintFeedback(await loadFeedback());
     msg('settingsMsg', e.message);

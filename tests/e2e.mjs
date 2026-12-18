@@ -256,6 +256,17 @@ assert.equal(sess.unlock.pid, pidA);
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 assert.equal(await panel.locator('#btnClearBook').count(), 0, '이 책 기록 지우기 없음');
+// 새 계정 기본값 (0.5.22). 이 테스트는 2차 검증·확대를 보고, 자동 제출은 12번에서 직접 켜 보므로 여기서 바꿔 둠
+await panel.click('.set-tab[data-tab="setCheck"]');
+assert.ok(!(await panel.isChecked('#verify')) && !(await panel.isChecked('#zoom')), '새 계정은 한 번 더 확인·확대 꺼짐');
+assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 제출 켜짐');
+await panel.click('label:has(#autoSubmit)');
+await panel.click('label:has(#verify)');
+await panel.click('label:has(#zoom)');
+assert.equal(await panel.inputValue('#ai1'), 'gemini-3-flash-preview', '새 계정 1순위 Gemini 3 Flash');
+assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '새 계정 2순위 Claude');
+await panel.selectOption('#ai1', 'claude-opus-5-5'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
+await panel.selectOption('#ai2', 'gemini-3-flash-preview');
 await panel.click('#btnCloseSettings');
 // 자동모드를 끄면 이 쪽만 교정
 await panel.click('#btnAuto');
@@ -552,10 +563,10 @@ const vw = await panel.evaluate(() => innerWidth);
 assert.ok(Math.abs(sb.x + sb.width / 2 - vw / 2) < 2, '설정 창이 가운데');
 assert.equal(await panel.getAttribute('.set-tab[data-tab="setAcct"]', 'aria-pressed'), 'true', '열면 계정부터');
 await panel.click('.set-tab[data-tab="setCheck"]');
-// 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에 들어감. 가져오기 버튼은 바뀐 것만 다시 읽음
+// 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에는 넣지 않음 (0.5.22). 가져오기 버튼은 바뀐 것만 다시 읽음
 assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음');
 assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);
-assert.ok(apiCalls.some((c) => /<admin_feedback>[\s\S]*기호로 된 각주는/.test(c.body.system?.[1]?.text || '')), '피드백이 교정 지침에 들어감');
+assert.ok(!apiCalls.some((c) => /admin_feedback/.test(JSON.stringify(c.body))), '피드백은 교정 지침에 넣지 않음');
 const fetchedBefore = feedbackFetches.length;
 await panel.click('#btnFeedback');
 await panel.waitForFunction(() => /새 피드백이 없어요/.test(document.querySelector('#settingsMsg').textContent));
@@ -577,7 +588,7 @@ await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
 assert.match(await panel.textContent('#ai2'), /Gemini 3 Flash · 무료/, 'Gemini 3 Flash는 무료로 표시');
-assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-5', '예전 설정(Claude 모델)은 Claude가 1순위');
+assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-5', '앞에서 Claude를 1순위로 바꿈');
 assert.equal(await panel.inputValue('#ai2'), 'gemini-3-flash-preview', '2순위 Gemini 기본은 무료 키로 되는 3 Flash');
 await panel.selectOption('#ai1', 'gemini-3-flash-preview');
 await panel.waitForFunction(() => /Gemini 키가 없어요/.test(document.querySelector('#settingsMsg').textContent));
@@ -612,7 +623,7 @@ assert.ok(!saves.some((s) => s.gubun === 'complete'), '설정을 켜기 전에�
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.equal(await panel.isChecked('#autoSubmit'), false, '기본 꺼짐');
+assert.equal(await panel.isChecked('#autoSubmit'), false, '앞에서 끔');
 await panel.click('label:has(#autoSubmit)');
 await panel.waitForFunction(() => document.querySelector('#askDlg')?.open);
 assert.match(await panel.textContent('#askBody'), /되돌릴 수 없어요/);

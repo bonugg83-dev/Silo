@@ -176,6 +176,11 @@ await panel.waitForFunction(() => document.body.classList.contains('settings-ope
 if (SHOT) { await new Promise((r) => setTimeout(r, 700)); await page.screenshot({ path: path.join(SHOT, 'ipad-3-settings.png') }); }
 await panel.click('.set-tab[data-tab="setCheck"]');
 assert.ok(!(await panel.isChecked('#pacing')), '쪽 넘김 간격 기본 꺼짐');
+// 새 계정 기본값 (0.5.22): 한 번 더 확인·확대 끔, 시각자료 자동, 끝나면 자동 제출 켬. 이 테스트는 제출 없이 끝까지 보므로 자동 제출만 끔
+assert.ok(!(await panel.isChecked('#verify')) && !(await panel.isChecked('#zoom')) && (await panel.isChecked('#autoVisuals')), '새 계정 기본값');
+assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 제출 켜짐');
+await panel.click('label:has(#autoSubmit)');
+assert.ok(!(await panel.isChecked('#autoSubmit')));
 // 아이패드는 Silo를 스스로 켤 수 없으니: 창이 켜져 있으면 평일 정한 시각에 책 찾기 시작
 assert.ok(await panel.isVisible('#wakeGrab'), '아이패드에도 정한 시각에 책 찾기 칸이 보임');
 assert.match(await panel.textContent('#wakeRow'), /정한 시각에 책 찾기/);
