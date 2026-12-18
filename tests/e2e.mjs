@@ -552,10 +552,10 @@ const vw = await panel.evaluate(() => innerWidth);
 assert.ok(Math.abs(sb.x + sb.width / 2 - vw / 2) < 2, '설정 창이 가운데');
 assert.equal(await panel.getAttribute('.set-tab[data-tab="setAcct"]', 'aria-pressed'), 'true', '열면 계정부터');
 await panel.click('.set-tab[data-tab="setCheck"]');
-// 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에 들어감. 가져오기 버튼은 바뀐 것만 다시 읽음
+// 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에는 넣지 않음 (0.5.22). 가져오기 버튼은 바뀐 것만 다시 읽음
 assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음');
 assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);
-assert.ok(apiCalls.some((c) => /<admin_feedback>[\s\S]*기호로 된 각주는/.test(c.body.system?.[1]?.text || '')), '피드백이 교정 지침에 들어감');
+assert.ok(!apiCalls.some((c) => /admin_feedback/.test(JSON.stringify(c.body))), '피드백은 교정 지침에 넣지 않음');
 const fetchedBefore = feedbackFetches.length;
 await panel.click('#btnFeedback');
 await panel.waitForFunction(() => /새 피드백이 없어요/.test(document.querySelector('#settingsMsg').textContent));

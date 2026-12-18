@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, feedbackDigest, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -1488,7 +1488,7 @@ async function autoFeedback(tabId) {
   try {
     const r = await syncFeedback({ tabId });
     feedbackDone.add(id); // 로그인 확인됨 (마이페이지를 읽음)
-    if (r.added && pid() === id) setProgress(`새 관리자 피드백 ${r.added}건을 가져왔어요. 다음 쪽부터 반영해요.`);
+    if (r.added && pid() === id) setProgress(`새 관리자 피드백 ${r.added}건을 가져왔어요.`);
   } catch (e) {
     // 마이픽 로그인 전이거나 사이트 창이 없음: 다음에 마이픽 쪽이 열릴 때 다시 확인
     console.debug('피드백 자동 가져오기 건너뜀:', e?.message || e);
@@ -1714,7 +1714,7 @@ async function analyze() {
     const pendingFootnotes = [info.currPage - 2, info.currPage - 1]
       .flatMap((p) => (book.pages[p]?.footMissing || []).filter((l) => !linked.has(`${p}:${l}`)).map((l) => `${p}쪽 [${l}]`))
       .join(', ');
-    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기, 기다리지 않음 (이번 쪽에는 저장된 피드백을 씀)
+    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기 (기록용, 교정 지침에는 넣지 않음)
     const ctx = {
       bookInfo: info.bookInfo,
       tip: info.tipText + (info.tipImages?.length ? '\n(제작 Tip에 이미지가 있어요. 이미지 내용은 볼 수 없으니 관련 판단이 필요하면 flags에 적으세요.)' : ''),
@@ -1730,7 +1730,8 @@ async function analyze() {
       dashSpacing: settings.dashSpacing,
       pendingFootnotes,
       subscriptNoteUsed: subscriptNoteUsed(book, info),
-      adminFeedback: await (async () => { const fb = await loadFeedback(); return feedbackDigest(fb.list, fb.shared); })(),
+      // 관리자 피드백은 교정 지침에 넣지 않는다 (0.5.22, 사용자 2026-12-18): 다른 책·쪽 전용이거나 서로 어긋나는 피드백이
+      // 쌓일수록 모든 책에 붙어 오히려 오류를 늘렸다. 수집·기록은 그대로 두고, 반복되는 실수는 SYSTEM_PROMPT 규칙으로 옮긴다.
       imageWidth: sent.width,
       imageHeight: sent.height,
       zoomed: false,
@@ -3408,7 +3409,7 @@ $('btnFeedback').addEventListener('click', async () => {
     const r = await syncFeedback();
     feedbackDone.add(pid());
     paintFeedback(r.fb);
-    msg('settingsMsg', r.added ? `새 피드백 ${r.added}건을 가져왔어요. 다음 쪽부터 반영해요.` : '새 피드백이 없어요.');
+    msg('settingsMsg', r.added ? `새 피드백 ${r.added}건을 가져왔어요.` : '새 피드백이 없어요.');
   } catch (e) {
     paintFeedback(await loadFeedback());
     msg('settingsMsg', e.message);
