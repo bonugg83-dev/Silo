@@ -16,6 +16,7 @@ import android.text.style.StyleSpan
 import android.view.PixelCopy
 import android.widget.ImageView
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +34,7 @@ import android.webkit.ValueCallback
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -182,6 +184,7 @@ class MainActivity : Activity() {
         val site = newSiteView()
         tabs[SITE_ID] = site
         siteArea.addView(site, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        siteArea.addView(siteNotice, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateDockShift() }
         applyLayout()
         main.postDelayed({ if (booting) { booting = false; applyLayout() } }, 6000) // 패널이 끝내 알려 오지 않아도
@@ -398,7 +401,7 @@ class MainActivity : Activity() {
         }
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = px(6) } }
         bar.addView(pill("◀") { goBack() }.apply { contentDescription = "뒤로" }, lp())
-        bar.addView(pill("⟳") { current().reload() }.apply { contentDescription = "새로고침" }, lp())
+        bar.addView(pill("⟳") { reloadCurrent() }.apply { contentDescription = "새로고침" }, lp())
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) }
         bar.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -536,8 +539,57 @@ class MainActivity : Activity() {
 
     private fun idOf(web: WebView?): Int? = tabs.entries.firstOrNull { it.value === web }?.key
 
+    // ---- 보안 연결 실패 안내: 웹뷰는 인증서를 믿지 못하면 아무 말 없이 흰 화면만 둔다. 까닭과 다시 시도를 대신 보여 줌
+    private val mainHost = java.util.concurrent.ConcurrentHashMap<WebView, String>() // 웹뷰마다 마지막으로 연 쪽의 주소(호스트)
+    private val sslFailed = HashMap<WebView, SslError>()
+    private val siteNotice by lazy {
+        TextView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            setTextColor(Color.parseColor("#222222"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setLineSpacing(0f, 1.35f)
+            gravity = Gravity.CENTER
+            setPadding(px(32), px(32), px(32), px(32))
+            visibility = View.GONE
+            setOnClickListener { reloadCurrent() }
+        }
+    }
+
+    private fun updateSiteNotice() {
+        val err = sslFailed[current()]
+        siteNotice.visibility = if (err == null) View.GONE else View.VISIBLE
+        if (err == null) return
+        val dateWrong = err.hasError(SslError.SSL_EXPIRED) || err.hasError(SslError.SSL_NOTYETVALID) || err.hasError(SslError.SSL_DATE_INVALID)
+        val why = if (dateWrong) "태블릿의 날짜와 시간이 맞는지 확인해 주세요."
+            else "이 태블릿이 사이트의 보안 인증서를 확인하지 못했어요. Silo를 새 버전으로 업데이트해 보세요."
+        siteNotice.text = "사이트에 안전하게 연결하지 못했어요.\n$why\n\n여기를 누르면 다시 시도해요.\n(${Uri.parse(err.url).host} · 오류 ${err.primaryError})"
+        siteNotice.bringToFront()
+    }
+
+    private fun reloadCurrent() {
+        val w = current()
+        val err = sslFailed.remove(w) ?: return w.reload()
+        updateSiteNotice()
+        w.loadUrl(err.url)
+    }
+
     private inner class SiteClient : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (request.isForMainFrame) mainHost[view] = request.url.host ?: ""
+            return null
+        }
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel() // 믿지 못하는 연결은 그대로 막음
+            Log.w(TAG, "보안 연결 실패: $error")
+            if (Uri.parse(error.url).host != mainHost[view]) return // 쪽 안의 그림 등
+            sslFailed[view] = error
+            updateSiteNotice()
+        }
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            if (sslFailed.remove(view) != null) updateSiteNotice()
+        }
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.isForMainFrame) mainHost[view] = request.url.host ?: "" // 다른 주소로 넘겨질 때(redirect)
             val s = request.url.scheme ?: ""
             if (s == "http" || s == "https" || s == "about" || s == "blob" || s == "data") return false
             try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (_: Exception) {}
@@ -581,6 +633,7 @@ class MainActivity : Activity() {
         shownPopup = if (id == SITE_ID) null else id
         for ((tid, w) in tabs) w.visibility = if (tid == id) View.VISIBLE else View.INVISIBLE
         tabs[id]?.bringToFront()
+        updateSiteNotice()
         renderStrip()
         emitAll("activated", JSONObject().put("tabId", id).put("windowId", id).toString())
     }
@@ -589,6 +642,8 @@ class MainActivity : Activity() {
         if (id == SITE_ID) return
         val w = tabs.remove(id) ?: return
         appViews.remove(w)
+        sslFailed.remove(w)
+        mainHost.remove(w)
         siteArea.removeView(w)
         w.destroy()
         if (shownPopup == id) showTab(tabs.keys.lastOrNull() ?: SITE_ID) else renderStrip()

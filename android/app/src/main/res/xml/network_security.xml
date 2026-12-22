@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  마이픽 인증서(2026년 10월 발급)는 "Sectigo Public Server Authentication Root R46"에서 이어진다.
+  이 루트는 안드로이드 15부터 시스템 목록에 들어 있어서, 13·14 태블릿에서는 웹뷰가 마이픽을 믿지 못해 흰 화면이 된다
+  (크롬은 자기 목록을 따로 써서 열림). 그래서 마이픽 주소에서만 이 루트를 함께 믿는다. 인증서 검사는 그대로 한다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">mypickebook.org</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sectigo_root_r46" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
