@@ -38,7 +38,7 @@ const PANEL_MAX = 900;
 // 사이트에는 평범한 크롬처럼 보이게: UA에서 Electron과 앱 이름만 뺀다
 app.userAgentFallback = app.userAgentFallback
   .replace(/\sElectron\/\S+/, '')
-  .replace(/\s(silo-desktop|Silo)\/\S+/gi, '');
+  .replace(/\s(silo-(test-)?desktop|Silo ?(Test)?)\/\S+/gi, '');
 
 // ---------- 파일 저장소 ----------
 function jsonFile(name, initial) {
@@ -458,7 +458,7 @@ function editorTabs() {
 
 // 연결 정보: 앱이 아는 창·탭과 그 안의 프레임 주소를 클립보드로 (팝업을 못 찾을 때 원인 찾기용)
 function diagnostics() {
-  const lines = [`Silo 데스크톱 ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform}`,
+  const lines = [`${app.getName()} 데스크톱 ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform}`,
     `확장 ${EXT_DIR}`, `사이트 로그인 칸 ${partitionFor(currentProfile)}`, ''];
   for (const wc of allWebContents.getAllWebContents()) {
     if (wc.isDestroyed()) continue;
@@ -586,7 +586,7 @@ function serveExtension(ses) {
 let updater = null;
 /** 설치 파일로 설치한 앱인지 (zip을 풀어 쓰는 앱은 스스로 업데이트할 수 없음) */
 function isInstalled() {
-  return fs.existsSync(path.join(path.dirname(process.execPath), 'Uninstall Silo.exe'));
+  return fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${app.getName()}.exe`));
 }
 /** 교정이 도는 중인지: 패널이 교정하는 동안 20초마다 남기는 표시(runlock:)가 최근 것이면 */
 function correcting() {
@@ -667,7 +667,7 @@ app.whenReady().then(() => {
   const b = prefs.data.bounds;
   win = new BaseWindow({
     width: b?.width || 1500, height: b?.height || 960, x: b?.x, y: b?.y,
-    minWidth: 900, minHeight: 600, title: 'Silo', backgroundColor: '#000000', autoHideMenuBar: true,
+    minWidth: 900, minHeight: 600, title: app.getName(), backgroundColor: '#000000', autoHideMenuBar: true,
     icon: path.join(EXT_DIR, 'icon128.png'), show: false,
   });
   // 윈도는 새 창을 처음 그릴 때 하얗게 칠하고, 원래 크기로 띄운 뒤 최대화하면 그 크기의 흰 사각형이 잠깐 보인다.

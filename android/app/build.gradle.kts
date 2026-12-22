@@ -7,7 +7,9 @@ plugins {
 
 // 버전은 데스크톱 앱과 하나로: desktop/package.json 의 version (예: 0.4.0 → versionCode 400)
 val siloVersion: String = (JsonSlurper().parse(rootProject.file("../desktop/package.json")) as Map<*, *>)["version"] as String
-val siloVersionCode: Int = siloVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+// 테스트 앱(Silo Test): CI가 scripts/make-test.mjs 로 버전을 0.5.24-test.168 꼴로 바꿔 둠. 정식 앱과 따로 깔리게 이름·패키지가 다르다
+val testBuild: Int? = siloVersion.substringAfter("-test.", "").toIntOrNull()
+val siloVersionCode: Int = testBuild ?: siloVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
 
 // 서명: GitHub Actions 비밀 값(SILO_KEYSTORE_*)이 있으면 그 키로, 없으면 디버그 키 (내 컴퓨터에서 시험용)
 val ksFile = System.getenv("SILO_KEYSTORE_FILE")
@@ -17,11 +19,15 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.silo.tablet"
+        applicationId = if (testBuild != null) "org.silo.tablet.test" else "org.silo.tablet"
         minSdk = 29 // 안드로이드 10
         targetSdk = 35
         versionCode = siloVersionCode
         versionName = siloVersion
+        manifestPlaceholders["appLabel"] = if (testBuild != null) "Silo Test" else "Silo"
+        // 새 버전을 찾는 릴리스와 APK 파일 이름 앞부분 (Updater.kt)
+        buildConfigField("String", "UPDATE_RELEASE", if (testBuild != null) "\"tags/silo-test\"" else "\"latest\"")
+        buildConfigField("String", "APK_PREFIX", if (testBuild != null) "\"Silo-Test-\"" else "\"Silo-\"")
     }
 
     signingConfigs {

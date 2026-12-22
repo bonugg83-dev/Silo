@@ -55,13 +55,27 @@ npm run dist:win        # dist/Silo-Setup-<버전>.exe (설치 파일, 배포는
 - **그다음부터**: 앱을 켜면 8초 뒤, 그리고 켜 둔 동안 4시간마다 Releases에 새 버전이 있는지 확인하고 뒤에서 받아 둡니다. 다 받으면 위쪽 막대에 **새 버전 x.y.z · 다시 시작** 버튼이 뜹니다. 누르면 조용히 설치하고 다시 켭니다. 누르지 않아도 앱을 닫을 때 설치되어 다음에 켜면 새 버전입니다. 교정이 도는 중에는 눌러도 다시 시작하지 않습니다.
 - zip을 풀어 쓰는 앱과 개발 중(`npm start`)에는 업데이트를 확인하지 않습니다.
 
-### 새 버전 배포하기
+### 테스트 앱과 정식 앱
 
-1. `desktop/package.json`의 `version`을 올립니다 (예: 0.3.0 → 0.3.1). 버전을 올리지 않으면 배포되지 않습니다.
-2. PR을 기본 브랜치에 머지하면 GitHub Actions(`.github/workflows/desktop.yml`)가 윈도에서 설치 파일을 만들어 Releases에 `v<버전>`으로 올립니다(`latest.yml` 포함).
-3. 설치한 앱들은 다음에 확인할 때 그 버전을 받아 갑니다.
+코드는 하나이고 앱은 두 가지로 나갑니다. 한 기기에 둘 다 깔 수 있고 저장 폴더도 따로입니다(`%APPDATA%\Silo Test`).
 
-PR이나 다른 브랜치에서는 설치 파일만 만들어 Actions 결과물(Silo-Setup)로 남기고 배포하지 않습니다.
+| | Silo Test | Silo (정식) |
+|---|---|---|
+| 언제 나가나 | 기본 브랜치에 머지할 때마다 | `desktop/release.json`을 맞췄을 때만 |
+| 받는 곳 | [silo-test 릴리스](https://github.com/bonugg83-dev/Silo/releases/tag/silo-test) (소개 웹페이지에는 올리지 않음) | [최신 릴리스](https://github.com/bonugg83-dev/Silo/releases/latest), 소개 웹페이지 |
+| 버전 | `0.5.24-test.168` (끝은 빌드 번호) | `0.5.24` |
+
+- 테스트 앱은 `scripts/make-test.mjs`가 CI에서 이름, 아이콘, 앱 ID, 업데이트 주소를 바꿔 만듭니다.
+- 계정 서버(Firebase)와 마이픽 사이트는 두 앱이 같이 씁니다. 테스트 앱에서 저장·제출한 것도 진짜로 저장됩니다.
+- 아이패드(웹) 판은 테스트 판이 없고, 늘 최신 정식 릴리스의 코드로 올라갑니다.
+
+### 정식으로 내보내기
+
+1. 고칠 때마다 `desktop/package.json`(과 lock, `app/lib/version.js`)의 버전과 패치노트를 올리는 것은 전과 같습니다. **이것만으로는 사용자에게 나가지 않습니다.**
+2. 정식으로 내보내기로 했을 때만 `desktop/release.json`의 `version`을 `desktop/package.json`과 같게 고쳐 머지합니다. 그때까지 쌓인 수정이 한 번에 나갑니다.
+3. GitHub Actions(`.github/workflows/desktop.yml`)가 설치 파일과 APK를 Releases에 `v<버전>`으로 올리고, 설치한 앱들이 받아 갑니다.
+
+다른 브랜치에서는 테스트 앱만 만들어 Actions 결과물(Silo-Test-Windows, Silo-Test-Android)로 남기고 배포하지 않습니다.
 
 서명하지 않은 빌드라 처음 실행할 때 윈도가 “Windows의 PC 보호” 경고를 띄웁니다. **추가 정보 → 실행**을 누르면 열립니다.
 

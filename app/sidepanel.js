@@ -22,7 +22,7 @@ import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
 import { parseBookList, parseFeedPopup, mergeFeedback, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
-import { APP_VERSION } from './lib/version.js';
+import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
@@ -2927,10 +2927,10 @@ async function maybeShowNotes() {
   if (notesChecked) return;
   notesChecked = true;
   const { notesSeen } = await platform.storage.local.get('notesSeen');
-  if (notesSeen === APP_VERSION) return;
-  await platform.storage.local.set({ notesSeen: APP_VERSION });
+  if (notesSeen === BASE_VERSION) return;
+  await platform.storage.local.set({ notesSeen: BASE_VERSION });
   if (!notesSeen && !usedBefore) return;
-  if (PATCH_NOTES[0]?.version !== APP_VERSION) return;
+  if (PATCH_NOTES[0]?.version !== BASE_VERSION) return;
   // 시작 모션과 로그인 뒤 배치가 끝난 다음에
   await new Promise((r) => { const t = () => (document.body.classList.contains('splashing') ? setTimeout(t, 300) : r()); t(); });
   await new Promise((r) => setTimeout(r, 1200));
