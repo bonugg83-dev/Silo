@@ -40,6 +40,7 @@
 
 ## 자동 업데이트 (0.4.2부터)
 
+- 테스트 앱(Silo Test, `org.silo.tablet.test`)은 정식 앱과 따로 깔리고, 아래와 같은 방식으로 [silo-test 릴리스](https://github.com/bonugg83-dev/Silo/releases/tag/silo-test)의 `Silo-Test-<버전>.apk`를 받습니다. 두 앱을 내보내는 방법은 [`desktop/README.md`](../desktop/README.md)를 보세요.
 - 켜고 10초 뒤, 그리고 켜 둔 동안 4시간마다 [Releases](https://github.com/bonugg83-dev/Silo/releases/latest)의 최신 버전을 확인하고, 새 버전의 `Silo-<버전>.apk`를 뒤에서 받아 둡니다(`Updater.kt`).
 - 다 받으면 위쪽 줄에 파란 테두리의 **새 버전 x · 설치** 버튼이 뜹니다. 누르면 안드로이드 설치 화면이 뜨고 **설치**를 한 번 누르면 됩니다. 같은 서명 키라 덮어 설치되고 계정·기록은 남습니다.
 - 처음 한 번은 "Silo에서 앱 설치 허용"을 켜야 합니다(누르면 그 설정 화면으로 데려감).

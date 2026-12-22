@@ -11,19 +11,20 @@ import java.util.concurrent.Executors
 /**
  * 태블릿 자동 업데이트
  *
- * GitHub의 최신 릴리스(데스크톱과 같은 릴리스)에 지금보다 새 버전의 Silo-<버전>.apk 가 있으면 뒤에서 받아 둔다.
+ * GitHub의 최신 릴리스(데스크톱과 같은 릴리스, 테스트 앱은 silo-test 릴리스)에 지금보다 새 버전의 Silo-<버전>.apk 가 있으면 뒤에서 받아 둔다.
  * 다 받으면 onReady(버전)을 부른다 → 위쪽 줄에 "새 버전 x · 설치" 버튼. 설치는 안드로이드 설치 화면에서 한 번 누름.
  * 같은 서명 키로 만든 APK라 덮어 설치되고 기록은 남는다.
  */
 class Updater(private val ctx: Context, private val currentVersion: String, private val onReady: (String) -> Unit) {
     companion object {
-        const val LATEST = "https://api.github.com/repos/bonugg83-dev/Silo/releases/latest"
+        // 정식 앱은 최신 정식 릴리스, 테스트 앱(Silo Test)은 고정 릴리스 silo-test
+        const val RELEASE = "https://api.github.com/repos/bonugg83-dev/Silo/releases/" + BuildConfig.UPDATE_RELEASE
         const val TAG = "SiloUpdate"
 
-        /** "0.4.10" > "0.4.9" 처럼 숫자로 비교 */
+        /** "0.4.10" > "0.4.9", "0.5.24-test.169" > "0.5.24-test.168" 처럼 숫자로 비교 */
         fun isNewer(a: String, b: String): Boolean {
-            val x = a.split(".").map { it.toIntOrNull() ?: 0 }
-            val y = b.split(".").map { it.toIntOrNull() ?: 0 }
+            val x = a.split(".", "-").mapNotNull { it.toIntOrNull() }
+            val y = b.split(".", "-").mapNotNull { it.toIntOrNull() }
             for (i in 0 until maxOf(x.size, y.size)) {
                 val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
                 if (d != 0) return d > 0
@@ -51,18 +52,24 @@ class Updater(private val ctx: Context, private val currentVersion: String, priv
         setRequestProperty("User-Agent", "Silo-Tablet")
     }
 
+    private fun version(asset: JSONObject) = asset.optString("name").removePrefix(BuildConfig.APK_PREFIX).removeSuffix(".apk")
+
     private fun run() {
-        val rel = get(LATEST).let { c -> c.inputStream.bufferedReader().use { JSONObject(it.readText()) }.also { c.disconnect() } }
-        val v = rel.optString("tag_name").removePrefix("v")
-        if (!isNewer(v, currentVersion)) return
+        val rel = get(RELEASE).let { c -> c.inputStream.bufferedReader().use { JSONObject(it.readText()) }.also { c.disconnect() } }
         val assets = rel.optJSONArray("assets") ?: return
-        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name") == "Silo-$v.apk" } ?: return
+        val prefix = BuildConfig.APK_PREFIX
+        // 버전은 APK 파일 이름에서 읽는다 (테스트 릴리스는 태그가 늘 silo-test 라 태그에 버전이 없음)
+        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .filter { it.optString("name").let { n -> n.startsWith(prefix) && n.endsWith(".apk") } }
+            .maxWithOrNull { a, b -> val x = version(a); val y = version(b); if (isNewer(x, y)) 1 else if (isNewer(y, x)) -1 else 0 } ?: return
+        val v = version(asset)
+        if (!isNewer(v, currentVersion)) return
         val size = asset.optLong("size")
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.filter { it.name != "Silo-$v.apk" }?.forEach { it.delete() } // 예전에 받은 것 정리
-        val file = File(dir, "Silo-$v.apk")
+        dir.listFiles()?.filter { it.name != "$prefix$v.apk" }?.forEach { it.delete() } // 예전에 받은 것 정리
+        val file = File(dir, "$prefix$v.apk")
         if (!(file.exists() && file.length() == size)) {
-            val tmp = File(dir, "Silo-$v.apk.part")
+            val tmp = File(dir, "$prefix$v.apk.part")
             val c = get(asset.getString("browser_download_url"))
             c.setRequestProperty("Accept", "application/octet-stream")
             c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }

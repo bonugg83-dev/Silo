@@ -1,24 +1,55 @@
 name: 앱 빌드 (윈도·태블릿)
 
-# 기본 브랜치에 머지되면: 윈도 설치 파일을 만들어 GitHub Releases에 올리고(설치한 앱이 여기서 새 버전을 받아 감),
-#   같은 릴리스에 태블릿 APK(Silo-<버전>.apk)도 붙인다. 버전은 둘이 같이 desktop/package.json 의 version.
-#   같은 버전이 이미 올라가 있으면 다시 올리지 않으므로(설치 파일만 만듦), 새로 배포하려면 desktop/package.json 의 version 을 올린다.
-# 그 밖의 브랜치(PR 등): 설치 파일만 만들어 Actions 결과물로 남긴다 (배포하지 않음).
+# 앱은 두 가지다. 코드는 같고 이름, 아이콘, 업데이트를 받는 곳만 다르다 (scripts/make-test.mjs).
+#
+# 테스트 앱 "Silo Test": 기본 브랜치에 머지할 때마다 만들어 고정 릴리스 silo-test 에 올린다 (버전 0.5.24-test.168, 끝은 빌드 번호).
+#   깔려 있는 테스트 앱만 여기서 새 버전을 받는다. 사용자에게는 아무것도 나가지 않는다.
+# 정식 앱 "Silo": desktop/release.json 의 version 이 desktop/package.json 의 version 과 같고 아직 Releases에 없을 때만 배포한다.
+#   package.json 의 버전만 올리면 나가지 않는다. 정식으로 내보낼 때 release.json 을 같은 버전으로 맞춘다.
+#   윈도 설치 파일과 태블릿 APK(Silo-<버전>.apk)를 같은 릴리스에 올리고, 아이패드(웹) 판도 그때 같이 바뀐다 (site.yml).
+# 그 밖의 브랜치(PR 등): 테스트 앱만 만들어 Actions 결과물로 남긴다 (배포하지 않음).
 
 on:
   workflow_dispatch:
   push:
-    paths: ['desktop/**', 'app/**', 'android/**', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'app/**', 'android/**', 'scripts/make-test.mjs', '.github/workflows/desktop.yml']
 
 permissions:
   contents: write # Releases에 올리기
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  # 무엇을 배포할지 정하기
+  plan:
+    runs-on: ubuntu-latest
     outputs:
+      test: ${{ steps.plan.outputs.test }}
       publish: ${{ steps.plan.outputs.publish }}
       version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          r=$(node -p "require('./desktop/release.json').version")
+          test=false
+          publish=false
+          if [ "${{ github.ref_name }}" = "${{ github.event.repository.default_branch }}" ]; then
+            test=true
+            if [ "$r" != "$v" ]; then
+              echo "정식 배포 안 함: 지금 $v, 정식 $r (내보내려면 desktop/release.json 을 $v 로)"
+            elif gh api "repos/${{ github.repository }}/releases/tags/v$v" >/dev/null 2>&1; then
+              echo "v$v 은 이미 정식으로 배포됨"
+            else
+              publish=true
+            fi
+          fi
+          { echo "test=$test"; echo "publish=$publish"; echo "version=$v"; } | tee -a "$GITHUB_OUTPUT"
+
+  # ---------- 테스트 앱 ----------
+  test-windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,38 +57,133 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: desktop
+      - run: node scripts/make-test.mjs ${{ github.run_number }}
+      - run: npm run dist:win
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Silo-Test-Windows
+          if-no-files-found: error
+          path: |
+            desktop/dist/Silo-Test-Setup-*.exe
+            desktop/dist/Silo-Test-Setup-*.exe.blockmap
+            desktop/dist/latest.yml
 
-      # 기본 브랜치이고 이 버전이 아직 Releases에 없을 때만 배포
-      - name: 배포할지 정하기
-        id: plan
+  test-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "VERSION=$(node scripts/make-test.mjs ${{ github.run_number }})" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle # 받은 빌드 부품을 저장해 두고 다음 빌드에 다시 씀 (Maven 서버가 가끔 429로 막아서)
+      # 서명 키: 저장소 Settings → Secrets 의 SILO_KEYSTORE_B64 (키 파일을 base64로), SILO_KEYSTORE_PASSWORD, SILO_KEY_ALIAS, SILO_KEY_PASSWORD
+      - name: 서명 키 준비
+        id: key
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KS: ${{ secrets.SILO_KEYSTORE_B64 }}
         run: |
-          v=$(node -p "require('./desktop/package.json').version")
-          publish=false
-          if [ "${{ github.ref_name }}" = "${{ github.event.repository.default_branch }}" ]; then
-            if gh api "repos/${{ github.repository }}/releases/tags/v$v" >/dev/null 2>&1; then
-              echo "v$v 은 이미 배포됨: 설치 파일만 만듦 (새로 배포하려면 desktop/package.json 버전을 올리세요)"
-            else
-              publish=true
-            fi
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/silo.jks"
+            echo "SILO_KEYSTORE_FILE=$RUNNER_TEMP/silo.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::서명 키(SILO_KEYSTORE_B64)가 없어 시험용 키로 만듦. 이 APK는 Releases에 올리지 않음"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: APK 만들기
+        working-directory: android
+        env:
+          SILO_KEYSTORE_PASSWORD: ${{ secrets.SILO_KEYSTORE_PASSWORD }}
+          SILO_KEY_ALIAS: ${{ secrets.SILO_KEY_ALIAS }}
+          SILO_KEY_PASSWORD: ${{ secrets.SILO_KEY_PASSWORD }}
+        run: |
+          # 부품을 받는 서버가 잠깐 막히면(429 등) 조금 기다렸다가 다시 (최대 3번)
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && break
+            if [ "$i" = 3 ]; then exit 1; fi
+            echo "::warning::빌드 실패, $((i * 30))초 뒤 다시 시도 ($i/3)"
+            sleep $((i * 30))
+          done
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/Silo-Test-$VERSION.apk"
+      # 서명 키가 없으면 이름을 달리해 릴리스에 올라가지 않게 한다 (다른 키로 만든 APK는 덮어 설치되지 않음)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.key.outputs.signed == 'true' && 'Silo-Test-Android' || 'Silo-Test-Android-unsigned' }}
+          if-no-files-found: error
+          path: android/out/*.apk
 
+  # 고정 릴리스 silo-test 의 파일을 새것으로 바꾼다. 태블릿 쪽이 실패해도 윈도 앱은 올린다
+  test-publish:
+    needs: [plan, test-windows, test-android]
+    if: ${{ !cancelled() && needs.plan.outputs.test == 'true' && needs.test-windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: silo-test-release # 한 번에 하나씩
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Silo-Test-*
+          path: got
+      - name: silo-test 릴리스에 올리기
+        run: |
+          set -euo pipefail
+          tag=silo-test
+          mkdir -p files
+          find got -type f -not -path 'got/Silo-Test-Android-unsigned/*' -exec cp {} files/ \;
+          version=$(sed -n 's/^version: //p' files/latest.yml | tr -d "\r'\"")
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA" --title "Silo Test" --notes "준비 중"
+          fi
+          old=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          # 먼저 시작한 빌드가 늦게 끝났으면 더 새것을 덮지 않는다
+          newest=$(echo "$old" | sed -n 's/^Silo-Test-Setup-.*-test\.\([0-9]*\)\.exe$/\1/p' | sort -n | tail -1)
+          if [ -n "$newest" ] && [ "$newest" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "더 새 빌드($newest)가 이미 올라가 있어 건너뜀"; exit 0
+          fi
+          # 설치 파일을 먼저, 앱이 새 버전을 알아보는 latest.yml 은 맨 나중에
+          find files -type f ! -name latest.yml -print0 | xargs -0 gh release upload "$tag" --clobber
+          gh release upload "$tag" files/latest.yml --clobber
+          # 예전 파일 정리 (이번에 태블릿 APK를 못 만들었으면 예전 APK는 남겨 둠)
+          for f in $old; do
+            [ -e "files/$f" ] && continue
+            case "$f" in
+              Silo-Test-Setup-*) gh release delete-asset "$tag" "$f" --yes ;;
+              Silo-Test-*.apk) if ls files/*.apk >/dev/null 2>&1; then gh release delete-asset "$tag" "$f" --yes; fi ;;
+            esac
+          done
+          printf '%s\n' \
+            "새 기능을 먼저 써 보는 **테스트용** 앱이에요. 정식 Silo와 따로 깔려요." "" \
+            "- 윈도: 아래 \`Silo-Test-Setup-….exe\`" \
+            "- 태블릿: 아래 \`Silo-Test-….apk\`" "" \
+            "한 번 설치하면 새 테스트 버전을 스스로 받아요. 마이픽은 실제 사이트에 연결되니 저장과 제출은 진짜로 돼요." "" \
+            "지금 버전: $version (${GITHUB_SHA::7})" > notes.md
+          gh release edit "$tag" --prerelease --latest=false --title "Silo Test $version" --notes-file notes.md
+
+  # ---------- 정식 앱 (release.json 을 맞췄을 때만) ----------
+  windows:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: desktop
       - name: 설치 파일 만들고 Releases에 올리기
-        if: steps.plan.outputs.publish == 'true'
         run: npm run release:win
         working-directory: desktop
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: 설치 파일만 만들기
-        if: steps.plan.outputs.publish != 'true'
-        run: npm run dist:win
-        working-directory: desktop
-
       - uses: actions/upload-artifact@v4
         with:
           name: Silo-Setup
@@ -65,10 +191,10 @@ jobs:
             desktop/dist/Silo-Setup-*.exe
             desktop/dist/latest.yml
 
-  # 태블릿(안드로이드) APK. 윈도 쪽이 이번에 새 릴리스를 만들었으면 거기에 붙인다
+  # 태블릿(안드로이드) APK: 윈도 쪽이 만든 릴리스에 붙인다
   android:
+    needs: [plan, windows]
     runs-on: ubuntu-latest
-    needs: windows
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -106,14 +232,23 @@ jobs:
             sleep $((i * 30))
           done
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/Silo-${{ needs.windows.outputs.version }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/Silo-${{ needs.plan.outputs.version }}.apk"
       - name: 같은 릴리스에 APK 붙이기
-        if: needs.windows.outputs.publish == 'true' && steps.key.outputs.signed == 'true'
+        if: steps.key.outputs.signed == 'true'
         working-directory: android
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "v${{ needs.windows.outputs.version }}" out/*.apk --clobber --repo "${{ github.repository }}"
+        run: gh release upload "v${{ needs.plan.outputs.version }}" out/*.apk --clobber --repo "${{ github.repository }}"
       - uses: actions/upload-artifact@v4
         with:
           name: Silo-Android
           path: android/out/*.apk
+
+  # 아이패드(웹) 판을 방금 낸 정식 버전으로
+  site:
+    needs: windows
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml
