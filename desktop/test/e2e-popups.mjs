@@ -131,7 +131,7 @@ if (process.env.SILO_SHOT) {
 }
 await (await sitePage()).click('#history');
 await find(/history\.html/);
-await bar.click('#diagnostics');
+await bar.evaluate(() => document.getElementById('diagnostics').click()); // 편집 화면이 연결돼 있으면 버튼은 숨음 (0.5.24)
 const diag = await app.evaluate(({ clipboard }) => clipboard.readText());
 assert.match(diag, /왼쪽 사이트 · .*mypickebook\.org/);
 assert.match(diag, /사이트 창 · .*history\.html/);

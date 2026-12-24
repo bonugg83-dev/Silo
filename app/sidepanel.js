@@ -1,6 +1,6 @@
 import platform from './lib/platform.js';
 import { applyRules } from './lib/rules.js';
-import { diffWords, disagreements } from './lib/diff.js';
+import { disagreements } from './lib/diff.js';
 import {
   buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
 } from './lib/prompt.js';
@@ -106,9 +106,9 @@ const LABEL = { fix: '교정하기', practice: '테스트', toc: '목차' };
  */
 // 지금 편집 화면의 쪽이 이미 교정된 쪽인지 (책 기록에 있음). 그러면 교정하기를 강조하지 않음 (다시 누르면 비용이 또 듦)
 let pageDone = null; // {page, reviewed} 또는 null
+function autoOn() { return $('btnAuto').getAttribute('aria-checked') === 'true'; }
 function updateEmphasis() {
-  const auto = $('btnAuto').getAttribute('aria-checked') === 'true';
-  const stage = running ? 'run' : (auto || !current) ? 'fix' : pasted ? 'review' : 'paste';
+  const stage = running ? 'run' : (autoOn() || !current) ? 'fix' : pasted ? 'review' : 'paste';
   $('btnAnalyze').classList.toggle('white', stage === 'fix' && !pageDone);
   $('btnApply').classList.toggle('white', stage === 'paste');
   $('btnReview').classList.toggle('sec', stage !== 'review');
@@ -251,6 +251,39 @@ async function storeSaved(list) {
   saved = list;
   renderSavedList();
 }
+/** 자동로그인 창의 드래그 바: 넘칠 때만 보이고, 끌면 목록이 움직임 */
+function paintSavedBar() {
+  const it = $('savedItems');
+  const thumb = $('savedBar').firstElementChild;
+  const long = it.scrollHeight > it.clientHeight + 1;
+  $('savedBar').hidden = !long;
+  $('savedWin').classList.toggle('long', long);
+  $('savedWin').classList.toggle('more', long && it.scrollTop + it.clientHeight < it.scrollHeight - 2);
+  if (!long) return;
+  const track = $('savedBar').clientHeight;
+  const h = Math.max(44, (track * it.clientHeight) / it.scrollHeight);
+  thumb.style.height = `${h}px`;
+  thumb.style.top = `${(track - h) * (it.scrollTop / (it.scrollHeight - it.clientHeight))}px`;
+}
+{
+  const it = $('savedItems');
+  const thumb = $('savedBar').firstElementChild;
+  let from = null; // 끌기 시작한 자리
+  it.addEventListener('scroll', paintSavedBar, { passive: true });
+  new ResizeObserver(paintSavedBar).observe(it);
+  thumb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    thumb.setPointerCapture(e.pointerId);
+    thumb.classList.add('on');
+    from = { y: e.clientY, top: it.scrollTop };
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const room = $('savedBar').clientHeight - thumb.offsetHeight;
+    it.scrollTop = from.top + ((e.clientY - from.y) / room) * (it.scrollHeight - it.clientHeight);
+  });
+  for (const t of ['pointerup', 'pointercancel']) thumb.addEventListener(t, () => { from = null; thumb.classList.remove('on'); });
+}
 function renderSavedList() {
   const box = $('savedList');
   if (!box) return;
@@ -288,6 +321,7 @@ function renderSavedList() {
   }
   box.classList.toggle('hidden', !saved.length);
   document.body.classList.toggle('has-saved', !!saved.length);
+  paintSavedBar();
 }
 let quickBusy = false;
 async function quickLogin(e) {
@@ -321,7 +355,7 @@ function renderSavedInfo() {
   if (!p) return;
   const e = findSaved(saved, p.name);
   const can = !!vault();
-  $('savedInfo').textContent = !can ? '이 기기에서는 쓸 수 없어요' : e ? '켜짐' : '꺼짐';
+  $('savedInfo').textContent = can ? '' : '이 기기에서는 쓸 수 없어요';
   $('autoLoginSw').setAttribute('aria-checked', String(!!e));
   $('autoLoginSw').disabled = !can;
   $('btnSaveDeviceGo').disabled = !can;
@@ -995,7 +1029,6 @@ async function showTodayCost() {
   $('limitBar').classList.toggle('over', overLimit(me(), month));
   $('limitFill').style.width = lim ? `${Math.min(100, (month / lim) * 100)}%` : '0';
 }
-let editing = false;
 
 // ---------- 설정 ----------
 async function loadSettings() {
@@ -1136,7 +1169,8 @@ function toggleBox(box, btn, on = !$(box).classList.contains('open')) {
   $(box).classList.toggle('open', on);
   if (btn) $(btn).classList.toggle('white', on);
   for (const b of document.querySelectorAll(`.fold[data-fold="${box}"]`)) b.setAttribute('aria-expanded', String(on));
-  if (on) setTimeout(() => $(box).querySelector('input:not([type=file]):not([type=checkbox])')?.focus(), 50);
+  // 이 칸에 바로 있는 입력칸으로만 (안에 접혀 있는 다른 칸의 입력칸은 건너뜀)
+  if (on) setTimeout(() => [...$(box).querySelectorAll('input:not([type=file]):not([type=checkbox])')].find((i) => i.closest('.adv') === $(box))?.focus(), 50);
 }
 for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListener('click', () => toggleBox(b.dataset.fold));
 async function changeKey() {
@@ -1385,7 +1419,7 @@ function status(text) {
   else setProgress(text);
 }
 function setBusy(busy) {
-  for (const id of ['btnAnalyze', 'btnApply', 'btnReviewed', 'btnToggleEdit']) $(id).disabled = busy || (running && id !== 'btnAnalyze');
+  for (const id of ['btnAnalyze', 'btnApply', 'btnReviewed']) $(id).disabled = busy || (running && id !== 'btnAnalyze');
   $('btnAuto').disabled = busy || running;
 }
 
@@ -1480,9 +1514,7 @@ const stepper = {
 /** 결과 칸 비우기 (교정 전 상태) */
 function resetBox() {
   current = null;
-  if (editing) setEditMode(false);
   $('result').dataset.state = 'empty';
-  $('tgOcr').disabled = true;
   updateEmphasis();
 }
 /** 교정이 실패하면 전에 보이던 대로 */
@@ -1765,7 +1797,6 @@ async function analyze() {
   const tab = await getEditorTab();
   if (!activeKey()) throw new Error(needKeyMsg());
   abort = new AbortController();
-  if (editing) setEditMode(false);
   setProgress('');
   stepper.start();
   stepper.reach('read');
@@ -1954,12 +1985,13 @@ async function analyze() {
     stepper.skipStep('visual');
     const visuals = await prepareVisuals(tab, info, checked.text, result.visuals || [], sent);
 
+    if (noteLines.length) console.debug('교정 메모\n' + noteLines.join('\n')); // 화면에는 안 보임
     current = {
       tabId: tab.id, info, ocrText, result, cost, sentImage: sent,
       text: checked.text, ruleChanges: checked.changes, ruleWarnings: checked.warnings,
       // AI가 단 누락 표시도 빼 둔다 (각주·표·그림 속 글자를 빠졌다고 잡는 일이 대부분)
       flags: [...(result.flags || []).filter((f) => !checkedByVerify.has(f)), ...extraFlags].filter((f) => f?.kind !== 'omission').map(sortFlag).filter(Boolean),
-      notes: [aiNote(ai), result.notes, ...noteLines].filter(Boolean).join('\n'),
+      aiNote: aiNote(ai),
       visuals, book, footMissing, footOrphans, parenLink,
     };
     current.page = decidePageNumber(info, result, book);
@@ -2108,21 +2140,11 @@ function render() {
   $('nonePage').checked = c.page.none;
   $('output').value = c.text;
   renderOutputView();
-  setEditMode(editing);
   $('btnReviewed').classList.toggle('hidden', !c.reviewing);
   pasted = false;
   updateEmphasis();
 
-  $('notes').textContent = c.notes || '';
-  const ch = $('changes');
-  ch.innerHTML = '';
-  for (const r of c.ruleChanges) {
-    const li = document.createElement('li');
-    li.textContent = `[규칙] ${r.rule} ${r.count}곳${r.examples.length ? ` (예: ${r.examples.slice(0, 2).join(', ')})` : ''}`;
-    ch.appendChild(li);
-  }
-  renderDiff(c.ocrText, c.text);
-  $('tgOcr').disabled = false;
+  $('notes').textContent = c.aiNote || ''; // 먼저 쓸 AI가 아닌 AI로 교정했을 때만
   updateLiveWarn();
 }
 
@@ -2234,39 +2256,6 @@ function visualThumb(i) {
   return span;
 }
 
-/** 버튼 글자를 바꾸며 폭도 부드럽게 (0.15초) */
-function setLabel(btn, text) {
-  if (btn.textContent === text) return;
-  const from = btn.getBoundingClientRect().width;
-  btn.textContent = text;
-  if (!from) return;
-  btn.style.width = 'auto';
-  const to = btn.getBoundingClientRect().width;
-  btn.style.width = `${from}px`;
-  void btn.offsetWidth;
-  btn.style.width = `${to}px`;
-  clearTimeout(btn.labelTimer);
-  btn.labelTimer = setTimeout(() => { btn.style.width = ''; }, 200);
-}
-function setEditMode(on) {
-  editing = on;
-  $('output').classList.toggle('hidden', !on);
-  $('outputView').classList.toggle('hidden', on);
-  $('result').classList.toggle('editing', on);
-  $('btnToggleEdit').classList.toggle('white', on);
-  setLabel($('btnToggleEdit'), on ? '저장' : '수정하기');
-}
-
-function renderDiff(a, b) {
-  const box = $('diff');
-  box.innerHTML = '';
-  for (const part of diffWords(a, b)) {
-    const el = part.type === 'same' ? document.createElement('span') : document.createElement(part.type === 'add' ? 'ins' : 'del');
-    el.textContent = displayText(part.text) + (part.text.endsWith('\n') ? '' : ' ');
-    box.appendChild(el);
-  }
-}
-
 function updateLiveWarn() {
   const text = current ? current.text : '';
   const msgs = [];
@@ -2374,7 +2363,6 @@ async function uploadVisual(tabId, v, n, info) {
 
 async function applyToEditor({ reviewed = true } = {}) {
   if (!current) throw new Error(`먼저 “${LABEL.fix}”를 눌러 주세요.`);
-  if (editing) current.text = $('output').value;
   const text = current.text.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
   if (updateLiveWarn().some((m) => m.includes('< >') || m.includes('막는'))) {
     throw new Error('사이트가 막는 문자가 있어 넣지 않았어요. 결과를 고친 뒤 다시 눌러 주세요.');
@@ -2697,7 +2685,6 @@ function guard(fn) {
   };
 }
 
-const autoOn = () => $('btnAuto').getAttribute('aria-checked') === 'true';
 /** 교정하기: 자동모드가 켜져 있으면 쪽을 넘기며 계속, 꺼져 있으면 이 쪽만 */
 async function startRun() {
   if (!unlocked) { showGate(true); return; }
@@ -2816,43 +2803,34 @@ $('btnReviewed').addEventListener('click', guard(markReviewed));
 // 쪽 넘김 간격을 끄면 기다리는 시간 칸이 위로 접힘
 $('pacing').addEventListener('change', () => $('paceBox').classList.toggle('open', $('pacing').checked));
 
-// 수정하기 ↔ 저장
-$('btnToggleEdit').addEventListener('click', () => {
-  if (!current) return;
-  if (editing) {
-    current.text = $('output').value;
-    renderOutputView();
-  }
-  setEditMode(!editing);
-  if (editing) $('output').focus();
-});
-$('output').addEventListener('input', () => { if (current) { current.text = $('output').value; updateLiveWarn(); } });
-
-// 보기 칩: 하나만 켜지고, 아래로 늘어나며 펼쳐짐
-function showDrawer(panelId) {
+// 목차: 아래로 늘어나며 펼쳐짐
+function showToc(open) {
   const dw = $('dw');
   const from = dw.getBoundingClientRect().height;
-  clearTimeout(showDrawer.timer);
-  if (panelId) {
-    for (const id of ['tocPanel', 'diffPanel']) $(id).classList.toggle('hidden', id !== panelId);
+  clearTimeout(showToc.timer);
+  // 결과 칸은 남는 높이를 다 쓰므로, 펼친 동안은 지금 높이로 묶어 줄어들지 않게 (화면이 아래로 늘어남)
+  const res = $('result');
+  if (open && !res.style.flex) res.style.flex = `0 0 ${res.getBoundingClientRect().height}px`;
+  if (open) {
+    $('tocPanel').classList.remove('hidden');
     dw.classList.add('open');
   }
-  const to = panelId ? $(panelId).getBoundingClientRect().height : 0;
+  const to = open ? $('tocPanel').getBoundingClientRect().height : 0;
   dw.style.height = `${from}px`;
   void dw.offsetWidth;
   dw.style.height = `${to}px`;
-  showDrawer.timer = setTimeout(() => {
-    if (panelId) { dw.style.height = 'auto'; return; }
+  showToc.timer = setTimeout(() => {
+    if (open) { dw.style.height = 'auto'; dw.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    res.style.flex = '';
     dw.classList.remove('open');
-    for (const id of ['tocPanel', 'diffPanel']) $(id).classList.add('hidden');
+    $('tocPanel').classList.add('hidden');
   }, 360);
 }
-document.querySelectorAll('.chips .chip').forEach((c) => c.addEventListener('click', () => {
-  const on = c.getAttribute('aria-pressed') !== 'true';
-  document.querySelectorAll('.chips .chip').forEach((x) => x.setAttribute('aria-pressed', 'false'));
-  c.setAttribute('aria-pressed', String(on));
-  showDrawer(on ? c.dataset.panel : null);
-}));
+$('tgToc').addEventListener('click', () => {
+  const open = $('tgToc').getAttribute('aria-expanded') !== 'true';
+  $('tgToc').setAttribute('aria-expanded', String(open));
+  showToc(open);
+});
 $('pageNum').addEventListener('input', () => {
   const v = $('pageNum').value.replace(/\D/g, '').slice(0, 4);
   if (v !== $('pageNum').value) $('pageNum').value = v;
@@ -2929,6 +2907,7 @@ function openOverlay(id) {
   if (wait) wait.then(() => requestAnimationFrame(() => requestAnimationFrame(show))); else show();
 }
 function closeOverlay(id) {
+  closeTip();
   if (!overlays.delete(id)) return;
   document.body.classList.remove(`${id}-open`);
   $(id).setAttribute('aria-hidden', 'true');
@@ -2949,7 +2928,36 @@ function showSetTab(id) {
 }
 for (const t of document.querySelectorAll('.set-tab')) t.addEventListener('click', () => showSetTab(t.dataset.tab));
 for (const sc of document.querySelectorAll('.set-scrim[data-close]')) sc.addEventListener('click', () => closeOverlay(sc.dataset.close));
+// ⓘ: 누르면 그 옆에 설명 말풍선. 밖을 누르거나 화면을 밀거나 Esc를 누르면 닫힘
+let tipFor = null;
+function closeTip() {
+  tipFor?.setAttribute('aria-expanded', 'false');
+  tipFor = null;
+  $('tip').hidden = true;
+}
+function openTip(b) {
+  closeTip();
+  tipFor = b;
+  b.setAttribute('aria-expanded', 'true');
+  const tip = $('tip');
+  tip.textContent = b.querySelector('.info-txt').textContent.trim();
+  tip.hidden = false;
+  const r = b.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const h = tip.offsetHeight;
+  tip.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - 28, innerWidth - w - 12))}px`;
+  tip.style.top = `${r.bottom + 8 + h > innerHeight - 8 ? r.top - h - 8 : r.bottom + 8}px`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.info');
+  if (!b) { closeTip(); return; }
+  e.preventDefault(); // 스위치 줄(label) 안이라도 스위치는 안 바뀌게
+  if (tipFor === b) closeTip(); else openTip(b);
+});
+document.addEventListener('scroll', closeTip, true);
+window.addEventListener('resize', closeTip);
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && tipFor) { const b = tipFor; closeTip(); b.focus(); return; }
   if (e.key !== 'Escape' || !overlays.size || document.querySelector('dialog[open]')) return;
   closeOverlay([...overlays].pop());
 });
@@ -3125,7 +3133,7 @@ function updateReviewBadge(book) {
   updateEmphasis();
 }
 
-/** 검수 창 맨 위: 남은 빨강·노랑 쪽 수와 진행 막대 */
+/** 검수 창 맨 위: 남은 빨강·노랑 쪽 수 */
 function reviewSummary(c) {
   const sum = document.createElement('div');
   sum.className = 'rv-sum';
@@ -3137,17 +3145,7 @@ function reviewSummary(c) {
     return sp;
   };
   nums.append(num('nr', c.red, '꼭 볼 쪽'), num('ny', c.yellow, '참고'), num('', c.done, `/ ${c.total} 끝`));
-  const bar = document.createElement('div');
-  bar.className = 'rv-bar';
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', `전체 ${c.total}쪽 중 ${c.done}쪽 끝, 꼭 볼 쪽 ${c.red}, 참고 ${c.yellow}`);
-  for (const [n, cls] of [[c.done, 'bd'], [c.yellow, 'by'], [c.red, 'br']]) {
-    const sp = document.createElement('span');
-    sp.className = cls;
-    sp.style.width = `${c.total ? (n / c.total) * 100 : 0}%`;
-    bar.append(sp);
-  }
-  sum.append(nums, bar);
+  sum.append(nums);
   return sum;
 }
 
@@ -3233,7 +3231,7 @@ async function renderReview() {
     row.setAttribute('aria-label', `${n}쪽 열기${msgs.length ? `. ${msgs.join(', ')}` : ''}`);
     const ok = document.createElement('button');
     ok.type = 'button';
-    ok.className = `pill sm rv-ok${rec.reviewed ? ' white' : ''}`;
+    ok.className = 'pill sm rv-ok';
     ok.textContent = rec.reviewed ? '✓ 확인됨' : '확인함';
     ok.setAttribute('aria-pressed', String(!!rec.reviewed));
     ok.addEventListener('click', async (e) => {
@@ -3292,10 +3290,9 @@ function showStoredPage(tab, info, book) {
     return { kind: b.kind, include: !!f, crop: null, src: f?.src || '', width: f?.width || 0, reused: !!f, box: null,
       error: !f ? '그림이 편집기에 없음' : stale.has(i) ? staleFigureMsg() : '' };
   });
-  editing = false;
   current = {
     tabId: tab.id, info, ocrText: text, result: { page_kind: 'body', notes: '' }, cost: 0, sentImage: null,
-    text, ruleChanges: [], ruleWarnings: [], flags: [], storedIssues: rec.issues || [], notes: '',
+    text, ruleChanges: [], ruleWarnings: [], flags: [], storedIssues: rec.issues || [], aiNote: '',
     visuals, book, reviewing: true, footMissing: rec.footMissing, footOrphans: rec.footOrphans,
     page: { value: info.nonePage ? '' : info.pageField, none: info.nonePage, note: '', guessed: false },
   };
@@ -3304,7 +3301,7 @@ function showStoredPage(tab, info, book) {
 
 /**
  * 교정이 끝난 뒤 사용자가 왼쪽 사이트에서 쪽을 옮기면 패널도 그 쪽 결과로 따라간다.
- * 교정한 적 없는 쪽이면 결과 칸을 비운다. 고치는 중(수정하기)이면 그대로 둔다.
+ * 교정한 적 없는 쪽이면 결과 칸을 비운다.
  */
 async function followEditorPage(tab, info) {
   if (!info?.bookIdx || !Number.isFinite(info.currPage)) return;
@@ -3312,7 +3309,7 @@ async function followEditorPage(tab, info) {
   const key = `${info.bookIdx}:${info.currPage}`;
   const moved = followEditorPage.seen && followEditorPage.seen !== key;
   followEditorPage.seen = key;
-  if (!moved || running || autoRunning || editing || appMoving) return;
+  if (!moved || running || autoRunning || appMoving) return;
   if (current?.info?.currPage === info.currPage && current?.info?.bookIdx === info.bookIdx) return;
   const book = await getBook(info.bookIdx);
   if (book.pages[info.currPage]) {
@@ -3472,7 +3469,6 @@ $('btnShowAll').addEventListener('click', () => {
 /** 검수로 연 쪽을 확인함으로. 고친 게 있으면 넣고 임시저장까지 한다. */
 async function markReviewed() {
   if (!current?.reviewing) return;
-  if (editing) current.text = $('output').value;
   const n = current.info.currPage;
   const changed = current.text !== current.ocrText || $('pageNum').value.trim() !== String(current.page.value);
   if (changed) {
@@ -3507,7 +3503,7 @@ $('btnFeedback').addEventListener('click', async () => {
 
 
 // ---------- 책 자동 가져오기 ----------
-// 정해진 시각에 앱이 알아서 켜질 때(태블릿 알람) 또는 설정의 "지금 한 번 찾기"를 눌렀을 때만 찾는다 (사용자 2026-12-15).
+// 정해진 시각에만 찾는다: 태블릿은 알람이 앱을 켤 때, 그 밖의 기기는 그 시각에 창이 켜져 있을 때 ("지금 한 번 찾기"는 0.5.24에서 없앰).
 // 한 번 찾기 = 그날의 "찾기"(이 기기·이 계정, local grabSess:<계정 id> = {day, state, why}):
 //   마이페이지에 작업중·완료요청인 책이 있음 → 새 책을 못 받으니 오늘은 끝
 //   책을 가져옴 → 오늘은 끝
@@ -3515,11 +3511,6 @@ $('btnFeedback').addEventListener('click', async () => {
 // 그 밖에 앱을 켤 때(예: 교정을 끝내고 21시에 켬)는 찾지 않는다. 날이 바뀌면 찾기도 끝.
 // 찾을 때는 마이픽 창을 입력자원봉사 목록으로 옮겨 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
 // 상세 창 → 제작 참여하기 → 확인 창 계속 진행을 누른다. 편집 화면이 열리면 성공.
-$('btnGrabNow').addEventListener('click', async () => {
-  if (!unlocked) return;
-  await startGrab();
-  msg('advancedMsg', '지금 책을 찾아볼게요. 못 찾으면 10분마다 다시 봐요(오늘 안에서만).');
-});
 const GRAB_RETRY_MS = 10 * 60 * 1000;
 const kstDay = (t = Date.now()) => new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const grabSessKey = () => `grabSess:${pid()}`;
@@ -3531,7 +3522,8 @@ async function grabSess() {
 async function setGrabSess(state, why = '') {
   await platform.storage.local.set({ [grabSessKey()]: { day: kstDay(), state, why } });
 }
-/** 오늘의 찾기 시작 (알람으로 켜졌을 때, 지금 한 번 찾기) */
+/** 오늘의 찾기 시작 (정한 시각이 됐을 때) */
+window.__siloStartGrab = () => startGrab(); // 테스트에서만
 async function startGrab() {
   await setGrabSess('active');
   grab.failed = {};
@@ -3742,24 +3734,15 @@ async function paintWake() {
   $('wakeGrab').checked = !!st.on;
   if (document.activeElement !== $('wakeTime')) $('wakeTime').value = `${String(st.hour ?? 19).padStart(2, '0')}:${String(st.minute ?? 0).padStart(2, '0')}`;
   const mine = !info?.account || info.account === me()?.name;
-  if (webWake) {
-    $('wakeRow').querySelector('.opt-t').textContent = '정한 시각에 책 찾기';
-    $('wakeInfo').textContent = st.on && !mine
-      ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
-      : st.on
-        ? `평일 ${$('wakeTime').value}에 Silo 창이 켜져 있으면 책을 찾기 시작해요. 그때 화면이 켜져 있어야 해요(자동 잠금 끄기, 충전기에 꽂아 두기).`
-        : '이 기기는 Silo를 스스로 켤 수 없어요. 평일 정한 시각에 Silo 창이 켜져 있으면 책을 찾기 시작해요. 그 시각부터 1시간 안에 켜져 있어야 해요.';
-    return;
-  }
-  $('wakeInfo').textContent = st.on && !mine
-    ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
-    : st.on && st.overlay === false
-      ? '"다른 앱 위에 표시"가 꺼져 있어서 앱이 꺼져 있으면 화면이 안 열려요. 안드로이드 설정 → 애플리케이션 → Silo → 다른 앱 위에 표시를 켜 주세요.'
-      : st.on && st.fullScreen === false
-        ? `평일 ${$('wakeTime').value}에 켜요. 잠금 화면에서도 열리게 하려면 안드로이드 설정 → 애플리케이션 → Silo → 전체 화면 알림을 허용해 주세요.`
-      : st.on
-        ? `평일 ${$('wakeTime').value}에 Silo가 켜져서 이 계정으로 로그인하고 책 가져오기를 켜요. 태블릿을 충전기에 꽂아 두세요.`
-        : '태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.';
+  const at = $('wakeTime').value;
+  $('wakeInfo').textContent = `${webWake
+    ? `평일 ${at}에 Silo 창이 켜져 있으면 책을 찾아 가져오고 교정까지 시작해요. 그 시각부터 1시간 안에 켜져 있어야 해요.`
+    : `평일 ${at}에 Silo가 켜져서 이 계정으로 로그인하고, 책을 찾아 가져와 교정까지 시작해요.`} 제한시간이 긴 책부터, 완성도 5~80%인 책만 골라요. 못 찾으면 10분마다 다시 봐요.`;
+  // 고쳐야 할 것이 있을 때만 화면에 바로 보임
+  $('wakeWarn').textContent = !st.on ? ''
+    : !mine ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
+      : !webWake && st.overlay === false ? '안드로이드 설정 → 애플리케이션 → Silo에서 "다른 앱 위에 표시"를 켜 주세요. 꺼져 있으면 화면이 안 열려요.'
+        : !webWake && st.fullScreen === false ? '잠금 화면에서도 열리게 하려면 안드로이드 설정 → 애플리케이션 → Silo에서 전체 화면 알림을 허용해 주세요.' : '';
 }
 if (wakeApi) {
   $('wakeGrab').addEventListener('change', async () => {
