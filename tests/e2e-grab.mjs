@@ -17,7 +17,7 @@ const SHOT = process.env.SHOT || '';
 const KEY = 'sk-ant-api03-TESTKEY_abcdefghijklmnopqrstuvwxyz1234';
 const userDataDir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'e2e-grab-'));
 const context = await chromium.launchPersistentContext(userDataDir, {
-  headless: true, channel: 'chromium',
+  headless: true, channel: 'chromium', deviceScaleFactor: SHOT ? 2 : 1,
   args: [`--disable-extensions-except=${extPath}`, `--load-extension=${extPath}`],
 });
 const fb = fakeFirebase({ premium: 'ACODE', basic: 'BCODE' });
