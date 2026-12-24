@@ -250,6 +250,39 @@ async function storeSaved(list) {
   saved = list;
   renderSavedList();
 }
+/** 자동로그인 창의 드래그 바: 넘칠 때만 보이고, 끌면 목록이 움직임 */
+function paintSavedBar() {
+  const it = $('savedItems');
+  const thumb = $('savedBar').firstElementChild;
+  const long = it.scrollHeight > it.clientHeight + 1;
+  $('savedBar').hidden = !long;
+  $('savedWin').classList.toggle('long', long);
+  $('savedWin').classList.toggle('more', long && it.scrollTop + it.clientHeight < it.scrollHeight - 2);
+  if (!long) return;
+  const track = $('savedBar').clientHeight;
+  const h = Math.max(44, (track * it.clientHeight) / it.scrollHeight);
+  thumb.style.height = `${h}px`;
+  thumb.style.top = `${(track - h) * (it.scrollTop / (it.scrollHeight - it.clientHeight))}px`;
+}
+{
+  const it = $('savedItems');
+  const thumb = $('savedBar').firstElementChild;
+  let from = null; // 끌기 시작한 자리
+  it.addEventListener('scroll', paintSavedBar, { passive: true });
+  new ResizeObserver(paintSavedBar).observe(it);
+  thumb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    thumb.setPointerCapture(e.pointerId);
+    thumb.classList.add('on');
+    from = { y: e.clientY, top: it.scrollTop };
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!from) return;
+    const room = $('savedBar').clientHeight - thumb.offsetHeight;
+    it.scrollTop = from.top + ((e.clientY - from.y) / room) * (it.scrollHeight - it.clientHeight);
+  });
+  for (const t of ['pointerup', 'pointercancel']) thumb.addEventListener(t, () => { from = null; thumb.classList.remove('on'); });
+}
 function renderSavedList() {
   const box = $('savedList');
   if (!box) return;
@@ -287,6 +320,7 @@ function renderSavedList() {
   }
   box.classList.toggle('hidden', !saved.length);
   document.body.classList.toggle('has-saved', !!saved.length);
+  paintSavedBar();
 }
 let quickBusy = false;
 async function quickLogin(e) {

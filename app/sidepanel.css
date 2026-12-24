@@ -344,17 +344,28 @@ body.auth-open { overflow: hidden; }
 
 /* 로그인 화면 왼쪽: 이 기기에 저장된 계정 (누르면 바로 로그인) */
 body.has-saved .gate { gap: 48px; }
-.saved-list { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 6px; }
+.saved-list { width: 100%; max-width: 300px; display: flex; flex-direction: column; gap: 12px; }
 .saved-h { margin: 0; font-size: var(--fs-lg); }
 .saved-list > .note { margin: 0 0 6px; }
-.saved-items { display: flex; flex-direction: column; gap: 8px; }
-.saved-row { display: flex; align-items: center; gap: 4px; border-radius: var(--r-l); }
+/* 다섯 줄 반 높이: 아래가 살짝 잘려 보여서 더 있다는 걸 알 수 있음 */
+.saved-win { position: relative; background: #1b1b1b; border-radius: var(--r-l); overflow: hidden; }
+.saved-items { display: flex; flex-direction: column; gap: 4px; padding: 8px; max-height: min(366px, calc(88vh - 90px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.saved-items::-webkit-scrollbar { display: none; }
+.saved-win.long .saved-items { padding-right: 24px; }
+.saved-win.more .saved-items { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+/* 드래그 바: 보이는 폭은 6px, 잡히는 폭은 24px */
+.saved-bar { position: absolute; top: 8px; bottom: 8px; right: 0; width: 24px; }
+.saved-bar span { position: absolute; top: 0; left: 0; right: 0; cursor: grab; touch-action: none; }
+.saved-bar span::after { content: ""; position: absolute; top: 0; bottom: 0; right: 7px; width: 6px; border-radius: 999px; background: #6b6b6b; transition: background var(--fast); }
+.saved-bar span:hover::after, .saved-bar span.on::after { background: #cfcfcf; }
+.saved-row { flex: none; display: flex; align-items: center; gap: 4px; border-radius: var(--r-l); }
 .saved-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-l); min-height: 60px; }
-.saved-go:hover, .saved-go:focus-visible { background: var(--box); }
+.saved-go:hover, .saved-go:focus-visible { background: #242424; }
+.saved-items .saved-go:focus-visible { outline-offset: -2px; }
 .saved-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .saved-txt b, .saved-txt .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-del { flex: none; width: 36px; height: 36px; font-size: 20px; color: var(--sub); }
-@media (max-width: 760px) { body.has-saved .gate { flex-direction: column; align-items: center; } .saved-list { max-width: 400px; } }
+@media (max-width: 760px) { body.has-saved .gate { flex-direction: column; align-items: center; } .saved-list { max-width: 340px; } .saved-items { max-height: 238px; } }
 
 /* 일반 계정에서 바꿀 수 없는 설정 */
 .locked { opacity: .45; }
