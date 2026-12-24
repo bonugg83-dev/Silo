@@ -130,7 +130,6 @@ assert.equal(await panel.evaluate(() => Math.round(document.getElementById('work
 if (process.env.SHOTS) {
   await sleep(600);
   await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-settings.png') });
-  await panel.click('.fold[data-fold="privBox"]');
   await sleep(500);
   await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-settings-priv.png') });
   await panel.click('.set-tab[data-tab="setCheck"]');
@@ -146,7 +145,7 @@ await bar.click('#notes');
 await panel.waitForFunction(() => document.body.classList.contains('patchNotes-open'));
 assert.match(await panel.textContent('#notesList'), /Silo \d+\.\d+\.\d+/);
 if (process.env.SHOTS) { await sleep(600); await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-notes.png') }); }
-await panel.click('#btnNotesOk');
+await panel.click('#btnCloseNotes');
 for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
 assert.equal(bw.panel.width, 420);
 await sleep(300);

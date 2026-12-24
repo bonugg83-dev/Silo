@@ -1,6 +1,5 @@
 import platform from './lib/platform.js';
 import { applyRules } from './lib/rules.js';
-import { disagreements } from './lib/diff.js';
 import {
   buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
 } from './lib/prompt.js';
@@ -8,7 +7,7 @@ import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import { costSplit, settleGemini } from './lib/costs.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
-  pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
+  pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
   pageBookList, pageReadBookDetail, pageClaimBook, pageMyBooks, pageSubmit,
 } from './lib/page.js';
 import {
@@ -21,7 +20,8 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, latestBook, isDoneTodayNotice } from './lib/feedback.js';
+import { latestBook, isDoneTodayNotice } from './lib/mypage.js';
+import { pickMenu, CHECK } from './lib/menu.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -39,8 +39,8 @@ import { isGpt, isGptKey, verifyGptKey } from './lib/gpt.js';
 import { aiOrder, isLimitError, limitRestMs, migrateModels, normalizeAiSettings, providerOf, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
-  AVATAR_COLORS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
-  bookKey, tocKey, costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, geminiTierKey, gptCostKey, gptPagesKey, gptMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
+  makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
+  bookKey, tocKey, costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, geminiTierKey, gptCostKey, gptPagesKey, gptMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
@@ -50,8 +50,8 @@ import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from '.
 const $ = (id) => document.getElementById(id);
 const TOC_VERSION = 2;
 
-// 새로 쓰는 사람의 기본값 (사용자 2026-12-18): 1순위 Gemini(무료 키로 되는 모델), 2순위 Claude, 한 번 더 확인·원본 전체 다시 보기·확대 끔,
-// 시각자료 자동으로 잘라 넣기 켬, 끝나면 자동 제출 켬(새 계정만, NEW_ACCOUNT_AUTO_SUBMIT). 이미 쓰던 사람의 설정은 바꾸지 않는다(LEGACY_DEFAULTS).
+// 새로 쓰는 사람의 기본값 (사용자 2026-12-18): 1순위 Gemini(무료 키로 되는 모델), 2순위 Claude, 확대 끔,
+// 끝나면 자동 제출 켬(새 계정만, NEW_ACCOUNT_AUTO_SUBMIT). 이미 쓰던 사람의 설정은 바꾸지 않는다(LEGACY_DEFAULTS).
 const DEFAULT_SETTINGS = {
   keys: [], // 예전 버전(계정 없던 때)의 평문 키. 회원가입 때 골라 쓰면 지움
   model: 'gemini-helium',
@@ -63,15 +63,12 @@ const DEFAULT_SETTINGS = {
   modelRev: 1, // 새 Gemini 기본 모델로 바꿨음 (lib/routing.js migrateModels)
   fallback: true,
   effort: 'high',
-  verify: false,
-  verifyFull: false, // 2차 검증 때 원본 전체를 다시 훑어 누락·형식까지
   zoom: false, // 불확실한 글자·누락 의심·작은 글씨가 있는 쪽만 위·아래 반쪽 확대본으로 다시 확인
   settingsRev: 2,
   useToc: true,
   imageMax: 2000,
   dashSpacing: 'attach',
   unitSymbols: true,
-  autoVisuals: true,
   stopOnVisuals: true,
   stopOnSpecial: true,
   stopOnPageGuess: true,
@@ -86,13 +83,13 @@ const DEFAULT_SETTINGS = {
 };
 // 0.5.22 전의 기본값: 이미 저장된 설정에 칸이 비어 있으면 새 기본값 대신 이것으로 채워, 쓰던 사람의 설정이 바뀌지 않게 한다
 // (priority가 없으면 model로 정함, routing.js normalizeAiSettings)
-const LEGACY_DEFAULTS = { model: 'claude-opus-5-6', priority: undefined, geminiModel: undefined, claudeModel: undefined, second: undefined, gptModel: undefined, verify: true, verifyFull: false, zoom: true };
+const LEGACY_DEFAULTS = { model: 'claude-opus-5-6', priority: undefined, geminiModel: undefined, claudeModel: undefined, second: undefined, gptModel: undefined, zoom: true };
 const NEW_ACCOUNT_AUTO_SUBMIT = true; // 새로 가입한 계정은 이 기기에서 "끝나면 자동 제출" 켬
 
 let settings = { ...DEFAULT_SETTINGS };
 const pickNewDefaults = () => {
-  const { model, priority, second, geminiModel, claudeModel, gptModel, fallback, verify, verifyFull, zoom, autoVisuals } = DEFAULT_SETTINGS;
-  return { model, priority, second, geminiModel, claudeModel, gptModel, fallback, verify, verifyFull, zoom, autoVisuals };
+  const { model, priority, second, geminiModel, claudeModel, gptModel, fallback, zoom } = DEFAULT_SETTINGS;
+  return { model, priority, second, geminiModel, claudeModel, gptModel, fallback, zoom };
 };
 let usedBefore = false; // 켤 때 이 기기에 계정이 있었음 (패치노트)
 let current = null;
@@ -163,13 +160,10 @@ async function saveProfiles() {
   const p = me();
   if (p?.uid) quietly((s) => cloud.saveProfile(s, p));
 }
-/** 동그라미: 프로필 사진 → 기본 그림 → 이름 첫 글자 + 색 */
+/** 동그라미: 프로필 사진 → 기본 그림 → 이름 첫 글자 */
 function paintAvatar(el, p) {
   if (!el) return;
-  const [bg, fg] = AVATAR_COLORS[(p?.color || 0) % AVATAR_COLORS.length];
   const pic = isPhoto(p?.photo) ? p.photo : p?.avatar ? platform.runtime.getURL(`avatars/${p.avatar}`) : '';
-  el.style.background = bg;
-  el.style.color = fg;
   el.style.backgroundImage = pic ? `url("${pic}")` : '';
   el.style.backgroundSize = 'cover';
   el.style.backgroundPosition = 'center';
@@ -201,17 +195,11 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   if (cloudSes) syncCost();
   // 이름 없이 가입한 예전 계정: 로그인한 뒤 한 번 물어봄 ('나중에'를 누르면 다음 로그인 때 다시)
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
-  refreshShared({ force: true }).catch(() => {});
   maybeShowNotes().catch(() => {});
   afterLoginSaved(p).catch((e) => console.warn('저장한 로그인 처리 실패', e));
   afterLoginMypick(p).catch((e) => console.warn('마이픽 로그인 처리 실패', e));
   grabSchedule(5000); // 오늘 찾기가 도는 중이었으면 이어서
   if (needsDefaultAvatar(p)) setPhoto({ photo: '', avatar: pickDefaultAvatar() }).catch(() => {});
-  loginCheckAt = 0;
-  (async () => { // 이미 열린 마이픽 창이 있으면 로그인 확인
-    const [t] = (await platform.tabs.query({})).filter((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || ''));
-    if (t) autoFeedback(t.id);
-  })().catch(() => {});
 }
 async function lock() {
   if (running) { msg('settingsMsg', '교정이 끝난 뒤 로그아웃할 수 있어요.'); return; }
@@ -322,7 +310,7 @@ function renderSavedList() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'icon saved-del';
-    del.textContent = '×';
+    del.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13"/></svg>';
     del.setAttribute('aria-label', `${e.name || e.id} 저장 지우기`);
     del.addEventListener('click', () => forgetSaved(e));
     row.append(go, del);
@@ -340,7 +328,7 @@ async function quickLogin(e) {
     $('loginId').value = e.id;
     await login({ id: e.id, pw: e.pw });
     if (!unlocked && /비밀번호|LOGIN|PASSWORD/i.test($('gateMsg').textContent)) {
-      $('gateMsg').textContent = '저장한 비밀번호가 맞지 않아요. 비밀번호를 넣어 로그인한 뒤 설정에서 다시 저장해 주세요.';
+      gateSay('저장한 비밀번호가 맞지 않아요. 비밀번호를 넣어 로그인한 뒤 설정에서 다시 저장해 주세요.');
       $('loginPw').focus();
     }
   } finally {
@@ -349,7 +337,7 @@ async function quickLogin(e) {
 }
 async function forgetSaved(e) {
   if (!(await ask({ title: `“${e.name || e.id}” 저장을 지울까요?`, body: '이 기기의 목록에서만 빠져요. 계정과 기록은 그대로이고, 다음에는 아이디와 비밀번호로 로그인하면 돼요.', ok: '지우기', danger: true }))) return;
-  try { await storeSaved(removeSaved(saved, e.id)); } catch (err) { $('gateMsg').textContent = err.message; }
+  try { await storeSaved(removeSaved(saved, e.id)); } catch (err) { gateSay(err.message); }
 }
 /** 로그인한 뒤: 저장한 계정이면 목록 맨 위로 (이름·사진도 새것으로) */
 async function afterLoginSaved(p) {
@@ -377,14 +365,14 @@ async function saveDevice() {
   const cur = findSaved(saved, p.name);
   let pw = $('saveSiloPw').value;
   if (!cur || pw) {
-    if (!pw) { msg('settingsMsg', 'Silo 비밀번호를 넣어 주세요.'); return; }
-    if (!(await unlockKeys(p, pw))) { msg('settingsMsg', 'Silo 비밀번호가 맞지 않아요.'); return; }
+    if (!pw) { fieldErr('saveDeviceBox', 'Silo 비밀번호를 넣어 주세요.'); return; }
+    if (!(await unlockKeys(p, pw))) { fieldErr('saveDeviceBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   } else pw = cur.pw;
   try {
     // 마이픽 아이디·비밀번호는 계정(서버)에 있으므로 여기에는 Silo 로그인만
     await storeSaved(upsertSaved(saved, { id: p.name, name: p.displayName || p.name, color: p.color || 0, photo: p.photo || '', avatar: p.avatar || '', pw, mypick: { auto: !!p.mypickId, id: '', pw: '' } }));
   } catch (e) {
-    msg('settingsMsg', `저장하지 못했어요: ${e.message || e}`);
+    fieldErr('saveDeviceBox', `저장하지 못했어요: ${e.message || e}`);
     return;
   }
   $('saveSiloPw').value = '';
@@ -603,8 +591,8 @@ function askMypick() {
   if (dlg.open || !p) return;
   const basic = tierOf(p) === 'basic';
   $('mypickBody').textContent = basic
-    ? '일반 계정은 여기서 연결한 마이픽 계정으로만 교정할 수 있고, 연결한 뒤에는 바꿀 수 없어요. 본인 마이픽 아이디와 비밀번호를 넣어 주세요. 마이픽에 로그인해 맞는지 확인해요.'
-    : '연결해 두면 Silo에 로그인할 때 마이픽도 같이 로그인해요. 마이픽에 로그인해 맞는지 확인해요.';
+    ? '연결한 마이픽 계정으로만 교정할 수 있고, 나중에 다른 계정으로 바꿀 수 없어요.'
+    : '연결해 두면 Silo에 로그인할 때 마이픽도 같이 로그인해요.';
   // 예전 버전에서 이 기기에 저장해 둔 마이픽 아이디가 있으면 미리 채움
   const old = findSaved(saved, p.name)?.mypick;
   $('mypickDlgId').value = old?.id || '';
@@ -636,6 +624,8 @@ function renderMypickInfo() {
       : '다른 마이픽 계정으로 바꾸거나, 마이픽 비밀번호를 바꿨을 때 넣어 주세요.';
   if (!$('mypickId').matches(':focus')) $('mypickId').value = p.mypickId || '';
   const lockId = basic && !!p.mypickId;
+  // 일반 계정은 아이디를 못 바꿈
+  document.querySelector('[data-fold="mypickAcctBox"] .when-closed').textContent = lockId ? '비밀번호 바꾸기' : p.mypickId ? '바꾸기' : '연결';
   $('mypickId').disabled = lockId;
   $('mypickId').classList.toggle('locked', lockId);
   $('mypickPw').placeholder = p.mypickId ? '마이픽 비밀번호 (바꿀 때만)' : '마이픽 비밀번호';
@@ -647,7 +637,7 @@ async function saveMypickSettings() {
   b.disabled = true;
   try {
     const err = await linkMypick({ id: $('mypickId').value, pw: $('mypickPw').value, siloPw: $('mypickSiloPw').value }, (t) => msg('settingsMsg', t));
-    if (err) { msg('settingsMsg', err); return; }
+    if (err) { fieldErr('mypickAcctBox', err); return; }
     $('mypickPw').value = '';
     $('mypickSiloPw').value = '';
     toggleBox('mypickAcctBox', null, false);
@@ -667,11 +657,21 @@ function paintTierLocks() {
 }
 
 // 로그인 · 회원가입 화면 (로그인해야 앱을 쓸 수 있음)
+$('loginPw').addEventListener('input', () => { if ($('loginPw').hasAttribute('aria-invalid')) gateSay(''); });
 const findAccount = (id) => profiles.find((p) => p.name.toLowerCase() === (id || '').trim().toLowerCase());
+/** 로그인·가입 버튼 바로 위 한 줄: 진행 중(…)이면 회색, 아니면 빨강 */
+function gateSay(text) {
+  $('gateMsg').textContent = text;
+  const busy = /…|몇 초 걸려요/.test(text);
+  $('gateMsg').classList.toggle('busy', busy);
+  $('loginPw').toggleAttribute('aria-invalid', !busy && /비밀번호가 맞지 않/.test(text));
+}
 function gateStep(step) {
   $('gateLogin').classList.toggle('hidden', step !== 'login');
   $('gateSignup').classList.toggle('hidden', step !== 'signup');
-  $('gateMsg').textContent = '';
+  $('gate').classList.toggle('signup', step === 'signup');
+  $(step === 'login' ? 'btnLogin' : 'btnSignup').before($('gateMsg'));
+  gateSay('');
   if (step === 'signup') prepSignup();
   setTimeout(() => (step === 'login' ? ($('loginId').value ? $('loginPw') : $('loginId')) : $('newDisplayName')).focus(), 50);
 }
@@ -738,28 +738,28 @@ async function signup() {
         || (!code ? '가입 코드를 넣어 주세요.' : '')
         || (!apiKey && !geminiKey && !gptKey ? 'API 키 형식이 아니에요. Claude 키(sk-ant-…), Gemini 키, GPT 키(sk-…) 중 하나를 띄어쓰기 없이 붙여 넣어 주세요.' : '')
         || (checkMypick && (!mypickId || !mypickPw) ? '마이픽 아이디와 비밀번호를 넣어 주세요.' : '');
-  if (bad) { $('gateMsg').textContent = bad; return; }
+  if (bad) { gateSay(bad); return; }
   if (geminiKey) {
     // Gemini 키는 진짜 되는지 구글에 물어봄 (비용 없음)
-    $('gateMsg').textContent = 'Gemini 키를 확인하는 중…';
+    gateSay('Gemini 키를 확인하는 중…');
     const v = await verifyGeminiKey(geminiKey);
-    if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `구글이 이 키를 받지 않아요: ${v.reason}`; return; }
+    if (!v.ok) { gateSay(v.offline ? NEED_NET : `구글이 이 키를 받지 않아요: ${v.reason}`); return; }
     settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); // Claude 키가 없으니 처음부터 Gemini 먼저
   }
   if (gptKey) {
-    $('gateMsg').textContent = 'GPT 키를 확인하는 중…';
+    gateSay('GPT 키를 확인하는 중…');
     const v = await verifyGptKey(gptKey);
-    if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `OpenAI가 이 키를 받지 않아요: ${v.reason}`; return; }
+    if (!v.ok) { gateSay(v.offline ? NEED_NET : `OpenAI가 이 키를 받지 않아요: ${v.reason}`); return; }
   }
   if (checkMypick) {
     // 마이픽에 실제로 로그인해 보고 맞을 때만 가입 (오타로 엉뚱한 아이디가 묶이면 일반 계정은 못 바꿈)
-    $('gateMsg').textContent = '마이픽에 로그인해 확인하는 중… (몇 초 걸려요)';
+    gateSay('마이픽에 로그인해 확인하는 중… (몇 초 걸려요)');
     const r = await mypickSwitch({ id: mypickId, pw: mypickPw }, { anyone: true });
-    if (!r.ok) { $('gateMsg').textContent = r.error || '마이픽 확인이 끊겼어요. 다시 해 주세요.'; return; }
+    if (!r.ok) { gateSay(r.error || '마이픽 확인이 끊겼어요. 다시 해 주세요.'); return; }
     // 확인용 로그인은 지금 열린 마이픽 창(앞사람 것일 수 있음)에 남기지 않음. 가입이 끝나면 새 계정으로 다시 로그인
     await mypickLogout(() => true).catch(() => {});
   }
-  $('gateMsg').textContent = '계정을 만드는 중…';
+  gateSay('계정을 만드는 중…');
   // 새 계정은 새 기본값으로 시작 (이 기기를 앞사람이 쓰던 설정이 있어도). 쪽 넘김 간격 같은 나머지는 이 기기 것 그대로
   // (Claude 키만 있어도 1순위는 Gemini: 키가 없는 AI는 건너뛰므로 Claude로 교정하고, 나중에 Gemini 키를 넣으면 Gemini가 먼저)
   settings = normalizeAiSettings({ ...settings, ...pickNewDefaults() });
@@ -773,8 +773,8 @@ async function signup() {
     // 일반(B) 가입 코드는 Claude 키가 있어야 함: Gemini 키만 있으면 특별 계정으로만 시도
     ses = await cloud.signUp({ id: name, password: pw, code, profile: p, settings, tiers: ['premium', 'basic'] });
   } catch (e) {
-    $('gateMsg').textContent = e instanceof OfflineError ? NEED_NET
-      : e.message;
+    gateSay(e instanceof OfflineError ? NEED_NET
+      : e.message);
     return;
   }
   p.id = p.uid = ses.uid;
@@ -802,29 +802,29 @@ function mergeCloudProfile(local, remote, uid) {
 async function login(cred = null) {
   const id = cred ? cred.id : $('loginId').value.trim();
   const pw = cred ? cred.pw : $('loginPw').value;
-  if (!id) { $('gateMsg').textContent = '아이디를 넣어 주세요.'; return; }
+  if (!id) { gateSay('아이디를 넣어 주세요.'); return; }
   const local = findAccount(id);
-  $('gateMsg').textContent = '로그인하는 중…';
+  gateSay('로그인하는 중…');
   let r;
   try {
     r = await cloud.signIn({ id, password: pw });
   } catch (e) {
     if (e instanceof OfflineError) {
       // 인터넷이 안 되면 이 컴퓨터에 남은 계정으로
-      if (!local) { $('gateMsg').textContent = `${NEED_NET} (이 컴퓨터에서 처음 로그인하는 아이디예요)`; return; }
+      if (!local) { gateSay(`${NEED_NET} (이 컴퓨터에서 처음 로그인하는 아이디예요)`); return; }
       const k = await unlockKeys(local, pw);
-      if (!k) { $('gateMsg').textContent = '비밀번호가 맞지 않아요.'; $('loginPw').select(); return; }
+      if (!k) { gateSay('비밀번호가 맞지 않아요.'); $('loginPw').select(); return; }
       await openProfile(local, k.key, null, k.gkey, k.mpw, '', k.okey);
       msg('settingsMsg', '인터넷이 안 돼서 이 컴퓨터에 남은 기록으로 들어왔어요.');
       return;
     }
     if (e instanceof CloudError && /LOGIN|PASSWORD|NOT_FOUND/.test(e.code) && local && !local.uid) return moveOnline(local, pw);
-    $('gateMsg').textContent = e.message;
+    gateSay(e.message);
     return;
   }
-  if (!r.profile) { $('gateMsg').textContent = '계정 기록이 없어요. 관리자에게 계정 삭제를 부탁한 뒤 다시 가입해 주세요.'; return; }
+  if (!r.profile) { gateSay('계정 기록이 없어요. 관리자에게 계정 삭제를 부탁한 뒤 다시 가입해 주세요.'); return; }
   const k = await unlockKeys(r.profile, pw);
-  if (!k) { $('gateMsg').textContent = 'API 키를 풀지 못했어요. 다시 가입해 주세요.'; return; }
+  if (!k) { gateSay('API 키를 풀지 못했어요. 다시 가입해 주세요.'); return; }
   const first = !profiles.length;
   const p = mergeCloudProfile(local, r.profile, r.session.uid);
   await platform.storage.local.set({ profiles });
@@ -838,20 +838,20 @@ async function login(cred = null) {
 /** 예전에 이 컴퓨터에만 만든 계정: 비밀번호가 맞으면 가입 코드를 받아 온라인으로 옮김 */
 async function moveOnline(p, pw) {
   const k = await decryptKey(p.enc, pw);
-  if (!k) { $('gateMsg').textContent = '비밀번호가 맞지 않아요.'; $('loginPw').select(); return; }
+  if (!k) { gateSay('비밀번호가 맞지 않아요.'); $('loginPw').select(); return; }
   const code = $('loginCode').value.trim();
   if (!code) {
     $('loginCodeFld').classList.remove('hidden');
-    $('gateMsg').textContent = '이 계정은 아직 이 컴퓨터에만 있어요. 가입 코드를 넣고 로그인하면 온라인으로 옮겨요.';
+    gateSay('이 계정은 아직 이 컴퓨터에만 있어요. 가입 코드를 넣고 로그인하면 온라인으로 옮겨요.');
     $('loginCode').focus();
     return;
   }
-  $('gateMsg').textContent = '계정을 온라인으로 옮기는 중…';
+  gateSay('계정을 온라인으로 옮기는 중…');
   let ses;
   try {
     ses = await cloud.signUp({ id: p.name, password: pw, code, profile: p, settings });
   } catch (e) {
-    $('gateMsg').textContent = e instanceof OfflineError ? NEED_NET : e.message;
+    gateSay(e instanceof OfflineError ? NEED_NET : e.message);
     return;
   }
   p.uid = ses.uid; // 책·비용 기록 키는 예전 id 그대로
@@ -881,10 +881,6 @@ async function uploadLocalCosts(p, ses) {
 }
 
 // ---------- 비용 (프로필별) ----------
-async function monthUsd(id = pid()) {
-  const k = costMonthKey(id);
-  return (await platform.storage.local.get(k))[k] || 0;
-}
 // 비용 기록 읽고-더하고-쓰기는 한 번에 하나씩 (목차 비용·쪽 비용·무료 키 맞추기가 겹쳐도 빠지지 않게)
 let costChain = Promise.resolve();
 function costLock(fn) {
@@ -949,15 +945,10 @@ async function addCost(usd, provider = 'claude') {
   const mk = costMonthKey(pid());
   const gem = provider === 'gemini';
   const gpt = provider === 'gpt';
-  const r = await costLock(() => bumpLocal({ [k]: usd, [mk]: usd,
+  await costLock(() => bumpLocal({ [k]: usd, [mk]: usd,
     ...(gem ? { [geminiCostKey(pid())]: usd, [geminiMonthKey(pid())]: usd } : {}),
     ...(gpt ? { [gptCostKey(pid())]: usd, [gptMonthKey(pid())]: usd } : {}) }));
   pushCost({ usd, ...(gem ? { gusd: usd } : {}), ...(gpt ? { ousd: usd } : {}) });
-  // 월 한도에 닿으면 자동모드는 이 쪽까지만
-  if (autoRunning && overLimit(me(), r[mk] || 0)) {
-    autoRunning = false;
-    setProgress(`이번 달 한도($${me().monthlyLimit})에 닿아서 이 쪽까지만 하고 멈춰요.`);
-  }
   showTodayCost();
 }
 /** 쪽 하나 교정이 끝날 때: 쪽당 평균과 토큰 기록 (비용 비교용, 최근 300쪽) */
@@ -1043,13 +1034,9 @@ async function showTodayCost() {
     usd, month, pages: r[costPagesKey(pid())] || 0,
     gusd: r[geminiCostKey(pid())] || 0, gpages: r[geminiPagesKey(pid())] || 0, gmonth: r[geminiMonthKey(pid())] || 0,
     ousd: r[gptCostKey(pid())] || 0, opages: r[gptPagesKey(pid())] || 0, omonth: r[gptMonthKey(pid())] || 0,
-  }, { tier: geminiTier(), hasGemini: !!me()?.gmask, hasGpt: !!me()?.omask });
+  }, { tier: geminiTier() });
   $('todayCost').textContent = split.today;
   $('monthSplit').textContent = split.month;
-  const lim = Number(me()?.monthlyLimit) || 0;
-  $('limitBar').classList.toggle('hidden', !lim);
-  $('limitBar').classList.toggle('over', overLimit(me(), month));
-  $('limitFill').style.width = lim ? `${Math.min(100, (month / lim) * 100)}%` : '0';
 }
 
 // ---------- 설정 ----------
@@ -1069,8 +1056,9 @@ async function loadSettings() {
   // 화면에서 뺀 설정은 기본값으로 고정
   // 줄표 앞뒤는 원칙대로 항상 붙여 씀 (설정 없앰)
   Object.assign(settings, { effort: 'high', useToc: true, imageMax: 2000, unitSymbols: true, runThrough: true, timeWarnMin: 0, dashSpacing: 'attach' });
-  // 2026-11-26: 2차 검증 때 원본 전체 다시 보기는 기본 꺼짐으로 (예전에 저장된 켜짐도 한 번 끔)
-  if (!fresh && (raw.settingsRev || 0) < 2) { settings.verifyFull = false; settings.zoom = true; settings.settingsRev = 2; }
+  // 화면에서 없앤 설정: 한 번 더 확인은 하지 않고 그림은 늘 자동으로 넣음. 예전 버전이 같은 설정을 읽어도 똑같이 움직이게 값은 남겨 둠
+  Object.assign(settings, { verify: false, verifyFull: false, autoVisuals: true });
+  if (!fresh && (raw.settingsRev || 0) < 2) { settings.zoom = true; settings.settingsRev = 2; }
   settings = migratePace({ ...settings, paceRev: raw.paceRev || 0 }); // 0.5.8: 예전 기본 쪽 넘김 간격(60~90초·40~60초)이면 30~55초로
   await platform.storage.local.set({ settings });
 }
@@ -1138,7 +1126,6 @@ function renderMe() {
   paintKeyStates();
   $('btnDelGKey').classList.toggle('hidden', !p.gmask);
   $('btnDelOKey').classList.toggle('hidden', !p.omask);
-  $('monthlyLimit').value = p.monthlyLimit || '';
   renderSavedInfo();
 }
 /** 이름 넣기·바꾸기 창: 계정 문서(displayName)와 로그인 계정에 같이 저장 */
@@ -1184,11 +1171,13 @@ async function saveName(e) {
 }
 async function saveNameInline() {
   const err = await setDisplayName($('nameInline').value);
-  msg('settingsMsg', err || '이름을 저장했어요.');
-  if (!err) toggleBox('nameBox', null, false);
+  if (err) { fieldErr('nameBox', err); return; }
+  toggleBox('nameBox', null, false);
+  msg('settingsMsg', '이름을 저장했어요.');
 }
 /** 접힌 칸 펼치기·접기. ▸ 버튼(.fold[data-fold=칸 id])의 화살표도 같이 */
 function toggleBox(box, btn, on = !$(box).classList.contains('open')) {
+  if (!on && $(box).contains($('settingsMsg'))) clearFieldErr();
   $(box).classList.toggle('open', on);
   if (btn) $(btn).classList.toggle('white', on);
   for (const b of document.querySelectorAll(`.fold[data-fold="${box}"]`)) b.setAttribute('aria-expanded', String(on));
@@ -1199,9 +1188,9 @@ for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListene
 async function changeKey() {
   const p = me();
   const apiKey = $('newKeyValue').value.trim();
-  if (!isApiKey(apiKey)) { msg('settingsMsg', 'API 키 형식이 아니에요. sk-ant- 로 시작하는 키를 붙여 넣어 주세요.'); return; }
+  if (!isApiKey(apiKey)) { fieldErr('changeKeyBox', 'API 키 형식이 아니에요. sk-ant- 로 시작하는 키를 붙여 넣어 주세요.'); return; }
   const pw = $('changeKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { msg('settingsMsg', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('changeKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   const had = !!p.mask;
   p.enc = await encryptKey(apiKey, pw);
   p.mask = maskKey(apiKey);
@@ -1220,15 +1209,15 @@ async function setGeminiKey() {
   const p = me();
   const gk = $('newGKey').value.trim();
   if (!isGeminiKey(gk)) {
-    msg('settingsMsg', /^sk-/.test(gk) ? '이건 Gemini 키가 아니에요. 구글 AI Studio에서 받은 Gemini 키를 넣어 주세요.' : 'Gemini 키를 띄어쓰기 없이 통째로 붙여 넣어 주세요.');
+    fieldErr('gKeyBox', /^sk-/.test(gk) ? '이건 Gemini 키가 아니에요. 구글 AI Studio에서 받은 Gemini 키를 넣어 주세요.' : 'Gemini 키를 띄어쓰기 없이 통째로 붙여 넣어 주세요.');
     return;
   }
   const pw = $('gKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { msg('settingsMsg', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('gKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   // 키가 진짜 되는지 구글에 물어봄 (비용 없음). 인터넷이 안 되면 일단 저장
   msg('settingsMsg', 'Gemini 키를 확인하는 중…');
   const v = await verifyGeminiKey(gk);
-  if (!v.ok && !v.offline) { msg('settingsMsg', `구글이 이 키를 받지 않아요: ${v.reason}`); return; }
+  if (!v.ok && !v.offline) { fieldErr('gKeyBox', `구글이 이 키를 받지 않아요: ${v.reason}`); return; }
   p.genc = await encryptKey(gk, pw);
   p.gmask = maskKey(gk);
   await saveProfiles();
@@ -1243,7 +1232,7 @@ async function setGeminiKey() {
 }
 async function deleteGeminiKey() {
   const p = me();
-  if (!p.enc && !p.oenc) { msg('settingsMsg', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
+  if (!p.enc && !p.oenc) { fieldErr('gKeyBox', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
   if (!(await ask({ title: 'Gemini 키를 지울까요?', body: '지우면 Gemini 모델로 교정할 수 없어요.', ok: '지우기', danger: true }))) return;
   p.genc = '';
   p.gmask = '';
@@ -1259,15 +1248,15 @@ async function setGptKey() {
   const p = me();
   const ok = $('newOKey').value.trim();
   if (!isGptKey(ok)) {
-    msg('settingsMsg', /^sk-ant-/.test(ok) ? '이건 Claude 키예요. OpenAI에서 받은 키를 넣어 주세요.' : 'GPT 키 형식이 아니에요. sk- 로 시작하는 키를 붙여 넣어 주세요.');
+    fieldErr('oKeyBox', /^sk-ant-/.test(ok) ? '이건 Claude 키예요. OpenAI에서 받은 키를 넣어 주세요.' : 'GPT 키 형식이 아니에요. sk- 로 시작하는 키를 붙여 넣어 주세요.');
     return;
   }
   const pw = $('oKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { msg('settingsMsg', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('oKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   // 키가 진짜 되는지 OpenAI에 물어봄 (비용 없음). 인터넷이 안 되면 일단 저장
   msg('settingsMsg', 'GPT 키를 확인하는 중…');
   const v = await verifyGptKey(ok);
-  if (!v.ok && !v.offline) { msg('settingsMsg', `OpenAI가 이 키를 받지 않아요: ${v.reason}`); return; }
+  if (!v.ok && !v.offline) { fieldErr('oKeyBox', `OpenAI가 이 키를 받지 않아요: ${v.reason}`); return; }
   p.oenc = await encryptKey(ok, pw);
   p.omask = maskKey(ok);
   await saveProfiles();
@@ -1283,7 +1272,7 @@ async function setGptKey() {
 }
 async function deleteGptKey() {
   const p = me();
-  if (!p.enc && !p.genc) { msg('settingsMsg', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
+  if (!p.enc && !p.genc) { fieldErr('oKeyBox', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
   if (!(await ask({ title: 'GPT 키를 지울까요?', body: '지우면 GPT 모델로 교정할 수 없어요.', ok: '지우기', danger: true }))) return;
   p.oenc = '';
   p.omask = '';
@@ -1298,9 +1287,9 @@ async function deleteGptKey() {
 async function changePassword() {
   const p = me();
   const ks = await unlockKeys(p, $('oldPw').value);
-  if (!ks) { msg('settingsMsg', '지금 비밀번호가 맞지 않아요.'); return; }
+  if (!ks) { fieldErr('changePwBox', '지금 비밀번호가 맞지 않아요.'); return; }
   const bad = checkPassword($('newPw').value, $('newPw2').value);
-  if (bad) { msg('settingsMsg', bad); return; }
+  if (bad) { fieldErr('changePwBox', bad); return; }
   const encNew = ks.key ? await encryptKey(ks.key, $('newPw').value) : undefined;
   // Gemini 키도 새 비밀번호로 다시 잠금
   const gencNew = ks.gkey ? await encryptKey(ks.gkey, $('newPw').value) : '';
@@ -1309,12 +1298,12 @@ async function changePassword() {
   const mencNew = ks.mpw ? await encryptKey(ks.mpw, $('newPw').value) : '';
   if (p.uid) {
     // 온라인 계정은 서버 비밀번호도 같이 바꿔야 함 (인터넷 필요)
-    if (!online()) { msg('settingsMsg', '비밀번호를 바꾸려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
+    if (!online()) { fieldErr('changePwBox', '비밀번호를 바꾸려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
     try {
       await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined, oenc: oencNew || undefined, menc: mencNew || undefined });
       await keepSession();
     } catch (e) {
-      msg('settingsMsg', e instanceof OfflineError ? NEED_NET : e.message);
+      fieldErr('changePwBox', e instanceof OfflineError ? NEED_NET : e.message);
       return;
     }
   }
@@ -1333,10 +1322,10 @@ async function changePassword() {
 async function deleteProfile() {
   const p = me();
   if (!p || running) return;
-  if (p.uid && !online()) { msg('settingsMsg', '계정을 지우려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
+  if (p.uid && !online()) { fieldErr('deleteBox', '계정을 지우려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
   if (!(await ask({ title: `“${p.name}” 계정을 지울까요?`, body: '온라인 계정과 이 컴퓨터의 키·책 진행 기록이 모두 지워져요. 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
   if (p.uid) {
-    try { await cloud.deleteAccount(online()); } catch (e) { msg('settingsMsg', e instanceof OfflineError ? NEED_NET : e.message); return; }
+    try { await cloud.deleteAccount(online()); } catch (e) { fieldErr('deleteBox', e instanceof OfflineError ? NEED_NET : e.message); return; }
   }
   await platform.storage.local.remove(pendKey(p.id));
   await platform.storage.local.remove(profileDataKeys(await platform.storage.local.get(null), p.id));
@@ -1347,7 +1336,7 @@ async function deleteProfile() {
 }
 
 const ADV_FIELDS = {
-  verify: 'checked', verifyFull: 'checked', zoom: 'checked', autoVisuals: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
+  zoom: 'checked', pacing: 'checked', paceMinSec: 'value', paceMaxSec: 'value',
 };
 /** 프로필 사진 바꾸기: 계정 문서에 올려 어느 기기에서나 보이게, 이 기기에 저장한 목록에도 */
 async function setPhoto({ photo, avatar }) {
@@ -1373,12 +1362,6 @@ async function pickPhoto() {
   await setPhoto({ photo, avatar: me().avatar || '' });
   msg('settingsMsg', '프로필 사진을 바꿨어요.');
 }
-async function clearPhoto() {
-  if (!online()) { msg('settingsMsg', NEED_NET); return; }
-  const p = me();
-  await setPhoto({ photo: '', avatar: needsDefaultAvatar({ ...p, photo: '' }) ? pickDefaultAvatar() : p.avatar || '' });
-  msg('settingsMsg', '기본 그림으로 바꿨어요.');
-}
 
 /** 1순위·2순위 AI 고르기 칸 */
 function fillAiSelects() {
@@ -1391,15 +1374,39 @@ function fillAiSelects() {
   s2.add(new Option('없음 (1순위만 씀)', ''));
   for (const m of MODELS.filter((x) => providerOf(x.id) !== settings.priority)) s2.add(new Option(m.label, m.id));
   s2.value = settings.fallback === false ? '' : settings[`${settings.second}Model`];
+  if (me()) paintNeedKey(me());
 }
+for (const id of ['ai1', 'ai2', 'legacyKey']) pickMenu($(id));
+// 고른 AI의 키가 없으면 그 자리에서 알림 (키 칸은 세부 설정 안에 있음). 교정할 AI가 하나도 없을 때만 빨강
+const KEY_BOX = { claude: 'changeKeyBox', gemini: 'gKeyBox', gpt: 'oKeyBox' };
+let needKeyOf = '';
+function paintNeedKey(p) {
+  const has = { claude: p.mask, gemini: p.gmask, gpt: p.omask };
+  for (const o of document.querySelectorAll('#ai1 option, #ai2 option')) o.dataset.note = o.value && !has[providerOf(o.value)] ? '키 없음' : '';
+  const first = !has[settings.priority];
+  needKeyOf = first ? settings.priority : settings.fallback !== false && !has[settings.second] ? settings.second : '';
+  $('needKey').classList.toggle('hidden', !needKeyOf);
+  const runs = aiPlan()[0]?.provider; // 실제로 교정할 AI
+  $('needKey').classList.toggle('err', !runs);
+  if (needKeyOf) {
+    $('needKeyTxt').textContent = !runs ? `${AI_NAME[needKeyOf]} 키가 없어요`
+      : first ? `${AI_NAME[needKeyOf]} 키가 없어서 ${AI_NAME[runs]}로 교정해요` : `${AI_NAME[needKeyOf]} 키가 없어서 2순위는 쉬어요`;
+  }
+}
+$('btnNeedKey').addEventListener('click', () => {
+  toggleBox('moreBox', null, true);
+  toggleBox(KEY_BOX[needKeyOf], null, true);
+  setTimeout(() => $(KEY_BOX[needKeyOf])?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 360);
+});
 // 키 상태: 키 글자 대신 "키 유효 / 키 없음"만. 유효한지는 로그인한 뒤 한 번 회사에 물어봄 (비용 없음)
 const keyCheck = { pid: '', claude: '', gemini: '', gpt: '' }; // '', 'checking', 'ok', 'bad', 'unknown'
-const KEY_LABEL = { '': '키 있음', checking: '확인하는 중…', ok: '키 유효', bad: '키가 맞지 않아요', unknown: '키 있음 (확인 못 함)', lost: '키를 다시 넣어 주세요' };
+const KEY_LABEL = { '': '있음', checking: '확인하는 중…', ok: '유효', bad: '맞지 않아요', unknown: '있음 (확인 못 함)', lost: '다시 넣어 주세요' };
 function paintKeyStates() {
   const p = me();
   if (!p) return;
   const one = (el, has, st) => {
-    $(el).textContent = has ? KEY_LABEL[st] : '키 없음';
+    $(el).textContent = has ? KEY_LABEL[st] : '없음';
+    $(el).nextElementSibling.querySelector('.when-closed').textContent = has ? '바꾸기' : '넣기';
     $(el).dataset.state = has ? (st || 'has') : 'none';
   };
   one('claudeKeyState', !!p.mask, keyCheck.claude);
@@ -1407,6 +1414,7 @@ function paintKeyStates() {
   // GPT 칸을 모르는 예전 앱에서 비밀번호를 바꾸면 GPT 키만 옛 비밀번호로 잠긴 채 남아 못 풂
   one('gptKeyState', !!p.omask, unlocked && !unlocked.okey ? 'lost' : keyCheck.gpt);
   if (p.gmask && keyCheck.gemini === 'ok') $('geminiKeyState').textContent += { free: ' · 무료 키', paid: ' · 유료 키' }[geminiTier()] || '';
+  paintNeedKey(p);
   if (keyCheck.pid !== p.id) checkKeys();
 }
 async function verifyClaudeKey(key) {
@@ -1440,7 +1448,6 @@ function fillForms() {
   fillAiSelects();
   for (const [id, prop] of Object.entries(ADV_FIELDS)) $(id)[prop] = settings[id];
   $('paceBox').classList.toggle('open', !!settings.pacing);
-  $('verifyFull').disabled = !settings.verify; // 2차 검증을 켜야 의미가 있음
   paintTierLocks();
   renderMe();
   if (typeof paintWake === 'function') paintWake().catch(() => {});
@@ -1467,10 +1474,31 @@ for (const [id, prop] of Object.entries(ADV_FIELDS)) {
   if (prop === 'value') $(id).addEventListener('input', () => { clearTimeout(advTimer); advTimer = setTimeout(() => saveAdvanced({ typing: true }), 600); });
 }
 function msg(id, text) {
+  if (id === 'settingsMsg') clearFieldErr();
   $(id).textContent = text;
   clearTimeout(msg[id]);
   msg[id] = setTimeout(() => { $(id).textContent = ''; }, 3000);
 }
+
+/** 설정에서 잘못 넣은 칸 바로 아래에 빨간 글로 알림. 칸을 고치거나 접으면 사라짐 */
+function fieldErr(box, text) {
+  const el = $('settingsMsg');
+  clearTimeout(msg.settingsMsg);
+  clearFieldErr();
+  el.textContent = text;
+  el.className = 'err-line';
+  $(box).querySelector('.adv-in').append(el);
+  $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])')?.setAttribute('aria-invalid', 'true');
+}
+function clearFieldErr() {
+  const el = $('settingsMsg');
+  if (el.className !== 'err-line') return;
+  el.textContent = '';
+  el.className = 'set-msg';
+  for (const i of $('setBody').querySelectorAll('[aria-invalid]')) i.removeAttribute('aria-invalid');
+  $('advancedMsg').before(el);
+}
+$('setBody').addEventListener('input', clearFieldErr);
 
 // ---------- 공통 ----------
 function setProgress(text) {
@@ -1479,8 +1507,19 @@ function setProgress(text) {
 }
 function setError(text) {
   $('error').classList.toggle('hidden', !text);
-  $('error').textContent = text || '';
+  placeError();
+  // 빈 칸 가운데에 뜰 때는 문장마다 한 줄
+  const inBox = $('result').contains($('error'));
+  $('error').textContent = inBox ? (text || '').replace(/([.!?]) /g, '$1\n') : text || '';
 }
+/** 오류 글 자리: 결과가 없으면 빈 칸 가운데(칸이 밀리지 않게), 있으면 칸 위 */
+function placeError() {
+  const inBox = $('result').dataset.state === 'empty';
+  if (inBox === $('result').contains($('error'))) return;
+  if (inBox) $('placeholder').after($('error'));
+  else $('progress').before($('error'));
+}
+new MutationObserver(placeError).observe($('result'), { attributes: true, attributeFilter: ['data-state'] });
 /** 교정 중이면 결과 칸 한 줄로, 아니면 작은 알림 줄로 */
 function status(text) {
   if (stepper.active) stepper.note(text);
@@ -1502,7 +1541,7 @@ const STEPS = [
   ['watermark', '워터마크 걸러내는 중'],
   ['send', 'AI에게 원본 보내는 중'],
   ['foot', '각주 찾는 중'],
-  ['verify', 'OCR과 다른 곳 다시 확인하는 중'],
+  ['verify', '작은 글씨 다시 확인하는 중'],
   ['check', '오류 검증 중'],
   ['visual', '시각자료 자르는 중'],
   ['format', '서식 맞추는 중'],
@@ -1604,93 +1643,6 @@ async function getEditorTab() {
     ? '편집 화면이 여러 개 열려 있어요. 작업할 편집 화면 탭을 선택한 상태에서 눌러 주세요.'
     : `마이픽 편집 화면(make_book.html)을 열고 눌러 주세요. 시험해 보려면 “${LABEL.practice}”를 눌러 주세요.`);
 }
-// ---------- 관리자 피드백 ----------
-// platform.storage.local "feedback:<계정 id>" (Silo 계정마다 따로): {list: [{idx,title,page,type,text,date}], counts: {idx: 건수}, at, pushed: [키], shared: [{text,type,count}], sharedAt}
-// 내 피드백: 마이픽 로그인을 확인한 때(마이페이지를 실제로 읽을 수 있을 때) 지난 기록과 비교해 새 것만 가져와 모두의 목록에 올림
-// 모두의 피드백: 마이픽과 상관없이 Silo 로그인할 때, 그리고 교정 시작 때 30분이 지났으면 서버에서 받음
-const SHARED_EVERY_MS = 30 * 60 * 1000;
-const LOGIN_RETRY_MS = 60 * 1000; // 마이픽에 아직 로그인 전이면 다음 쪽이 열릴 때 다시 확인 (1분에 한 번까지)
-const feedbackKey = () => `feedback:${pid()}`;
-async function loadFeedback() {
-  const { [feedbackKey()]: feedback } = await platform.storage.local.get(feedbackKey());
-  return { list: [], counts: {}, at: 0, pushed: [], shared: [], sharedAt: 0, ...(feedback || {}) };
-}
-let feedbackBusy = null;
-/** 마이픽 마이페이지에서 피드백을 읽어 와(지난 기록과 건수가 달라진 책만) 저장하고, 새 것은 모두의 목록에 올리고, 모두의 목록을 받아 둔다 */
-function syncFeedback({ tabId = null } = {}) {
-  if (feedbackBusy) return feedbackBusy;
-  feedbackBusy = (async () => {
-    const fb = await loadFeedback();
-    const tabs = (await platform.tabs.query({})).filter((x) => /^https:\/\/(www\.)?mypickebook\.org\//.test(x.url || ''));
-    const [active] = await platform.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs.find((x) => x.id === tabId) || tabs.find((x) => x.id === active?.id) || tabs[0];
-    if (!tab) throw new Error('마이픽 사이트 창이 열려 있어야 피드백을 가져올 수 있어요.');
-    const [r] = await platform.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: pageFetchMyFeedback, args: [fb.counts] });
-    const got = r?.result;
-    if (!got) throw new Error('피드백 화면을 읽지 못했어요.');
-    const titles = Object.fromEntries(got.lists.flatMap(parseBookList).map((b) => [b.idx, b]));
-    const items = Object.entries(got.pops).flatMap(([idx, htmls]) => htmls.flatMap(parseFeedPopup)
-      .map((f) => ({ ...f, idx, title: titles[idx]?.title || '' })));
-    const { list, added } = mergeFeedback(fb.list, items);
-    const next = { ...fb, list, counts: { ...fb.counts, ...got.counts }, at: Date.now() };
-    // 모두의 목록: 새로 받은 피드백 올리기(내용·유형만), 모두의 것 받기
-    // "이미 올린 것"은 계정 서버에도 두어, 다른 컴퓨터에서 가져와도 두 번 올리지 않는다
-    const key = (f) => `${f.idx}:${f.page}:${f.text}`;
-    await quietly(async (s) => { next.pushed = [...new Set([...next.pushed, ...await cloud.getFeedbackPushed(s)])]; });
-    const toPush = list.filter((f) => !next.pushed.includes(key(f)));
-    if (toPush.length && await quietly(async (s) => {
-      await cloud.pushFeedback(s, toPush);
-      await cloud.saveFeedbackPushed(s, [...next.pushed, ...toPush.map(key)]);
-    })) next.pushed = [...next.pushed, ...toPush.map(key)];
-    await quietly(async (s) => { next.shared = await cloud.listFeedback(s); next.sharedAt = Date.now(); });
-    await platform.storage.local.set({ [feedbackKey()]: next });
-    paintFeedback(next);
-    return { fb: next, added: added.length };
-  })().finally(() => { feedbackBusy = null; });
-  return feedbackBusy;
-}
-/** 모두의 피드백만 서버에서 받기 (다른 사용자가 올린 피드백이 내 교정에도 들어가게). force가 아니면 30분에 한 번 */
-async function refreshShared({ force = false } = {}) {
-  if (!pid() || !online()) return;
-  const id = pid();
-  const fb = await loadFeedback();
-  if (!force && Date.now() - (fb.sharedAt || 0) < SHARED_EVERY_MS) return;
-  if (feedbackBusy) return; // 마이픽 피드백을 가져오는 중이면 그쪽이 모두의 목록도 받음
-  let shared;
-  if (!(await quietly(async (s) => { shared = await cloud.listFeedback(s); }))) return;
-  if (pid() !== id || feedbackBusy) return; // 그새 다른 계정으로 바뀌었거나, 가져오기가 시작돼 그쪽이 저장함
-  const now = await loadFeedback(); // 그사이 바뀐 내 기록은 살림
-  if (pid() !== id || feedbackBusy) return; // (읽는 사이 가져오기가 시작되면 덮어쓰지 않음)
-  const next = { ...now, shared, sharedAt: Date.now() };
-  await platform.storage.local.set({ [feedbackKey()]: next });
-  paintFeedback(next);
-}
-// 마이픽 로그인 확인 → 새 피드백 자동으로 가져오기 (이 실행에서 Silo 계정마다 한 번)
-const feedbackDone = new Set();   // 이번 실행에서 가져온 Silo 계정
-let loginCheckAt = 0;
-async function autoFeedback(tabId) {
-  const id = pid();
-  if (!id || running || feedbackDone.has(id) || feedbackBusy) return;
-  if (Date.now() - loginCheckAt < LOGIN_RETRY_MS) return;
-  loginCheckAt = Date.now();
-  try {
-    const r = await syncFeedback({ tabId });
-    feedbackDone.add(id); // 로그인 확인됨 (마이페이지를 읽음)
-    if (r.added && pid() === id) setProgress(`새 관리자 피드백 ${r.added}건을 가져왔어요.`);
-  } catch (e) {
-    // 마이픽 로그인 전이거나 사이트 창이 없음: 다음에 마이픽 쪽이 열릴 때 다시 확인
-    console.debug('피드백 자동 가져오기 건너뜀:', e?.message || e);
-  }
-}
-function paintFeedback(fb) {
-  const el = $('feedbackInfo');
-  if (!el || !fb) return;
-  const when = fb.at ? new Date(fb.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  el.textContent = fb.at
-    ? `내 피드백 ${fb.list.length}건${fb.shared.length ? ` · 모두에게 해당 ${fb.shared.length}건` : ''} · ${when} 확인`
-    : '아직 가져오지 않았어요';
-}
-
 // 편집 화면에서 바로 끝나는 함수(읽기, 넣기, 저장, 쪽 이동)를 기다리는 최대 시간. 지나면 오류로 끝낸다.
 // 플랫폼 쪽 답이 끝내 오지 않아도 자동 모드가 한 단계(예: "편집기에 넣는 중")에서 멈춰 있지 않게 하는 안전장치.
 // 사이트에서 이미지·목차를 받아 오는 함수는 인터넷 사정에 따라 오래 걸릴 수 있어 여기서 끊지 않는다.
@@ -1901,7 +1853,6 @@ async function analyze() {
     const pendingFootnotes = [info.currPage - 2, info.currPage - 1]
       .flatMap((p) => (book.pages[p]?.footMissing || []).filter((l) => !linked.has(`${p}:${l}`)).map((l) => `${p}쪽 [${l}]`))
       .join(', ');
-    refreshShared().catch(() => {}); // 모두의 피드백: 30분에 한 번 받기 (기록용, 교정 지침에는 넣지 않음)
     const ctx = {
       bookInfo: info.bookInfo,
       tip: info.tipText + (info.tipImages?.length ? '\n(제작 Tip에 이미지가 있어요. 이미지 내용은 볼 수 없으니 관련 판단이 필요하면 flags에 적으세요.)' : ''),
@@ -1917,8 +1868,6 @@ async function analyze() {
       dashSpacing: settings.dashSpacing,
       pendingFootnotes,
       subscriptNoteUsed: subscriptNoteUsed(book, info),
-      // 관리자 피드백은 교정 지침에 넣지 않는다 (0.5.22, 사용자 2026-12-18): 다른 책·쪽 전용이거나 서로 어긋나는 피드백이
-      // 쌓일수록 모든 책에 붙어 오히려 오류를 늘렸다. 수집·기록은 그대로 두고, 반복되는 실수는 SYSTEM_PROMPT 규칙으로 옮긴다.
       imageWidth: sent.width,
       imageHeight: sent.height,
       zoomed: false,
@@ -1933,8 +1882,8 @@ async function analyze() {
     const costOf = (usage) => estimateCostUsd(ai.model, usage, { free: tier === 'free' });
     stepper.reach('send');
     stepper.aiFrom = Date.now();
-    // 2차 검증을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
-    const r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!(settings.verify || settings.zoom) });
+    // 확대 확인을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
+    const r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!settings.zoom });
     stepper.aiFrom = 0;
     stepper.reach('foot');
     // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
@@ -1950,44 +1899,36 @@ async function analyze() {
     let r2usage = null;
     // 2차 검증이 다시 보고 판단한 것 (1차의 불확실 표시, OCR에만 있는 구절)
     const checkedByVerify = new Set();
-    
     stepper.skipStep('verify');
     const omitted0 = skipOmission ? [] : findOmissions(ocrText, checked.text);
     // 확대본이 필요한 쪽: 불확실한 글자·각주 표시가 있거나, 누락 의심이 있거나, 작은 글씨(각주·미주)가 있음
     const unsure = (result.flags || []).filter((f) => ['uncertain_text', 'footnote'].includes(f.kind));
     const needZoom = !!settings.zoom && (unsure.length > 0 || omitted0.length > 0 || /\[(각주|미주|주석|후주|주)\d/.test(checked.text));
-    if (settings.verify || needZoom) {
-      const diffs = settings.verify && ocrText ? disagreements(ocrText, checked.text) : [];
-      const omitted = omitted0;
-      if (settings.verifyFull || diffs.length || omitted.length || needZoom) {
-        if (needZoom) zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
-        stepper.reach('verify', zoomImgs.length ? '확대 이미지로 작은 글씨·불확실한 곳 다시 확인하는 중'
-          : settings.verifyFull ? '원본과 한 줄씩 다시 대조하는 중' : `OCR과 다른 ${diffs.length + omitted.length}곳 다시 확인하는 중`);
-        const r2 = await call({
-          prior: r1.turn, images: zoomImgs, schema: VERIFY_SCHEMA,
-          userText: buildVerifyMessage(ctx, checked.text, diffs, omitted, {
-            full: !!settings.verifyFull, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
-          }),
-        });
-        const c2 = costOf(r2.usage);
-        cost += c2;
-        addCost(c2, ai.provider);
-        r2usage = r2.usage;
-        // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
-        for (const f of unsure) checkedByVerify.add(f);
-        const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
-        for (const f of fx.failed) {
-          extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
-            message: `2차 검증 수정 못 함: “${f.fix.find}” → “${f.fix.replace}”` });
-        }
-        for (const f of r2.result.flags || []) extraFlags.push(f);
-        noteLines.push(fx.applied.length
-          ? `2차 검증에서 ${fx.applied.length}곳 고침:\n${fx.applied.map((f) => `· ${f.find} → ${f.replace} (${f.reason})`).join('\n')}`
-          : '2차 검증: 고칠 곳 없음');
-        checked = applyRules(fx.text, ruleOpts);
-      } else {
-        noteLines.push('2차 검증: OCR과 다른 곳이 없어 건너뜀');
+    if (needZoom) {
+      zoomImgs = await zoomHalves(img.dataUrl).catch(() => []);
+      stepper.reach('verify', zoomImgs.length ? '확대 이미지로 작은 글씨·불확실한 곳 다시 확인하는 중' : '작은 글씨·불확실한 곳 다시 확인하는 중');
+      const r2 = await call({
+        prior: r1.turn, images: zoomImgs, schema: VERIFY_SCHEMA,
+        userText: buildVerifyMessage(ctx, checked.text, [], omitted0, {
+          full: false, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
+        }),
+      });
+      const c2 = costOf(r2.usage);
+      cost += c2;
+      addCost(c2, ai.provider);
+      r2usage = r2.usage;
+      // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
+      for (const f of unsure) checkedByVerify.add(f);
+      const fx = applyFixes(checked.text, r2.result.fixes, (x) => applyRules(x, { ...ruleOpts, allowBlankLines: true }).text);
+      for (const f of fx.failed) {
+        extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: '',
+          message: `2차 검증 수정 못 함: “${f.fix.find}” → “${f.fix.replace}”` });
       }
+      for (const f of r2.result.flags || []) extraFlags.push(f);
+      noteLines.push(fx.applied.length
+        ? `2차 검증에서 ${fx.applied.length}곳 고침:\n${fx.applied.map((f) => `· ${f.find} → ${f.replace} (${f.reason})`).join('\n')}`
+        : '2차 검증: 고칠 곳 없음');
+      checked = applyRules(fx.text, ruleOpts);
     }
 
     // 제목 단계는 목차에 있는 제목이면 목차대로
@@ -2036,7 +1977,7 @@ async function analyze() {
       in: a.in + (u.input_tokens || 0), cw: a.cw + (u.cache_creation_input_tokens || 0),
       cr: a.cr + (u.cache_read_input_tokens || 0), out: a.out + (u.output_tokens || 0),
     }), { in: 0, cw: 0, cr: 0, out: 0 });
-    logPage({ model: ai.model, ...(tier ? { tier } : {}), usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0, verifyFull: !!settings.verifyFull,
+    logPage({ model: ai.model, ...(tier ? { tier } : {}), usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0,
       ...sumUsage(r1.usage, r2usage) });
 
     // 다른 쪽에 걸친 각주: 모델이 알려 준 것 + 결과 글에서 직접 찾은 것 (모델마다 알려 주는 정도가 달라서)
@@ -2081,20 +2022,19 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
   const existing = existingFigures(info.ocrHtml);
   const aligned = existing.length === blocks.length;
   // 편집기에 있던 그림이 뒤 그림과 같은 파일이면(예전 버전이 한 쪽 그림을 잇달아 올려 덮어써진 것) 틀린 사진이라,
-  // 그림 자동 넣기가 켜져 있으면 다시 잘라 올리고, 꺼져 있으면 그대로 두고 빨간 표시
+  // 다시 잘라 올린다
   const stale = new Set(aligned ? overwrittenFigures(existing) : []);
   let original = null;
   const list = [];
   for (let i = 0; i < blocks.length; i++) {
     const v = aiVisuals[i];
     // 편집기에 있던 그림이라도 주소가 비었으면(그림 자리만 있는 것) 없는 것으로 보고 새로 자른다
-    const ex = aligned && existing[i]?.src && !(settings.autoVisuals && stale.has(i)) ? existing[i] : null;
-    const item = { kind: blocks[i].kind, include: settings.autoVisuals || !!ex, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
-      error: ex && stale.has(i) ? staleFigureMsg() : '' };
+    const ex = aligned && existing[i]?.src && !stale.has(i) ? existing[i] : null;
+    const item = { kind: blocks[i].kind, include: true, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
+      error: '' };
     item.box = boxToFraction(v?.box, sent.width, sent.height);
     list.push(item);
   }
-  if (!settings.autoVisuals) return list;
   stepper.reach('visual');
   try {
     const o = await runInPage(tab.id, pageFetchOriginal, [info.bookIdx, info.currPage]);
@@ -2120,7 +2060,7 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
 }
 /** 편집기에 있던 그림이 뒤 그림 파일을 가리킬 때(예전 버전) 알림 */
 function staleFigureMsg() {
-  return `뒤 그림과 같은 사진이 들어 있음 (${settings.autoVisuals ? '이 쪽을 다시 교정하면 고쳐짐' : '사이트의 이미지 자르기로 다시 넣기'})`;
+  return `뒤 그림과 같은 사진이 들어 있음 (이 쪽을 다시 교정하면 고쳐짐)`;
 }
 
 /** 원본이 크면 위·아래 반쪽(조금 겹침) 확대본을 만든다. 작은 글씨·각주 번호·낫표 획 확인용 */
@@ -2179,7 +2119,7 @@ function visualProblem(v) {
   if (v.error) return v.error;
   if (v.reused && v.src) return '';
   if (v.crop || v.uploadedSrc) return '';
-  if (!v.include) return settings.autoVisuals ? '그림이 편집기에 없음' : '시각자료 자동 넣기가 꺼져 있어 넣지 않음';
+  if (!v.include) return '그림이 편집기에 없음';
   return '잘라 둔 그림이 없어 넣지 못함 (그림을 눌러 지정)';
 }
 function visualIssues(c) {
@@ -2764,7 +2704,6 @@ async function startRun() {
   // 일반 계정: 이 계정에 묶인 마이픽으로 로그인된 상태에서만 (남의 마이픽으로 이 계정의 키를 쓰지 못하게)
   setError('');
   if (!(await ensureMypickForRun())) return;
-  if (overLimit(me(), await monthUsd())) { setError(`이번 달 한도($${me().monthlyLimit})를 다 썼어요. 설정에서 한도를 바꿀 수 있어요.`); return; }
   // 이미 교정한 쪽이면 한 번 묻기 (실수로 다시 눌러 비용이 또 나가지 않게)
   const st = await refreshStatus();
   if (st && pageDone && !(await ask({
@@ -3018,7 +2957,7 @@ function openTip(b) {
   const r = b.getBoundingClientRect();
   const w = tip.offsetWidth;
   const h = tip.offsetHeight;
-  tip.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - 28, innerWidth - w - 12))}px`;
+  tip.style.left = `${Math.max(24, Math.min(r.left + r.width / 2 - 28, innerWidth - w - 24))}px`;
   tip.style.top = `${r.bottom + 8 + h > innerHeight - 8 ? r.top - h - 8 : r.bottom + 8}px`;
 }
 document.addEventListener('click', (e) => {
@@ -3034,7 +2973,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !overlays.size || document.querySelector('dialog[open]')) return;
   closeOverlay([...overlays].pop());
 });
-$('btnOpenSettings').addEventListener('click', () => { showSetTab('setAcct'); setSettingsOpen(true); loadFeedback().then(paintFeedback); }); // 열 때마다 계정부터
+$('btnOpenSettings').addEventListener('click', () => { showSetTab('setAcct'); setSettingsOpen(true); }); // 열 때마다 계정부터
 $('appVersion').textContent = `Silo ${APP_VERSION}`;
 $('btnCloseSettings').addEventListener('click', () => setSettingsOpen(false));
 
@@ -3071,7 +3010,6 @@ function openNotes(since = null) {
 }
 window.__siloOpenNotes = () => openNotes();
 $('btnCloseNotes').addEventListener('click', () => closeOverlay('patchNotes'));
-$('btnNotesOk').addEventListener('click', () => closeOverlay('patchNotes'));
 let notesChecked = false;
 /** 새 버전으로 처음 켰을 때 한 번 (처음 설치한 기기에서는 띄우지 않음) */
 async function maybeShowNotes() {
@@ -3108,13 +3046,6 @@ $('btnSaveMypick').addEventListener('click', saveMypickSettings);
 $('mypickForm').addEventListener('submit', saveMypickDlg);
 $('mypickLater').addEventListener('click', () => { $('mypickDlg').close(); siloPwHeld = ''; });
 $('btnDeleteProfile').addEventListener('click', deleteProfile);
-$('monthlyLimit').addEventListener('change', async () => {
-  me().monthlyLimit = Math.max(0, Number($('monthlyLimit').value) || 0);
-  if (!me().monthlyLimit) $('monthlyLimit').value = ''; // 0은 한도 없음: 칸을 비워 '한도 없음'이 보이게
-  await saveProfiles();
-  showTodayCost();
-  msg('settingsMsg', me().monthlyLimit ? `이번 달 한도를 $${me().monthlyLimit}로 정했어요.` : '한도를 없앴어요.');
-});
 // 로그인 · 회원가입
 $('gateLogin').addEventListener('submit', (e) => { e.preventDefault(); login(); });
 $('gateSignup').addEventListener('submit', (e) => { e.preventDefault(); signup(); });
@@ -3124,7 +3055,6 @@ $('btnSaveNameInline').addEventListener('click', saveNameInline);
 $('btnPickPhoto').addEventListener('click', () => $('photoFile').click());
 $('meAvatarBtn').addEventListener('click', () => $('photoFile').click());
 $('photoFile').addEventListener('change', pickPhoto);
-$('btnClearPhoto').addEventListener('click', clearPhoto);
 $('nameInline').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNameInline(); });
 $('nameLater').addEventListener('click', () => $('nameDlg').close());
 $('toLogin').addEventListener('click', () => gateStep('login'));
@@ -3152,15 +3082,16 @@ $('ai1').addEventListener('change', async () => {
   fillAiSelects();
   paintKeyStates();
   const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey, gpt: !!unlocked?.okey };
-  msg('settingsMsg', has[prov] ? '1순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
+  msg('settingsMsg', has[prov] ? '1순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요.`);
 });
 $('ai2').addEventListener('change', async () => {
   const v = $('ai2').value;
   const prov = v ? providerOf(v) : '';
   settings = normalizeAiSettings({ ...settings, fallback: !!v, ...(v ? { second: prov, [`${prov}Model`]: v } : {}) });
   await persist();
+  paintKeyStates();
   const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey, gpt: !!unlocked?.okey };
-  msg('settingsMsg', !v ? '2순위 AI를 없앴어요. 1순위가 한도에 걸리면 멈춰요.' : has[prov] ? '2순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
+  msg('settingsMsg', !v ? '2순위 AI를 없앴어요. 1순위가 한도에 걸리면 멈춰요.' : has[prov] ? '2순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요.`);
 });
 
 async function editorBook() {
@@ -3286,17 +3217,17 @@ async function renderReview() {
     top.append(Object.assign(document.createElement('span'), { className: 'rv-pg', textContent: `${n}쪽` }));
     if (rec.pageNumber) top.append(Object.assign(document.createElement('span'), { className: 'note', textContent: `쪽 번호 ${rec.pageNumber}` }));
     main.append(top);
-    // 가장 중요한 문제(빨강 먼저) 한 줄, 나머지는 "이유 N개 더 보기"를 누르면 그 자리에 펼쳐진다
+    // 가장 중요한 문제(빨강 먼저) 두 줄까지, 나머지는 "이유 N개 더 보기"를 누르면 그 자리에 펼쳐진다
     const iss = [...(rec.issues || [])].sort((x, y) => (x.cls === 'review' ? 0 : 1) - (y.cls === 'review' ? 0 : 1));
-    const msgs = iss.map((it) => tidyMessage(it.text));
+    const msgs = iss.map((it) => (/^쪽 번호 추정/.test(it.text) ? '쪽 번호가 맞는지 확인해 주세요' : tidyMessage(it.text)));
     if (msgs.length) {
       const open = rvExpanded.has(n);
       const ul = document.createElement('ul');
       ul.className = 'rv-reasons';
-      (open ? msgs : msgs.slice(0, 1)).forEach((t, i) => ul.append(Object.assign(document.createElement('li'), { className: i ? 'rv-x' : 'rv-first', textContent: t })));
+      (open ? msgs : msgs.slice(0, 2)).forEach((t, i) => ul.append(Object.assign(document.createElement('li'), { className: i ? 'rv-x' : 'rv-first', textContent: t })));
       main.append(ul);
-      if (msgs.length > 1) {
-        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-more', textContent: open ? '접기' : `이유 ${msgs.length - 1}개 더 보기` });
+      if (msgs.length > 2) {
+        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'rv-more', textContent: open ? '접기' : `이유 ${msgs.length - 2}개 더 보기` });
         more.setAttribute('aria-expanded', String(open));
         more.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -3310,7 +3241,8 @@ async function renderReview() {
     const ok = document.createElement('button');
     ok.type = 'button';
     ok.className = 'pill sm rv-ok';
-    ok.textContent = rec.reviewed ? '✓ 확인됨' : '확인함';
+    ok.textContent = rec.reviewed ? '확인함' : '확인';
+    if (rec.reviewed) ok.insertAdjacentHTML('afterbegin', CHECK);
     ok.setAttribute('aria-pressed', String(!!rec.reviewed));
     ok.addEventListener('click', async (e) => {
       e.stopPropagation();
@@ -3564,20 +3496,6 @@ async function markReviewed() {
   await showReview(true);
 }
 
-$('btnFeedback').addEventListener('click', async () => {
-  const b = $('btnFeedback');
-  b.disabled = true;
-  $('feedbackInfo').textContent = '마이픽에서 피드백을 읽는 중…';
-  try {
-    const r = await syncFeedback();
-    feedbackDone.add(pid());
-    paintFeedback(r.fb);
-    msg('settingsMsg', r.added ? `새 피드백 ${r.added}건을 가져왔어요.` : '새 피드백이 없어요.');
-  } catch (e) {
-    paintFeedback(await loadFeedback());
-    msg('settingsMsg', e.message);
-  } finally { b.disabled = false; }
-});
 
 
 // ---------- 책 자동 가져오기 ----------
@@ -3859,15 +3777,6 @@ function paintWakeTimes() {
   wakeAt.forEach((t, i) => {
     const row = document.createElement('div');
     row.className = 'wake-t';
-    if (wakeAt.length > 1) {
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'wake-del';
-      del.setAttribute('aria-label', `${timeLabel(t)} 지우기`);
-      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-      del.addEventListener('click', () => saveWakeTimes(wakeAt.filter((_, j) => j !== i)));
-      row.append(del);
-    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'pill sm';
@@ -3879,6 +3788,15 @@ function paintWakeTimes() {
       if (n) saveWakeTimes(wakeAt.map((x, j) => (j === i ? n : x)));
     });
     row.append(b);
+    if (wakeAt.length > 1) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'wake-del';
+      del.setAttribute('aria-label', `${timeLabel(t)} 지우기`);
+      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      del.addEventListener('click', () => saveWakeTimes(wakeAt.filter((_, j) => j !== i)));
+      row.append(del);
+    }
     box.append(row);
   });
   $('wakeAdd').classList.toggle('hidden', wakeAt.length >= MAX_TIMES);
@@ -3938,10 +3856,9 @@ if (wakeApi) {
 }
 
 platform.tabs.onActivated.addListener(() => { if (!running) refreshStatus(); });
-platform.tabs.onUpdated.addListener((id, change, tab) => {
+platform.tabs.onUpdated.addListener((id, change) => {
   if (change.status !== 'complete') return;
   if (!running) refreshStatus();
-  if (unlocked && /^https:\/\/(www\.)?mypickebook\.org\//.test(tab?.url || '')) autoFeedback(id);
 });
 setInterval(() => { if (!running) refreshStatus(); }, 15000);
 setInterval(() => { if (!running) cleanupBooks(); }, 3600 * 1000);
@@ -3956,5 +3873,5 @@ playSplash($('brand')).catch(() => {});
   await loadSaved();
   fillForms();
   await cleanupBooks();
-  if (unlocked) { showTodayCost(); refreshStatus(); refreshShared({ force: true }).catch(() => {}); maybeShowNotes(); grabSchedule(5000); } else showGate(true);
+  if (unlocked) { showTodayCost(); refreshStatus(); maybeShowNotes(); grabSchedule(5000); } else showGate(true);
 })();

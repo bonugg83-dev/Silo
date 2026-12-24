@@ -68,7 +68,6 @@ const context = await chromium.launchPersistentContext(userDataDir, {
 });
 await fakeFirebase('TESTCODE').install(context);
 
-const feedbackFetches = [];
 await context.route('https://www.mypickebook.org/**', async (route) => {
   const url = new URL(route.request().url());
   if (url.pathname === '/making/make_book.html') {
@@ -101,8 +100,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
     return route.fulfill({ status: 200, contentType: 'text/html', body });
   }
   // 관리자 피드백: 마이페이지 봉사실적 표와 피드백 팝업 (실제 저장본)
-  if (url.pathname === '/mypage/book.html') { feedbackFetches.push(url.search); return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(here, 'fixtures/mypage_book.html')) }); }
-  if (url.pathname === '/mypage/pop_feed.html') { feedbackFetches.push(url.search); return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(here, 'fixtures/pop_feed.html')) }); }
+  if (url.pathname === '/mypage/book.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(here, 'fixtures/mypage_book.html')) });
   if (url.pathname === '/common/file.php') return route.fulfill({ status: 200, contentType: 'image/jpeg', body: pageImg });
   if (url.pathname === '/making/make_save_proc.php') {
     saves.push({ ...JSON.parse(route.request().postData()), at: Date.now() });
@@ -225,7 +223,7 @@ await panel.waitForFunction(() => document.body.classList.contains('settings-ope
 assert.equal(await panel.textContent('#meName'), '홍길동', '이름이 먼저 보임');
 assert.match(await panel.textContent('#meSub'), /특별 계정/, '계정 칸에는 이름·등급만');
 assert.equal(all.profiles[0].displayName, '홍길동', '가입할 때 넣은 이름');
-await panel.waitForFunction(() => document.querySelector('#claudeKeyState').textContent === '키 유효');
+await panel.waitForFunction(() => document.querySelector('#claudeKeyState').textContent === '유효');
 assert.ok(!(await panel.textContent('#settings')).includes('sk-ant-a…'), '키 글자는 안 보임');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open') && !document.body.classList.contains('settings-open'));
@@ -259,13 +257,13 @@ assert.equal(sess.unlock.pid, pidA);
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 assert.equal(await panel.locator('#btnClearBook').count(), 0, '이 책 기록 지우기 없음');
-// 새 계정 기본값 (0.5.22). 이 테스트는 2차 검증·확대를 보고, 자동 제출은 12번에서 직접 켜 보므로 여기서 바꿔 둠
+// 새 계정 기본값 (0.5.22). 이 테스트는 확대 확인을 보고, 자동 제출은 12번에서 직접 켜 보므로 여기서 바꿔 둠
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
-assert.ok(!(await panel.isChecked('#verify')) && !(await panel.isChecked('#zoom')), '새 계정은 한 번 더 확인·확대 꺼짐');
+assert.ok(!(await panel.isChecked('#zoom')), '새 계정은 확대 꺼짐');
+for (const id of ['verify', 'verifyFull', 'autoVisuals', 'btnFeedback', 'monthlyLimit', 'limitBar']) assert.equal(await panel.locator(`#${id}`).count(), 0, `${id} 없앰`);
 assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 제출 켜짐');
 await panel.click('label:has(#autoSubmit)');
-await panel.click('label:has(#verify)');
 await panel.click('label:has(#zoom)');
 assert.equal(await panel.inputValue('#ai1'), 'gemini-helium', '새 계정 1순위 Gemini Helium');
 assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '새 계정 2순위 Claude');
@@ -308,8 +306,8 @@ assert.ok(!/production_tip/.test(c1.body.messages[0].content[1].text));
 assert.match(c1.body.messages[0].content[1].text, /남풍의 밤이 여- 큰 별/); // OCR 텍스트
 assert.match(c1.body.messages[0].content[1].text, /가로 800px, 세로 1200px/);
 assert.ok(c1.body.messages[0].content[1].cache_control, '1차 질문 캐시');
-assert.match(apiCalls[1].body.messages[2].content[0].text, /ocr_vs_draft_differences/);
-assert.match(apiCalls[1].body.messages[2].content[0].text, /목록의 곳/); // 기본은 다른 곳만 (원본 전체 다시 보기 꺼짐)
+assert.doesNotMatch(apiCalls[1].body.messages[2].content[0].text, /<ocr_vs_draft_differences>/, '한 번 더 확인은 없앰: OCR과 다른 곳은 다시 묻지 않음');
+assert.match(apiCalls[1].body.messages[2].content[0].text, /목록의 곳/); // 작은 글씨·불확실한 곳만, 원본 전체를 다시 보지 않음
 assert.match(apiCalls[1].body.messages[2].content[0].text, /uncertain_spots/, '불확실한 곳도 다시 확인');
 assert.ok(out.includes('큰 별이여'), '2차 검증 수정 적용');
 assert.ok(out.includes('밤이여―오라 “매력”과'), '줄표/따옴표 교정');
@@ -513,15 +511,12 @@ assert.equal(await panel.getAttribute('#result', 'data-state'), 'done');
 await editor.goto(editor.url().replace(/book_page=\d+/, 'book_page=151'));
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('151쪽 교정 결과'), null, { timeout: 30000 });
 
-// 8-2. 설정: 쪽 넘김 간격을 끄면 기다리는 시간 칸이 접힘, 줄표 설정 없음, 한도 0은 "한도 없음"
+// 8-2. 설정: 쪽 넘김 간격을 끄면 기다리는 시간 칸이 접힘, 줄표 설정 없음
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 assert.equal(await panel.locator('#dashSpacing').count(), 0, '줄표 설정 없음');
-assert.equal(await panel.getAttribute('#monthlyLimit', 'placeholder'), '한도 없음');
-assert.ok(!(await panel.textContent('#settings, body')).includes('0은 없음'));
-assert.equal(await panel.isChecked('#verifyFull'), false, '원본 전체 다시 보기 기본 꺼짐');
 await panel.waitForTimeout(500);
 assert.ok(await panel.evaluate(() => document.querySelector('#paceBox').classList.contains('open')));
 await panel.click('label:has(#pacing)');
@@ -555,11 +550,6 @@ assert.ok(Math.abs(sb.x + sb.width / 2 - vw / 2) < 2, '설정 창이 가운데')
 assert.equal(await panel.getAttribute('.set-tab[data-tab="setAcct"]', 'aria-pressed'), 'true', '열면 계정부터');
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
-// 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에는 넣지 않음 (0.5.22). 가져오기 버튼은 바뀐 것만 다시 읽음
-assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음');
-assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);
-assert.ok(!apiCalls.some((c) => /admin_feedback/.test(JSON.stringify(c.body))), '피드백은 교정 지침에 넣지 않음');
-const fetchedBefore = feedbackFetches.length;
 // ⓘ 설명: 누르면 말풍선이 뜨고 스위치는 그대로, 다시 누르거나 Esc면 닫힘 (설정 창은 그대로)
 {
   const before = await panel.isChecked('#autoSubmit');
@@ -571,9 +561,36 @@ const fetchedBefore = feedbackFetches.length;
   assert.ok(await panel.isHidden('#tip'));
   assert.ok(await panel.evaluate(() => document.body.classList.contains('settings-open')), 'Esc는 말풍선만 닫음');
 }
-await panel.click('#btnFeedback');
-await panel.waitForFunction(() => /새 피드백이 없어요/.test(document.querySelector('#settingsMsg').textContent));
-assert.ok(!feedbackFetches.slice(fetchedBefore).some((q) => q.includes('idx=')), '건수가 그대로인 책은 팝업을 다시 안 읽음');
+// 모델 고르기: 운영체제 목록 대신 앱 모양 목록. Esc는 목록만 닫고, 고르면 저장됨
+{
+  const before = await panel.inputValue('#ai1');
+  await panel.click('#ai1Btn');
+  await panel.waitForSelector('.menu.open');
+  assert.equal(await panel.locator('.menu-row').count(), await panel.locator('#ai1 option').count());
+  assert.equal(await panel.getAttribute('.menu-row[aria-selected="true"]', 'data-value'), before);
+  await panel.keyboard.press('Escape');
+  await panel.waitForSelector('.menu', { state: 'detached' });
+  assert.ok(await panel.evaluate(() => document.body.classList.contains('settings-open')), 'Esc는 목록만 닫음');
+  assert.equal(await panel.evaluate(() => document.activeElement.id), 'ai1Btn', '버튼으로 돌아옴');
+  await panel.click('#ai1Btn');
+  await panel.click('.menu-row[data-value="claude-sonnet-5-6"]');
+  await panel.waitForFunction(() => /1순위 AI를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
+  assert.equal(await panel.inputValue('#ai1'), 'claude-sonnet-5-6');
+  assert.equal(await panel.textContent('#ai1Btn .pick-new'), 'Claude Sonnet 5.6');
+  // 바깥을 누르면 목록만 닫힘
+  await panel.click('#ai1Btn');
+  await panel.waitForSelector('.menu.open');
+  await panel.mouse.click(3, 3);
+  await panel.waitForSelector('.menu', { state: 'detached' });
+  assert.ok(await panel.evaluate(() => document.body.classList.contains('settings-open')), '설정 창은 그대로');
+  // 키보드로 처음 것으로 되돌림
+  await panel.focus('#ai1Btn');
+  await panel.keyboard.press('ArrowDown');
+  await panel.waitForSelector('.menu.open');
+  await panel.keyboard.press('Home');
+  await panel.keyboard.press('Enter');
+  await panel.waitForFunction((v) => document.querySelector('#ai1').value === v, before);
+}
 await panel.click('#btnCloseSettings');
 
 // 11. 먼저 쓸 AI = Gemini: 하루 한도(429)에 걸리면 그 쪽을 Claude로 처음부터 다시, 다음 쪽부터는 바로 Claude
@@ -640,14 +657,14 @@ await context.route('https://api.openai.com/**', (route) => {
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.equal(await panel.textContent('#gptKeyState'), '키 없음');
+assert.equal(await panel.textContent('#gptKeyState'), '없음');
 await panel.click('.fold[data-fold="oKeyBox"]');
 await panel.fill('#newOKey', 'sk-proj-WRONGWRONGWRONGWRONG'); await panel.fill('#oKeyPw', '1234');
 await panel.click('#btnSaveOKey');
 await panel.waitForFunction(() => /받지 않아요/.test(document.querySelector('#settingsMsg').textContent));
 await panel.fill('#newOKey', OKEY);
 await panel.click('#btnSaveOKey');
-await panel.waitForFunction(() => document.querySelector('#gptKeyState').textContent === '키 유효');
+await panel.waitForFunction(() => document.querySelector('#gptKeyState').textContent === '유효');
 await panel.selectOption('#ai1', 'gpt-6.2-sol');
 await panel.waitForFunction(() => /1순위 AI를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '2순위는 그대로');

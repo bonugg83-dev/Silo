@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   encryptKey, decryptKey, makeProfile, checkPassword, isApiKey, maskKey, legacyMigration, profileDataKeys,
-  lockExpired, overLimit, runLockedByOther, bookKey, costMonthKey,
+  lockExpired, runLockedByOther, bookKey, costMonthKey,
 } from '../app/lib/profiles.js';
 import { staleBookKeys } from '../app/lib/cleanup.js';
 
@@ -51,14 +51,12 @@ test('오래된 책 정리는 계정별 키에도', () => {
   assert.deepEqual(staleBookKeys(all, now), ['book:A:1']);
 });
 
-test('자동 로그아웃, 월 한도, 다른 창 실행', () => {
+test('자동 로그아웃, 다른 창 실행', () => {
   const now = 10_000_000;
   assert.ok(lockExpired({ lastUsed: now - 31 * 60000 }, { lockAfterMin: 30 }, now));
   assert.ok(!lockExpired({ lastUsed: now - 29 * 60000 }, { lockAfterMin: 30 }, now));
   assert.ok(!lockExpired({ lastUsed: 0 }, { lockAfterMin: 0 }, now), '0이면 브라우저를 닫을 때만');
   assert.ok(lockExpired(null, {}, now));
-  assert.ok(overLimit({ monthlyLimit: 20 }, 20));
-  assert.ok(!overLimit({ monthlyLimit: 0 }, 999));
   assert.ok(runLockedByOther({ owner: 'x', at: now - 1000 }, 'me', now));
   assert.ok(!runLockedByOther({ owner: 'me', at: now }, 'me', now));
   assert.ok(!runLockedByOther({ owner: 'x', at: now - 61000 }, 'me', now));

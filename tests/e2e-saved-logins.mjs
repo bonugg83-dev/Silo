@@ -121,21 +121,20 @@ await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
 await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}도 일반 계정이 바꿈 (0.5.19)`);
-for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
+for (const id of ['ai1', 'ai2', 'zoom']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
 assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2, '모델도 다 고름');
 assert.equal(await panel.inputValue('#paceMinSec'), '30');
 assert.equal(await panel.inputValue('#paceMaxSec'), '55');
 await panel.click('.set-tab[data-tab="setAcct"]');
 assert.match(await panel.textContent('#meSub'), /일반 계정/);
-assert.equal(await panel.textContent('#claudeKeyState'), '키 유효', '키 글자 대신 상태만');
+assert.equal(await panel.textContent('#claudeKeyState'), '유효', '키 글자 대신 상태만');
 assert.ok(!(await panel.textContent('#settings')).includes('TESTKEY'));
-for (const id of ['privBox', 'changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
+for (const id of ['changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
 assert.ok(!(await panel.textContent('#settings')).includes('한 쪽에 약'), '옵션별 비용 안내 없음');
 
 // 프로필 사진: 가운데를 잘라 작게, 계정(서버)에 저장
 const png = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '../app/icon128.png'));
-await panel.click('.fold[data-fold="privBox"]'); // 개인정보 수정 펼치기: 사진 · 이름 · 비밀번호 · 마이픽 · 계정 지우기
 await panel.setInputFiles('#photoFile', { name: 'me.png', mimeType: 'image/png', buffer: png });
 await panel.waitForFunction(() => /프로필 사진을 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.match(docOf('basic1').photo?.stringValue || '', /^data:image\/jpeg;base64,/, '사진이 계정 문서에 저장됨');
@@ -291,7 +290,7 @@ await waitMypick('mp-prem');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
 await panel.click('.set-tab[data-tab="setCheck"]');
-for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'pacing']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id} 바꿀 수 있음`);
+for (const id of ['ai1', 'ai2', 'zoom', 'pacing']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id} 바꿀 수 있음`);
 assert.ok(await panel.isVisible('#ai2Row'), '특별 계정은 2순위 AI');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2);
 assert.match(await panel.textContent('#meSub'), /특별 계정/);

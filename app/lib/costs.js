@@ -73,7 +73,7 @@ const wonOf = (usd) => `약 ${Math.round(usd * 1450).toLocaleString('ko-KR')}원
  * @param {{tier: 'free'|'paid'|'unknown', hasGemini: boolean, hasGpt: boolean}} g  지금 키
  * @returns {{today: string, month: string}}
  */
-export function costSplit(c, { tier = 'unknown', hasGemini = false, hasGpt = false } = {}) {
+export function costSplit(c, { tier = 'unknown' } = {}) {
   const { ousd = 0, opages = 0, omonth = 0 } = c;
   const basis = tier === 'unknown' ? ' (유료 키 기준)' : '';
   const cPages = Math.max(0, c.pages - c.gpages - opages);
@@ -82,13 +82,13 @@ export function costSplit(c, { tier = 'unknown', hasGemini = false, hasGpt = fal
   if (c.gpages) today.push(`Gemini ${c.gpages}쪽, ${c.gusd > 0 ? `쪽당 ${wonOf(c.gusd / c.gpages)}${basis}` : '무료'}`);
   if (opages) today.push(`GPT ${opages}쪽, 쪽당 ${wonOf(ousd / opages)}`);
   const parts = [];
-  if (hasGemini || c.gmonth > 0) {
-    const g = c.gmonth > 0 ? `$${c.gmonth.toFixed(2)}${basis}` : tier === 'free' ? '무료' : '$0.00';
-    parts.push(`Gemini ${g}`);
-  }
-  if (hasGpt || omonth > 0) parts.push(`GPT $${omonth.toFixed(2)}`);
-  const month = parts.length ? [`Claude $${Math.max(0, c.month - c.gmonth - omonth).toFixed(2)}`, ...parts].join(' · ') : '';
-  return { today: today.join('\n'), month };
+  const claude = Math.max(0, c.month - c.gmonth - omonth);
+  if (claude > 0) parts.push(`Claude $${claude.toFixed(2)}`);
+  if (c.gmonth > 0) parts.push(`Gemini $${c.gmonth.toFixed(2)}${basis}`);
+  if (omonth > 0) parts.push(`GPT $${omonth.toFixed(2)}`);
+  // 돈이 든 회사가 하나면 합계와 같은 금액이라 다시 적지 않음
+  const month = parts.length > 1 || (basis && c.gmonth > 0) ? parts.join(' · ') : '';
+  return { today: today.join(' · '), month };
 }
 
 /**

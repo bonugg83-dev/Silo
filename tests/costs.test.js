@@ -43,10 +43,10 @@ test('비용 글자', () => {
 
 test('회사별로 나눠 보여 주기: 무료 키는 무료, 유료 키는 쓴 만큼', () => {
   const free = costSplit({ usd: 0.3, pages: 15, gusd: 0, gpages: 12, month: 2, gmonth: 0 }, { tier: 'free', hasGemini: true });
-  assert.equal(free.today, 'Claude 3쪽, 쪽당 약 145원\nGemini 12쪽, 무료');
-  assert.equal(free.month, 'Claude $2.00 · Gemini 무료');
+  assert.equal(free.today, 'Claude 3쪽, 쪽당 약 145원 · Gemini 12쪽, 무료');
+  assert.equal(free.month, '', '돈이 든 회사가 하나면 합계만');
   const paid = costSplit({ usd: 0.5, pages: 13, gusd: 0.2, gpages: 10, month: 2, gmonth: 0.5 }, { tier: 'paid', hasGemini: true });
-  assert.equal(paid.today, 'Claude 3쪽, 쪽당 약 145원\nGemini 10쪽, 쪽당 약 29원');
+  assert.equal(paid.today, 'Claude 3쪽, 쪽당 약 145원 · Gemini 10쪽, 쪽당 약 29원');
   assert.equal(paid.month, 'Claude $1.50 · Gemini $0.50');
   assert.match(costSplit({ usd: 0.2, pages: 10, gusd: 0.2, gpages: 10, month: 0.2, gmonth: 0.2 }, { hasGemini: true }).today, /유료 키 기준/);
   assert.deepEqual(costSplit({ usd: 0, pages: 0, gusd: 0, gpages: 0, month: 0, gmonth: 0 }), { today: '', month: '' });
@@ -54,8 +54,8 @@ test('회사별로 나눠 보여 주기: 무료 키는 무료, 유료 키는 쓴
 
 test('GPT 몫은 Claude 몫에서 빠지고 따로 보임', () => {
   const c = costSplit({ usd: 0.5, pages: 6, gusd: 0, gpages: 2, ousd: 0.2, opages: 2, month: 2, gmonth: 0, omonth: 0.7 }, { tier: 'free', hasGemini: true, hasGpt: true });
-  assert.equal(c.today, 'Claude 2쪽, 쪽당 약 218원\nGemini 2쪽, 무료\nGPT 2쪽, 쪽당 약 145원');
-  assert.equal(c.month, 'Claude $1.30 · Gemini 무료 · GPT $0.70');
+  assert.equal(c.today, 'Claude 2쪽, 쪽당 약 218원 · Gemini 2쪽, 무료 · GPT 2쪽, 쪽당 약 145원');
+  assert.equal(c.month, 'Claude $1.30 · GPT $0.70');
 });
 
 test('키 종류를 알면 이번 달 Gemini 기록을 한 번만 맞춤', () => {

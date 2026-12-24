@@ -81,14 +81,16 @@ const appVersion = JSON.parse(fs.readFileSync(path.join(here, '../desktop/packag
 assert.equal(await panel.textContent('#appVersion'), `Silo ${appVersion}`);
 assert.ok(await panel.isVisible('#appVersion'), '버전이 보임');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
-await panel.fill('#monthlyLimit', '1');
-await panel.dispatchEvent('#monthlyLimit', 'change');
-await panel.waitForFunction(() => document.querySelector('#limitBar').classList.contains('over'));
-assert.equal((await panel.evaluate(() => chrome.storage.local.get('profiles'))).profiles[0].monthlyLimit, 1);
+// 한도는 없앰: 예전에 한도를 걸어 둔 계정도 막히지 않고, 기록은 그대로 둠
+await panel.evaluate(async () => {
+  const { profiles } = await chrome.storage.local.get('profiles');
+  profiles[0].monthlyLimit = 1;
+  await chrome.storage.local.set({ profiles });
+});
 await panel.click('#btnCloseSettings');
 await panel.click('#btnAnalyze');
 await panel.waitForSelector('#error:not(.hidden)');
-assert.match(await panel.textContent('#error'), /한도/, '월 한도를 넘으면 시작하지 않음');
+assert.doesNotMatch(await panel.textContent('#error'), /한도/, '한도로 막지 않음');
 await panel.click('#btnOpenSettings');
 if (process.env.SHOTS) {
   await panel.setViewportSize({ width: 400, height: 900 });
@@ -117,12 +119,11 @@ await panel.waitForTimeout(600);
 assert.ok(!(await panel.isVisible('#nameDlg')), '이름이 있는 계정은 묻지 않음');
 const again = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(again.profiles.length, 1);
-assert.equal(again.profiles[0].monthlyLimit, 1, '월 한도도 따라옴');
 assert.equal(again.settings.model, 'gemini-helium', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
 assert.equal(again.settings.verify, false, '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
-assert.notEqual(await panel.textContent('#claudeKeyState'), '키 없음');
+assert.notEqual(await panel.textContent('#claudeKeyState'), '없음');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
 
@@ -176,8 +177,7 @@ await panel.waitForFunction(() => [...document.querySelectorAll('#costMonth')].s
 // 계정 지우기: 온라인 계정도 지움
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(700);
-assert.ok(!(await panel.isVisible('#btnDeleteProfile')), '계정 지우기는 개인정보 수정 안에 숨어 있음');
-await panel.click('.fold[data-fold="privBox"]');
+assert.ok(!(await panel.isVisible('#btnDeleteProfile')), '지우기 버튼은 접혀 있음');
 await panel.click('.fold[data-fold="deleteBox"]');
 await panel.click('#btnDeleteProfile');
 // 브라우저 confirm 대신 앱 안 확인 창: 취소가 먼저 포커스, 빨간 지우기
@@ -222,8 +222,9 @@ assert.match(gst.settings.model, /^gemini-/, 'Gemini 모델로 시작');
 assert.ok(!JSON.stringify([...fb.docs.values()]).includes(GKEY), '서버에도 잠긴 키만');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-assert.equal(await panel.textContent('#claudeKeyState'), '키 없음');
+assert.equal(await panel.textContent('#claudeKeyState'), '없음');
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.click('.fold[data-fold="moreBox"]'); // 키는 세부 설정 안에
 await panel.click('.fold[data-fold="gKeyBox"]');
 await panel.click('#btnDelGKey');
 await panel.waitForFunction(() => /하나는 있어야/.test(document.querySelector('#settingsMsg').textContent));
@@ -240,12 +241,12 @@ for (let i = 0; i < 2; i++) { // 두 번 켜도 한 번만 뺌
   await panel.waitForFunction(() => document.querySelector('#costToday').textContent === '$0.30' && /Gemini 2쪽, 무료/.test(document.querySelector('#todayCost').textContent));
   await panel.waitForTimeout(700);
 }
-assert.equal(await panel.textContent('#todayCost'), 'Claude 3쪽, 쪽당 약 145원\nGemini 2쪽, 무료');
+assert.equal(await panel.textContent('#todayCost'), 'Claude 3쪽, 쪽당 약 145원 · Gemini 2쪽, 무료');
 assert.equal(await panel.textContent('#costMonth'), '$0.30');
-assert.equal(await panel.textContent('#monthSplit'), 'Claude $0.30 · Gemini 무료');
+assert.equal(await panel.textContent('#monthSplit'), '');
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]');
-if (process.env.SHOT) { await panel.locator('#monthSplit').scrollIntoViewIfNeeded(); await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT }); }
+if (process.env.SHOT) { await panel.locator('#costMonth').scrollIntoViewIfNeeded(); await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT }); }
 await panel.click('.set-tab[data-tab="setAcct"]');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
@@ -288,7 +289,6 @@ assert.ok(!JSON.stringify([...fb.docs.values()]).includes(OKEY), '서버에도 �
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setAcct"]');
-await panel.click('.fold[data-fold="privBox"]');
 await panel.click('.fold[data-fold="changePwBox"]');
 await panel.fill('#oldPw', 'oooo'); await panel.fill('#newPw', 'pppp'); await panel.fill('#newPw2', 'pppp');
 await panel.click('#btnSavePw');
@@ -304,5 +304,5 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 assert.equal((await panel.evaluate(() => chrome.storage.session.get('unlock'))).unlock.okey, OKEY, '새 비밀번호로 GPT 키가 풀림');
 
 assert.deepEqual(errors, []);
-console.log('통과: 예전 키·기록 옮기기, 가입 코드, 월 한도, 로그아웃, 다른 컴퓨터 로그인, 오프라인 로그인, 예전 계정 옮기기, 계정 지우기, Gemini 키만으로 가입, GPT 키만으로 가입');
+console.log('통과: 예전 키·기록 옮기기, 가입 코드, 로그아웃, 다른 컴퓨터 로그인, 오프라인 로그인, 예전 계정 옮기기, 계정 지우기, Gemini 키만으로 가입, GPT 키만으로 가입');
 await context.close();
