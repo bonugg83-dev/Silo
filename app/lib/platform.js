@@ -60,7 +60,7 @@ function chromeForTests() {
   // wake: 태블릿의 "평일 19시에 켜기" 흉내. __testWake 에 설정, __testWakeLaunched 가 있으면 알람으로 켜진 것
   const wake = {
     get: () => c.storage.local.get('__testWake').then((r) => ({ on: false, hour: 19, minute: 0, overlay: true, ...(r.__testWake || {}) })),
-    set: (o) => c.storage.local.set({ __testWake: { on: !!o?.on, hour: o?.hour ?? 19, minute: o?.minute ?? 0 } }),
+    set: (o) => c.storage.local.set({ __testWake: { on: !!o?.on, times: o?.times || [] } }),
     launched: async () => { const r = await c.storage.local.get('__testWakeLaunched'); await c.storage.local.remove('__testWakeLaunched'); return !!r.__testWakeLaunched; },
     onWake: { addListener() {} },
   };

@@ -197,7 +197,9 @@ class MainActivity : Activity() {
         main.postDelayed(every, 10_000)
         noticeUpdated()
         if (WakeAlarm.isOn(this)) WakeAlarm.schedule(this) // 알람이 빠져 있어도 다시
-        if (intent?.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false) == true) onWake()
+        // 알람으로 새로 켜졌을 때만. 최근 앱 목록에서 다시 열거나 시스템이 화면을 되살리면 지난 알람의 인텐트가 그대로 다시 온다
+        val again = savedInstanceState != null || ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!again && intent?.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false) == true) onWake()
     }
 
     // ---------------------------------------------------------------- 평일 19시에 Silo 켜기 (WakeAlarm.kt)
@@ -892,12 +894,16 @@ class MainActivity : Activity() {
             "mypick.check" -> ok("true")
             "run.keep" -> if (owner !== panel) fail("권한 없음") else { keepRunning(a.optBoolean(0), a.optString(1, ""), a.optBoolean(2)); ok("null") }
             "run.note" -> if (owner !== panel) fail("권한 없음") else { if (keeping) RunService.updateNote(this, a.optString(0, "")); ok("null") }
-            "wake.get" -> ok(JSONObject().put("on", WakeAlarm.isOn(this)).put("hour", WakeAlarm.hour(this)).put("minute", WakeAlarm.minute(this))
+            "wake.get" -> ok(JSONObject().put("on", WakeAlarm.isOn(this))
+                .put("times", org.json.JSONArray(WakeAlarm.times(this).map { JSONObject().put("hour", it.first).put("minute", it.second) }))
                 .put("overlay", Settings.canDrawOverlays(this)).put("fullScreen", canFullScreen()).toString())
             "wake.set" -> if (owner !== panel) fail("권한 없음") else {
                 val o = a.optJSONObject(0) ?: JSONObject()
                 val on = o.optBoolean("on")
-                WakeAlarm.set(this, on, o.optInt("hour", 19), o.optInt("minute", 0))
+                val ts = o.optJSONArray("times")
+                WakeAlarm.set(this, on, (0 until (ts?.length() ?: 0)).mapNotNull { i ->
+                    ts?.optJSONObject(i)?.let { it.optInt("hour", 19).coerceIn(0, 23) to it.optInt("minute", 0).coerceIn(0, 59) }
+                })
                 // 뒤에 있을 때 화면을 열려면 "다른 앱 위에 표시" 허락이 필요 (한 번)
                 if (on && !Settings.canDrawOverlays(this)) {
                     try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}

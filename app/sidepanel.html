@@ -186,7 +186,7 @@
           <h3 class="set-h">작업</h3>
           <div id="wakeRow" class="srow one col hidden">
             <label for="wakeGrab" class="opt"><span class="opt-t"><span id="wakeTitle">정한 시각에 책 가져오기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" id="wakeInfo" hidden></span></button></span><input type="checkbox" id="wakeGrab" class="tg"></label>
-            <div class="opt sub"><span>평일 시각</span><input type="time" id="wakeTime" class="num" value="19:00" step="60" aria-label="책을 찾기 시작하는 시각"></div>
+            <div class="opt sub wake-at"><span>평일 시각</span><div class="wake-list"><div id="wakeTimes"></div><button type="button" id="wakeAdd" class="pill sm wake-add" aria-label="시각 더하기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
             <span class="note warn" id="wakeWarn"></span>
           </div>
           <div class="srow one col"><label for="autoSubmit" class="opt"><span class="opt-t"><span>끝나면 자동 제출</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>마지막 쪽까지 끝나면 8분쯤(7~9분) 기다린 뒤 &quot;제출하기&quot;까지 눌러요. 제출하면 되돌릴 수 없어요. 이 기기에서만 켜져요.</span></button></span><input type="checkbox" id="autoSubmit" class="tg"></label></div>
@@ -319,6 +319,16 @@
       <h2 id="askTitle"></h2>
       <p id="askBody" class="pre"></p>
       <div class="ask-btns"><button type="submit" value="cancel" id="askCancel" class="pill" autofocus>취소</button><button type="submit" value="ok" id="askOk" class="pill"></button></div>
+    </form>
+  </dialog>
+
+  <!-- 시각 고르기: 위아래로 돌리는 룰렛 (lib/wheel.js) -->
+  <dialog id="timeDlg" class="ask time-dlg" aria-labelledby="timeTitle">
+    <form method="dialog" class="ask-in">
+      <h2 id="timeTitle"></h2>
+      <div class="wheels"><span class="wh-l">시간</span><span></span><span class="wh-l">분</span>
+        <div id="whHour" class="wheel" aria-label="시간"></div><b aria-hidden="true">:</b><div id="whMin" class="wheel" aria-label="분"></div></div>
+      <div class="ask-btns"><button type="submit" value="cancel" class="pill">취소</button><button type="submit" value="ok" id="timeOk" class="pill white">확인</button></div>
     </form>
   </dialog>
 

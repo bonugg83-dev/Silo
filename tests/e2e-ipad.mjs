@@ -186,7 +186,12 @@ assert.ok(!(await panel.isChecked('#autoSubmit')));
 assert.ok(await panel.isVisible('#wakeGrab'), '아이패드에도 정한 시각에 책 찾기 칸이 보임');
 assert.match(await panel.textContent('#wakeRow'), /정한 시각에 책 가져오기/);
 const kNow = new Date(Date.now() + 9 * 3600 * 1000);
-await panel.fill('#wakeTime', kNow.toISOString().slice(11, 16));
+await panel.click('#wakeTimes .pill');
+for (const [id, v, n] of [['#whHour', kNow.getUTCHours(), 24], ['#whMin', kNow.getUTCMinutes(), 60]]) {
+  await panel.$eval(id, (el, [v, n]) => { el.scrollTop = (v + n) * el.firstElementChild.offsetHeight; }, [v, n]);
+  await panel.waitForFunction(([id, v]) => document.querySelector(id).getAttribute('aria-valuenow') === String(v), [id, v]);
+}
+await panel.click('#timeOk');
 await panel.click('#wakeGrab');
 await panel.waitForFunction(() => /Silo 창이 켜져 있으면 책을 가져올게요/.test(document.querySelector('#advancedMsg').textContent));
 if (kNow.getUTCDay() >= 1 && kNow.getUTCDay() <= 5) {

@@ -23,36 +23,18 @@ function rows(html) {
 }
 
 /**
- * 마이페이지 봉사실적 표에서 아직 끝나지 않은 책 [{title, result}].
- * 결과가 "작업중"이나 "완료요청"인 책이 있으면 새 책을 받을 수 없다 (마이픽의 쿨타임, 사용자 2026-12-15).
- * "완료"가 떠야 다음 책을 할 수 있다.
+ * 마이페이지 봉사실적 표 맨 위(가장 최근에 받은) 책 {title, result, waiting}. 책이 없으면 null.
+ * waiting: 결과가 "완료요청"(검수 대기)이나 "작업중"이라 아직 새 책을 받을 수 없음.
+ * "완료"로 바뀌어 봉사시간이 들어와야 다음 책을 할 수 있다 (사용자 2026-12-15, 2026-12-24).
  */
-export function unfinishedBooks(html) {
-  const out = [];
-  for (const tds of rows(html)) {
-    if (tds.length < 9) continue;
-    const result = cellText(tds[8]).replace(/\s+/g, '');
-    if (/작업중|완료요청/.test(result)) out.push({ title: cellText(tds[2]).split('\n')[0], result: result.replace(/\(.*$/, '') });
-  }
-  return out;
+export function latestBook(html) {
+  const tds = rows(html).find((r) => r.length >= 9);
+  if (!tds) return null;
+  const result = cellText(tds[8]).replace(/\s+/g, '').replace(/\(.*$/, '');
+  return { title: cellText(tds[2]).split('\n')[0], result, waiting: /작업중|완료요청/.test(result) };
 }
 
-/**
- * 마이페이지 봉사실적 표에서 등록일(10번째 칸)이 day('2026-12-15')인 책 [{title}].
- * 마이픽은 하루에 한 권: 그날 이미 받은 책이 있으면 "계속 진행"을 눌러도
- * "작업 요청 완료한 도서 입니다 (WP517)"가 뜬다 (사용자 2026-12-15).
- */
-export function booksStartedOn(html, day) {
-  const want = String(day).replace(/-/g, '.');
-  const out = [];
-  for (const tds of rows(html)) {
-    if (tds.length < 10) continue;
-    if (cellText(tds[9]).replace(/\s+/g, '') === want) out.push({ title: cellText(tds[2]).split('\n')[0] });
-  }
-  return out;
-}
-
-/** 마이픽이 "오늘은 더 못 받아요"라고 하는 알림 글인지 (WP517 "작업 요청 완료한 도서 입니다") */
+/** 마이픽이 새 책을 받아 주지 않을 때의 알림 글인지 (WP517 "작업 요청 완료한 도서 입니다") */
 export const isDoneTodayNotice = (text) => /작업\s*요청\s*완료한\s*도서|WP517/.test(String(text || ''));
 
 /** 마이페이지 봉사실적 표 → 피드백이 있는 책 [{idx, title, range, count}] */

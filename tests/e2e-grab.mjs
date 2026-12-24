@@ -13,10 +13,11 @@ import { fakeFirebase } from './fake-firebase.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const extPath = appForChrome();
+const SHOT = process.env.SHOT || '';
 const KEY = 'sk-ant-api03-TESTKEY_abcdefghijklmnopqrstuvwxyz1234';
 const userDataDir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'e2e-grab-'));
 const context = await chromium.launchPersistentContext(userDataDir, {
-  headless: true, channel: 'chromium',
+  headless: true, channel: 'chromium', deviceScaleFactor: SHOT ? 2 : 1,
   args: [`--disable-extensions-except=${extPath}`, `--load-extension=${extPath}`],
 });
 const fb = fakeFirebase({ premium: 'ACODE', basic: 'BCODE' });
@@ -33,7 +34,7 @@ const BOOKS = [
 let allZero = false; // 목록의 책이 모두 0% (막 올라온 때)
 let fiveLow = false; // 5시간 좋은 책(13)이 아직 3%: 3시간짜리(12)가 먼저 5%를 넘은 때
 let myResult = '완료요청'; // 마이페이지 맨 위 책의 결과: 완료요청이면 새 책을 못 받음
-let myDate = '2026.11.30'; // 그 책의 등록일: 오늘이면 하루 한 권이라 새 책을 못 받음
+let myDate = '2026.11.30'; // 그 책의 등록일
 let wp517 = false; // 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서" 알림창을 띄움
 const todayDot = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '.');
 const claims = [];
@@ -111,25 +112,22 @@ await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
 
-// 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 오늘은 끝
+// 가장 최근 책이 완료요청이면 목록도 안 보고 10분마다 다시 확인 (완료로 바뀌면 찾기 시작)
 await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
-await panel.waitForFunction(() => /완료요청이라 오늘은 새 책을 받을 수 없어요/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
+await panel.waitForFunction(() => /아직 완료요청이에요\. 완료되면 새 책을 찾을게요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
 assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄');
-assert.equal((await sess()).state, 'done', '오늘 찾기 끝');
-assert.ok(!(await panel.isVisible('#grabLine')));
+assert.equal((await sess()).state, 'active', '완료될 때까지 계속 확인');
 
-// 완료여도 오늘 등록한 책이 있으면(하루 한 권) 오늘은 끝
+// 완료면 오늘 이미 한 권 했어도 새 책을 찾음 (하루 두 권도 가능, 사용자 2026-12-24)
 myResult = '완료<br>(2026.12.15)';
 myDate = todayDot;
-await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
-await panel.waitForFunction(() => /오늘은 이미 「염승환의 ETF 완전 정복」을 받아서/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
-assert.deepEqual([claims, views], [[], []], '오늘 받은 책이 있으면 책을 안 봄');
-assert.equal((await sess()).state, 'done');
-myDate = '2026.11.30';
 
 // 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
 allZero = true;
 await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
+// 책을 보는 사이에 다음 정한 시각이 되면 앞 찾기는 버리고 처음부터 새로
+while (!views.length) await sleep(200);
+await panel.evaluate(() => window.__siloStartGrab());
 await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'active', '0%뿐이면 찾기는 계속');
 assert.deepEqual(claims, []);
@@ -147,7 +145,7 @@ assert.deepEqual(claims, [], '3시간짜리를 잡지 않음');
 assert.deepEqual(views, [], '한 번 읽은 제한시간은 다시 열지 않음');
 fiveLow = false;
 
-// 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서"를 띄우면 10분 뒤 다시가 아니라 오늘은 끝
+// 계속 진행 뒤 새 창이 WP517 "작업 요청 완료한 도서"를 띄우면 10분 뒤 다시가 아니라 이번 찾기는 끝
 allZero = false;
 wp517 = true;
 context.on('page', (p) => p.on('dialog', async (d) => {
@@ -156,7 +154,7 @@ context.on('page', (p) => p.on('dialog', async (d) => {
   await panel.evaluate((t) => chrome.storage.local.set({ __testDialog: { text: t, at: Date.now() } }), text); // 태블릿의 onJsAlert 흉내
 }));
 await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
-await panel.waitForFunction(() => /작업 요청 완료한 도서.*책 찾기를 마쳤어요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
+await panel.waitForFunction(() => /작업 요청 완료한 도서.*다음 정한 시각에 다시 찾을게요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'done', 'WP517 이면 오늘 찾기 끝');
 assert.ok(!/10분 뒤 다시/.test(await panel.textContent('#progress')));
 for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
@@ -197,26 +195,104 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.equal(await panel.inputValue('#wakeTime'), '19:00', '기본 19시');
-await panel.fill('#wakeTime', '17:30');
+const times = () => panel.$$eval('#wakeTimes .pill', (bs) => bs.map((b) => b.dataset.time));
+const spin = async (h, m) => { // 룰렛을 그 숫자까지 돌림 (보이는 다음 숫자로 조금씩이 아니라 한 번에 밀기)
+  await panel.waitForFunction(() => document.querySelector('#timeDlg').open);
+  for (const [id, v, n] of [['#whHour', h, 24], ['#whMin', m, 60]]) {
+    await panel.$eval(id, (el, [v, n]) => { el.scrollTop = (v + n) * el.firstElementChild.offsetHeight; }, [v, n]);
+    await panel.waitForFunction(([id, v]) => document.querySelector(id).getAttribute('aria-valuenow') === String(v), [id, v]);
+  }
+  await sleep(400); // 멈춘 뒤 가운데 벌로 옮겨도 숫자는 그대로
+};
+assert.deepEqual(await times(), ['19:00'], '기본 19시');
+await panel.click('#wakeTimes .pill');
+await spin(13, 0);
+assert.equal(await panel.textContent('#timeTitle'), '오후 1:00');
+if (SHOT) await panel.screenshot({ path: path.join(SHOT, 'time-wheel.png') });
+await panel.click('#timeOk');
+await panel.waitForFunction(() => document.querySelector('#wakeTimes .pill').dataset.time === '13:00');
 await panel.click('#wakeGrab');
-await panel.waitForFunction(() => /평일 17:30에 Silo를 켜서/.test(document.querySelector('#advancedMsg').textContent));
+await panel.waitForFunction(() => /평일 오후 1:00에 Silo를 켜서/.test(document.querySelector('#advancedMsg').textContent));
 let w = await panel.evaluate(() => chrome.storage.local.get(['__testWake', 'wakeGrab']));
-assert.deepEqual([w.__testWake.on, w.__testWake.hour, w.__testWake.minute], [true, 17, 30], '고른 시각으로 알람');
-await panel.fill('#wakeTime', '18:05');
-await panel.dispatchEvent('#wakeTime', 'change');
-await panel.waitForFunction(() => /18:05에 켜도록 바꿨어요/.test(document.querySelector('#advancedMsg').textContent));
-assert.deepEqual(await panel.evaluate(() => chrome.storage.local.get('__testWake').then((r) => [r.__testWake.hour, r.__testWake.minute])), [18, 5], '켜 둔 채 시각만 바꿈');
+assert.deepEqual(w.__testWake, { on: true, times: [{ hour: 13, minute: 0 }] }, '고른 시각으로 알람');
+// + 로 시각 더하기
+await panel.click('#wakeAdd');
+await spin(18, 5);
+await panel.keyboard.press('Escape');
+assert.deepEqual(await times(), ['13:00'], '취소하면 그대로');
+await panel.click('#wakeAdd');
+await spin(18, 5);
+await panel.focus('#whMin');
+await panel.keyboard.press('ArrowUp');
+await panel.waitForFunction(() => document.querySelector('#timeTitle').textContent === '오후 6:04');
+await panel.click('#timeOk');
+await panel.waitForFunction(() => /오후 1:00, 오후 6:04에 켜도록 바꿨어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.deepEqual(await times(), ['13:00', '18:04']);
+if (SHOT) { await sleep(400); await panel.screenshot({ path: path.join(SHOT, 'time-list.png') }); }
+assert.deepEqual(await panel.evaluate(() => chrome.storage.local.get('__testWake').then((r) => r.__testWake)), { on: true, times: [{ hour: 13, minute: 0 }, { hour: 18, minute: 4 }] });
+// 지우기: 하나 남으면 지우기 버튼이 없음
+await panel.click('[aria-label="오후 1:00 지우기"]');
+await panel.waitForFunction(() => document.querySelectorAll('#wakeTimes .pill').length === 1);
+assert.deepEqual([await times(), await panel.locator('.wake-del').count()], [['18:04'], 0]);
 assert.equal(w.wakeGrab.account, 'grabber');
 
 // 알람으로 켜짐: 로그인이 풀려 있어도 저장한 계정으로 로그인하고 책 가져오기를 켬
-// (다음 날처럼: 오늘 찾기 기록을 지움. 앞에서 가져온 책의 편집 화면이 아직 열려 있어 10분 뒤 다시 보게 됨)
+// (다음 날처럼: 오늘 찾기 기록을 지움. 앞에서 가져온 책이 검수 대기라 완료되기를 기다림)
 await panel.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith('grabSess:')))));
+myResult = '완료요청';
 await panel.evaluate(() => Promise.all([chrome.storage.session.clear(), chrome.storage.local.set({ __testWakeLaunched: true })]));
 await panel.reload();
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
-await panel.waitForFunction(() => /책 찾는 중 · 편집 화면이 열려 있어 10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
+await panel.waitForFunction(() => /책 찾는 중 · .*아직 완료요청이에요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
 assert.equal((await sess())?.state, 'active', '알람으로 켜지면 그날 찾기를 시작함');
+
+// 찾기가 남아 있을 때 (사용자 2026-12-24: 껐는데도 다시 켜면 책을 다시 찾음)
+const openCheck = async () => {
+  await panel.click('#btnOpenSettings');
+  await panel.waitForTimeout(500);
+  await panel.click('.set-tab[data-tab="setCheck"]');
+};
+const reopen = async () => {
+  await panel.evaluate(() => chrome.storage.local.remove('__testWakeLaunched'));
+  await panel.reload();
+  await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
+};
+// 1) 직접 교정하기를 누르면 그날 찾기는 끝
+await reopen();
+await panel.waitForFunction(() => /책 찾는 중/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
+await panel.evaluate(() => window.__siloPaceReset());
+// 앞에서 앱이 시작한 교정을 새로고침으로 끊었으니, 그 창이 남긴 교정 잠금은 지움
+await panel.evaluate(() => chrome.storage.session.get(null).then((all) => chrome.storage.session.remove(Object.keys(all).filter((k) => /^runLock/i.test(k)))));
+await panel.click('#btnAnalyze');
+await panel.waitForFunction(() => document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 })
+  .catch(async (e) => { throw new Error(`교정이 시작되지 않음: ${await panel.textContent('#error')} | ${await panel.textContent('#progress')} | ${await panel.textContent('#askTitle')} | ${e.message}`); });
+await panel.waitForFunction(() => document.querySelector('#grabLine').classList.contains('hidden'), null, { timeout: 10000 });
+assert.equal((await sess()).state, 'done', '직접 교정을 시작하면 오늘 찾기 끝');
+// 2) 정한 시각에 켜기를 끄면 돌던 찾기도 멈추고, 편집 화면을 닫고 다시 켜도 찾지 않음
+await panel.evaluate(() => chrome.storage.local.get(null).then((all) => {
+  const k = Object.keys(all).find((x) => x.startsWith('grabSess:'));
+  return chrome.storage.local.set({ [k]: { ...all[k], state: 'active' } });
+}));
+await reopen();
+await panel.waitForFunction(() => /책 찾는 중/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
+await openCheck();
+assert.equal(await panel.isChecked('#wakeGrab'), true);
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /켜기를 껐어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.equal(await sess(), null, '끄면 찾기 기록도 지움');
+claims.length = 0;
+views.length = 0;
+myResult = '완료<br>(2026.12.15)';
+await reopen();
+await sleep(12000);
+assert.deepEqual([claims, views, await panel.isVisible('#grabLine')], [[], [], false], '끈 뒤 다시 켜도 찾지 않음');
+// 3) 검수가 완료로 바뀌면, 지난 책의 편집 화면이 열려 있어도 새 책을 찾아 가져옴
+assert.equal(context.pages().filter((p) => /make_book/.test(p.url())).length, 1);
+await openCheck();
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
+await panel.waitForFunction(() => /가져왔어요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
+assert.deepEqual(claims, ['13'], '완료로 바뀌면 새 책을 가져옴');
+assert.equal(context.pages().filter((p) => /make_book/.test(p.url())).length, 1, '지난 편집 화면은 목록으로 돌려놓음');
 
 // 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
 const notes = await panel.evaluate(async () => {

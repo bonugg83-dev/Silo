@@ -283,7 +283,6 @@ body.review-open { overflow: hidden; }
 .cost-total b { color: var(--fg); font-weight: 600; }
 select.sm { height: var(--h-sm); padding: 0 8px; font-size: var(--fs-sm); }
 input.num { width: 64px; height: var(--h-sm); padding: 0 8px; font-size: var(--fs-sm); }
-input[type=time].num { width: 124px; }
 input.num.wide { width: 92px; }
 #paceBox { margin-top: -12px; }
 #paceBox.open { margin-top: -4px; }
@@ -522,3 +521,23 @@ body.settings-open #settings .set-dlg, body.patchNotes-open #patchNotes .set-dlg
 .tip { position: fixed; z-index: 9; width: max-content; max-width: min(300px, calc(100vw - 24px)); padding: 12px 14px; border-radius: var(--r-m); background: #f1f1f1; color: #0b0b0b; font-size: var(--fs-sm); line-height: 1.6; box-shadow: 0 8px 24px rgba(0,0,0,.5); animation: swap var(--fast) ease-out; }
 @media (pointer: coarse) { .info { width: 44px; height: 44px; margin: -12px 0; } .info svg { width: 20px; height: 20px; } }
 @media (prefers-reduced-motion: reduce) { .tip { animation: none; } }
+
+/* 책 찾는 시각 목록과 시각 고르기 룰렛 */
+.opt.sub.wake-at { align-items: flex-start; margin-top: 6px; }
+.wake-at > span { padding-top: 7px; }
+.wake-list, #wakeTimes { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.wake-t { display: flex; align-items: center; gap: 2px; }
+.wake-t .pill { min-width: 104px; font-variant-numeric: tabular-nums; }
+.wake-add { min-width: 104px; }
+.wake-add svg, .wake-del svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.wake-del { width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; color: var(--muted); border-radius: 50%; }
+.wake-del:hover { color: var(--fg); }
+.time-dlg h2 { font-variant-numeric: tabular-nums; text-align: center; }
+.wheels { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
+.wh-l { color: var(--muted); font-size: var(--fs-sm); }
+.wheels b { font-size: 40px; line-height: 1; padding-bottom: 6px; }
+.wheel { width: 100%; height: 192px; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; border-radius: var(--r-m); cursor: ns-resize; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel::before, .wheel::after { content: ""; display: block; height: 64px; }
+.wheel span { display: grid; place-items: center; height: 64px; scroll-snap-align: center; font-size: 44px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--fg); opacity: .22; user-select: none; -webkit-user-select: none; }
+.wheel span.on { opacity: 1; }

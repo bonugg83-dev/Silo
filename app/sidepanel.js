@@ -21,10 +21,12 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, latestBook, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
+import { MAX_TIMES, wakeTimes, nextTime, timeText, timeLabel, dueWake } from './lib/waketimes.js';
+import { makeWheel } from './lib/wheel.js';
 import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
@@ -2710,6 +2712,7 @@ async function startRun() {
   await beat();
   const beatTimer = setInterval(() => { beat(); touch(); }, 20000);
   running = true;
+  if (!grab.starting) endGrab('직접 교정을 시작했어요').catch(() => {}); // 사용자가 직접 시작했으면 남은 찾기를 끝냄
   stopReq = false;
   setError('');
   setProgress('');
@@ -2751,6 +2754,7 @@ async function startRun() {
     updateEmphasis();
     setBusy(false);
     paintPaceLock(); // 수동 모드: 바로 간격 표시
+    holdGrab().catch(() => {}); // 교정하는 사이 정한 시각이 되어 찾기가 시작됐으면 이어서 붙잡음
     refreshStatus();
   }
 }
@@ -3505,9 +3509,11 @@ $('btnFeedback').addEventListener('click', async () => {
 // ---------- 책 자동 가져오기 ----------
 // 정해진 시각에만 찾는다: 태블릿은 알람이 앱을 켤 때, 그 밖의 기기는 그 시각에 창이 켜져 있을 때 ("지금 한 번 찾기"는 0.5.24에서 없앰).
 // 한 번 찾기 = 그날의 "찾기"(이 기기·이 계정, local grabSess:<계정 id> = {day, state, why}):
-//   마이페이지에 작업중·완료요청인 책이 있음 → 새 책을 못 받으니 오늘은 끝
-//   책을 가져옴 → 오늘은 끝
-//   가져올 책이 없음(다 0% 등)·실패·편집 화면이 열려 있음 → 10분 뒤 다시 (그날 안에서만)
+//   가장 최근 책이 아직 완료요청(검수 대기)·작업중 → 10분마다 다시 확인, 완료로 바뀌면 책을 찾음 (사용자 2026-12-24)
+//   책을 가져옴 → 끝
+//   찾는 중에 사용자가 직접 교정을 시작함 → 끝. 정한 시각에 찾기를 끔 → 찾기 기록을 지움 (사용자 2026-12-24)
+//   가져올 책이 없음(다 0% 등)·실패 → 10분 뒤 다시 (그날 안에서만)
+// 끝난 뒤에도, 찾는 중이어도, 다음 정한 시각이 되면 처음부터 새로 시작한다 (시각은 여러 개, 하루 두 권도 가능. 사용자 2026-12-24).
 // 그 밖에 앱을 켤 때(예: 교정을 끝내고 21시에 켬)는 찾지 않는다. 날이 바뀌면 찾기도 끝.
 // 찾을 때는 마이픽 창을 입력자원봉사 목록으로 옮겨 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
 // 상세 창 → 제작 참여하기 → 확인 창 계속 진행을 누른다. 편집 화면이 열리면 성공.
@@ -3525,13 +3531,27 @@ async function setGrabSess(state, why = '') {
 /** 오늘의 찾기 시작 (정한 시각이 됐을 때) */
 window.__siloStartGrab = () => startGrab(); // 테스트에서만
 async function startGrab() {
+  grab.round++; // 앞 시각의 찾기가 아직 돌고 있으면 그 결과는 버림
   await setGrabSess('active');
   grab.failed = {};
+  grab.line = ''; // 지난번 확인 글은 지움
   grabSchedule(3000);
+}
+/** 오늘의 찾기 끝 (사용자가 직접 교정을 시작함): 다시 켜도 이어서 찾지 않게 */
+async function endGrab(why) {
+  if ((await grabSess())?.state !== 'active') return;
+  await setGrabSess('done', why);
+  grabSchedule();
+}
+/** 정한 시각에 찾기를 끔: 이 기기에서 돌던 찾기도 모두 멈춤 (어느 계정 것이든) */
+async function cancelGrabs() {
+  const keys = Object.keys(await platform.storage.local.get(null)).filter((k) => k.startsWith('grabSess:'));
+  if (keys.length) await platform.storage.local.remove(keys);
+  grabSchedule();
 }
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false, held: false, round: 0, starting: false };
 function paintGrab(text) {
   if (text != null) grab.line = text;
   grabSess().then((g) => {
@@ -3540,22 +3560,42 @@ function paintGrab(text) {
     $('grabLine').textContent = on ? `책 찾는 중${grab.line ? ' · ' + grab.line : ''}` : '';
   }).catch(() => {});
 }
+/** 태블릿: 찾는 동안 앱을 내려 두거나 화면이 꺼져도 10분마다 볼 수 있게 붙잡아 둠. 교정 중이면 교정 쪽(startRun)이 맡음 */
+async function holdGrab() {
+  const on = (await grabSess())?.state === 'active';
+  if (running) { grab.held = false; return; }
+  if (on) {
+    grab.held = true;
+    await platform.run?.keep(true).catch(() => {});
+    platform.run?.note?.('책 찾는 중')?.catch?.(() => {});
+  } else if (grab.held) {
+    grab.held = false;
+    platform.run?.keep(false, '', false).catch(() => {});
+  }
+}
 async function grabSchedule(ms = GRAB_RETRY_MS) {
   clearTimeout(grab.timer);
   grab.timer = null;
   paintGrab();
+  await holdGrab();
   if ((await grabSess())?.state !== 'active') return;
   grab.timer = setTimeout(grabTick, ms);
 }
 async function grabTick() {
-  if (grab.busy || (await grabSess())?.state !== 'active') return;
+  if (grab.busy) return;
+  if ((await grabSess())?.state !== 'active') { paintGrab(); holdGrab(); return; } // 날이 바뀜
   grab.busy = true;
+  const round = grab.round;
   let out = 'retry';
   try { out = await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message} (${hhmm()}, 10분 뒤 다시)`); } finally { grab.busy = false; }
+  if ((await grabSess())?.state !== 'active') { grab.claimed = false; paintGrab(); holdGrab(); return; } // 보는 사이에 끄거나 직접 교정을 시작함
+  // 보는 사이에 다음 정한 시각이 되었으면 처음부터 새로 (책을 이미 가져왔으면 그 책을 교정)
+  if (round !== grab.round && !grab.claimed) { grabSchedule(3000); return; }
   if (out && out !== 'retry') {
     await setGrabSess('done', out);
     paintGrab();
-    if (grab.claimed) { grab.claimed = false; startAfterGrab().catch((e) => console.warn('가져온 책 교정 시작 실패', e)); }
+    // 교정을 시작할 때까지는 계속 붙잡아 두고, 시작하지 못했으면 놓음
+    if (grab.claimed) { grab.claimed = false; startAfterGrab().catch((e) => console.warn('가져온 책 교정 시작 실패', e)).finally(holdGrab); } else holdGrab();
     return;
   }
   grabSchedule(GRAB_RETRY_MS);
@@ -3580,7 +3620,8 @@ async function startAfterGrab() {
   updateEmphasis();
   setProgress(`${head} 교정을 시작해요.`);
   startRun.busy = true;
-  try { await startRun(); } finally { startRun.busy = false; }
+  grab.starting = true;
+  try { await startRun(); } finally { startRun.busy = false; grab.starting = false; }
 }
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 const humanNap = (lo, hi) => nap(lo + Math.random() * (hi - lo)); // 책 가져오기: 사람 손 빠르기
@@ -3614,33 +3655,30 @@ async function waitClaimResult(ms, since) {
   }
   return said() ? 'doneToday' : false;
 }
-function doneToday(what) {
-  const why = `${what}: 마이픽이 "작업 요청 완료한 도서"라고 해요. 오늘은 이미 책을 받아서 더 받을 수 없어요`;
-  setProgress(`${why}. 책 찾기를 마쳤어요.`);
+function refusedNow(what) {
+  const why = `${what}: 마이픽이 "작업 요청 완료한 도서"라며 받아 주지 않았어요`;
+  setProgress(`${why}. 이번 찾기는 마치고 다음 정한 시각에 다시 찾을게요.`);
   return why;
 }
-/** 한 번 보기 → 'retry'(10분 뒤 다시) 또는 오늘 끝난 이유 */
+/** 한 번 보기 → 'retry'(10분 뒤 다시) 또는 이번 찾기가 끝난 이유 */
 async function grabOnce() {
   if (running) { paintGrab(`교정 중이라 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
-  if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab(`편집 화면이 열려 있어 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
-  const t = await mypickSiteTab();
+  const editors = (await platform.tabs.query({})).filter((x) => isEditorUrl(x.url));
+  const t = (await mypickSiteTab()) || editors[0];
   if (!t) { paintGrab(`마이픽 창이 없어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
-  // 마이페이지에 작업중·완료요청인 책이 있으면 새 책을 받을 수 없음 (완료가 떠야 다음 책): 목록을 보지 않고 쉼
   const my = await runInPageNow(t.id, pageMyBooks).catch(() => null);
-  if (my && !my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
-  const busy = my ? unfinishedBooks(my.html) : [];
-  if (busy.length) {
-    const why = `「${busy[0].title}」이 ${busy[0].result}이라 오늘은 새 책을 받을 수 없어요`;
-    setProgress(`${why}. 책 찾기를 마쳤어요.`);
-    return why;
+  // 못 읽으면 이미 받은 책이 있는지 모르니 새 책을 잡지 않음
+  if (!my) { paintGrab(`마이페이지를 읽지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  if (!my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  // 가장 최근 책이 "완료"가 되어야 새 책을 받을 수 있음: 완료요청(검수 대기)·작업중이면 10분마다 다시 확인
+  const last = latestBook(my.html);
+  if (last?.waiting) {
+    paintGrab(`「${last.title}」이 아직 ${last.result}이에요. 완료되면 새 책을 찾을게요 (${hhmm()} 확인, 10분 뒤 다시)`);
+    return 'retry';
   }
-  // 하루 한 권: 오늘 등록한 책이 이미 있으면 "계속 진행"을 눌러도 WP517 "작업 요청 완료한 도서"가 뜸
-  const todays = my ? booksStartedOn(my.html, kstDay()) : [];
-  if (todays.length) {
-    const why = `오늘은 이미 「${todays[0].title}」을 받아서 새 책을 받을 수 없어요`;
-    setProgress(`${why}. 책 찾기를 마쳤어요.`);
-    return why;
-  }
+  if (running || (await grabSess())?.state !== 'active') return 'retry';
+  // 이미 완료된 책의 편집 화면이 남아 있으면 목록으로 돌려놓음 (새로 열린 편집 화면과 헷갈리지 않게)
+  for (const e of editors) if (e.id !== t.id) await runInPageNow(e.id, pageOpenUrl, [MYPICK_LIST_URL]).catch(() => {});
   const loaded = waitTabComplete(t.id, 20000);
   await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
   await loaded;
@@ -3667,16 +3705,16 @@ async function grabOnce() {
   const withH = books.map((b) => ({ ...b, hours: grab.limits[b.idx] ?? null }));
   const { pick, why } = decidePick(withH, { skip });
   if (!pick) { paintGrab(`${why} (${hhmm()} 확인, 10분 뒤 다시)`); return 'retry'; }
-  if (running) return 'retry';
   await humanNap(2000, 4000);
+  if (running || (await grabSess())?.state !== 'active') return 'retry'; // 그사이 끄거나 직접 교정을 시작함
   const what = explainPick(withH, pick);
   paintGrab(`${what} 참여하는 중…`);
   let c;
   try { c = await runInPageNow(t.id, pageClaimBook, [pick.idx]); } catch { c = { ok: true, step: 'nav' }; } // 쪽이 넘어가면 답이 끊김: 편집 화면으로 확인
-  if (!c?.ok && isDoneTodayNotice(c.refused)) return doneToday(what);
+  if (!c?.ok && isDoneTodayNotice(c.refused)) return refusedNow(what);
   if (!c?.ok) { grab.failed[pick.idx] = now; paintGrab(`${what}: ${c?.refused ? '마이픽: ' + c.refused : c?.error || '참여하지 못했어요'} (10분 뒤 다시)`); console.warn('책 가져오기 실패', c); return 'retry'; }
   const opened = await waitClaimResult(20000, now);
-  if (opened === 'doneToday') return doneToday(what);
+  if (opened === 'doneToday') return refusedNow(what);
   if (opened) {
     grab.claimed = true; // 오늘 찾기를 마친 뒤 교정하기까지 누름
     setProgress(`${what}을 가져왔어요 (${hhmm()}).`);
@@ -3694,37 +3732,82 @@ async function grabOnce() {
 // 알람으로 켜지면: 로그인이 풀려 있으면 그 계정으로 자동 로그인 → 그 계정의 책 가져오기를 켬.
 const WAKE_KEY = 'wakeGrab';
 // 앱을 스스로 켤 수 없는 기기(아이패드 웹 등, platform.wake 없음): Silo 창이 켜져 있으면 평일 정한 시각에 책 찾기를 시작 (사용자 2026-12-16).
-// local "webWake" = {on, hour, minute}, "webWakeDay" = 이미 시작한 날(한국 날짜). 정한 시각부터 1시간 안에만 시작
-// (그 뒤에 창을 켜도 찾지 않음: 그냥 앱을 켤 때는 찾지 않는다는 규칙 그대로). 20초마다 시각을 본다.
+// local "webWake" = {on, times}, "webWakeDay" = 마지막에 시작한 시각("2026-12-24 18:00"). 정한 시각부터 1시간 안에만 시작
+// (그 뒤에 창을 켜도 찾지 않음: 그냥 앱을 켤 때는 찾지 않는다는 규칙 그대로). 20초마다 시각을 본다 (lib/waketimes.js dueWake).
 const webWake = platform.wake ? null : (() => {
   const fns = [];
-  const get = async () => ({ on: false, hour: 19, minute: 0, ...((await platform.storage.local.get('webWake')).webWake || {}) });
+  const get = async () => ({ on: false, ...((await platform.storage.local.get('webWake')).webWake || {}) });
   const tick = async () => {
     const st = await get();
     if (!st.on) return;
-    const k = new Date(Date.now() + 9 * 3600 * 1000);
-    const day = k.getUTCDay();
-    const min = k.getUTCHours() * 60 + k.getUTCMinutes();
-    const at = st.hour * 60 + st.minute;
-    if (day < 1 || day > 5 || min < at || min >= at + 60) return;
-    const today = kstDay();
-    if ((await platform.storage.local.get('webWakeDay')).webWakeDay === today) return;
-    await platform.storage.local.set({ webWakeDay: today });
+    const tag = dueWake(wakeTimes(st), (await platform.storage.local.get('webWakeDay')).webWakeDay);
+    if (!tag) return;
+    await platform.storage.local.set({ webWakeDay: tag });
     for (const f of fns.slice()) f();
   };
   setInterval(() => { tick().catch(() => {}); }, 20000);
   return {
     get,
-    set: (o) => platform.storage.local.set({ webWake: { on: !!o?.on, hour: o?.hour ?? 19, minute: o?.minute ?? 0 } }),
+    set: (o) => platform.storage.local.set({ webWake: { on: !!o?.on, times: wakeTimes(o) } }),
     launched: async () => false,
     onWake: { addListener: (f) => fns.push(f) },
   };
 })();
 const wakeApi = platform.wake || webWake;
-/** 켜는 시각 칸 → {hour, minute} (비어 있으면 19:00) */
-function wakeTimeValue() {
-  const m = /^(\d{1,2}):(\d{2})/.exec($('wakeTime').value || '');
-  return m ? { hour: Math.min(23, Number(m[1])), minute: Math.min(59, Number(m[2])) } : { hour: 19, minute: 0 };
+let wakeAt = []; // 화면에 보이는 시각들 [{hour, minute}]
+const wakeAtText = () => wakeAt.map(timeLabel).join(', ');
+/** 시각 고르기 창 (룰렛) → {hour, minute}, 취소면 null */
+let wheels = null;
+function pickTime(t) {
+  const dlg = $('timeDlg');
+  const paint = () => { if (wheels) $('timeTitle').textContent = timeLabel({ hour: wheels.h.value, minute: wheels.m.value }); };
+  wheels ||= { h: makeWheel($('whHour'), 24, paint), m: makeWheel($('whMin'), 60, paint) };
+  dlg.returnValue = '';
+  return new Promise((res) => {
+    dlg.addEventListener('close', () => res(dlg.returnValue === 'ok' ? { hour: wheels.h.value, minute: wheels.m.value } : null), { once: true });
+    dlg.showModal();
+    wheels.h.set(t.hour);
+    wheels.m.set(t.minute);
+    $('whHour').focus({ preventScroll: true });
+  });
+}
+/** 시각 목록을 바꿔 저장 (꺼져 있어도 시각은 기억) */
+async function saveWakeTimes(times) {
+  const st = await wakeApi.get().catch(() => ({}));
+  wakeAt = wakeTimes({ times });
+  await wakeApi.set({ on: !!st.on, times: wakeAt });
+  if (st.on) msg('advancedMsg', `평일 ${wakeAtText()}에 ${webWake ? '찾도록' : '켜도록'} 바꿨어요.`);
+  await paintWake();
+}
+function paintWakeTimes() {
+  const box = $('wakeTimes');
+  box.textContent = '';
+  wakeAt.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'wake-t';
+    if (wakeAt.length > 1) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'wake-del';
+      del.setAttribute('aria-label', `${timeLabel(t)} 지우기`);
+      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      del.addEventListener('click', () => saveWakeTimes(wakeAt.filter((_, j) => j !== i)));
+      row.append(del);
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill sm';
+    b.dataset.time = timeText(t);
+    b.textContent = timeLabel(t);
+    b.setAttribute('aria-label', `${timeLabel(t)} 바꾸기`);
+    b.addEventListener('click', async () => {
+      const n = await pickTime(t);
+      if (n) saveWakeTimes(wakeAt.map((x, j) => (j === i ? n : x)));
+    });
+    row.append(b);
+    box.append(row);
+  });
+  $('wakeAdd').classList.toggle('hidden', wakeAt.length >= MAX_TIMES);
 }
 async function paintWake() {
   const w = wakeApi;
@@ -3732,12 +3815,11 @@ async function paintWake() {
   if (!w) return;
   const [st, { [WAKE_KEY]: info }] = await Promise.all([w.get().catch(() => ({})), platform.storage.local.get(WAKE_KEY)]);
   $('wakeGrab').checked = !!st.on;
-  if (document.activeElement !== $('wakeTime')) $('wakeTime').value = `${String(st.hour ?? 19).padStart(2, '0')}:${String(st.minute ?? 0).padStart(2, '0')}`;
+  wakeAt = wakeTimes(st);
+  paintWakeTimes();
   const mine = !info?.account || info.account === me()?.name;
-  const at = $('wakeTime').value;
-  $('wakeInfo').textContent = `${webWake
-    ? `평일 ${at}에 Silo 창이 켜져 있으면 책을 찾아 가져오고 교정까지 시작해요. 그 시각부터 1시간 안에 켜져 있어야 해요.`
-    : `평일 ${at}에 Silo가 켜져서 이 계정으로 로그인하고, 책을 찾아 가져와 교정까지 시작해요.`} 제한시간이 긴 책부터, 완성도 5~80%인 책만 골라요. 못 찾으면 10분마다 다시 봐요.`;
+  const at = wakeAtText();
+  $('wakeInfo').textContent = `평일 ${at}에 ${webWake ? '책을 찾기 시작해요. Silo 창이 켜져 있어야 해요.' : 'Silo가 켜져서 책을 찾아요.'} 최근 책의 검수가 끝나야 새 책을 받을 수 있어서, 그때까지 10분마다 확인해요.`;
   // 고쳐야 할 것이 있을 때만 화면에 바로 보임
   $('wakeWarn').textContent = !st.on ? ''
     : !mine ? `“${info.account}” 계정으로 켜 두었어요. 끄면 그 설정이 지워져요.`
@@ -3749,21 +3831,18 @@ if (wakeApi) {
     const on = $('wakeGrab').checked;
     if (on && !webWake && !findSaved(saved, me()?.name)) {
       $('wakeGrab').checked = false;
-      msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 19시에 켜질 때 그 정보로 로그인해요.');
+      msg('advancedMsg', '먼저 설정 → 계정에서 자동로그인을 켜 주세요. 정한 시각에 켜질 때 그 정보로 로그인해요.');
       return;
     }
-    await wakeApi.set({ on, ...wakeTimeValue() });
+    await wakeApi.set({ on, times: wakeAt });
     if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
-    else await platform.storage.local.remove(WAKE_KEY);
-    msg('advancedMsg', on ? (webWake ? `평일 ${$('wakeTime').value}에 Silo 창이 켜져 있으면 책을 가져올게요.` : `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.`) : '정한 시각에 켜기를 껐어요.');
+    else { await platform.storage.local.remove(WAKE_KEY); await cancelGrabs(); }
+    msg('advancedMsg', on ? (webWake ? `평일 ${wakeAtText()}에 Silo 창이 켜져 있으면 책을 가져올게요.` : `평일 ${wakeAtText()}에 Silo를 켜서 책을 가져올게요.`) : '정한 시각에 켜기를 껐어요.');
     paintWake();
   });
-  $('wakeTime').addEventListener('change', async () => {
-    const st = await wakeApi.get().catch(() => ({}));
-    if (!st.on) { paintWake(); return; }
-    await wakeApi.set({ on: true, ...wakeTimeValue() });
-    msg('advancedMsg', `평일 ${$('wakeTime').value}에 ${webWake ? '찾도록' : '켜도록'} 바꿨어요.`);
-    paintWake();
+  $('wakeAdd').addEventListener('click', async () => {
+    const n = await pickTime(nextTime(wakeAt));
+    if (n) saveWakeTimes([...wakeAt, n]);
   });
   const onWake = async () => {
     const { [WAKE_KEY]: info } = await platform.storage.local.get(WAKE_KEY);

@@ -98,7 +98,7 @@ class RunService : Service() {
             return Notification.Builder(ctx, CH_RUN)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle(if (note.isBlank()) "Silo 교정 중" else "Silo $note")
-                .setContentText("앱을 내려 둬도 계속 교정해요. 누르면 돌아가요.")
+                .setContentText("앱을 내려 둬도 계속해요. 누르면 돌아가요.")
                 .setContentIntent(openApp(ctx))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
