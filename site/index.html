@@ -17,6 +17,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
+<script>
+// 주소로 들어오면 언제나 맨 위부터. 브라우저가 기억한 #install 주소나 지난 스크롤 위치로 내려가지 않게, 화면을 그리기 전에 처리
+history.scrollRestoration = 'manual';
+if (location.hash === '#install') history.replaceState(null, '', location.pathname + location.search);
+</script>
 <style>
 :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 body { margin: 0; }
@@ -49,6 +54,7 @@ img { display: block; }
 .wrap { max-width: 1200px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .brand { width: 2.005em; height: 1.23em; display: block; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#install:focus { outline: none; }
 
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--h); padding: 0 16px; border-radius: 999px;
   background: var(--btn); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); text-decoration: none; font: 600 15px/1 var(--font-ui);
@@ -290,7 +296,7 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
   </div>
 </section>
 
-<section class="install" id="install">
+<section class="install" id="install" tabindex="-1">
   <div class="wrap">
     <h2 class="say"><b>설치는 한 번.</b> 업데이트는 그다음부터 알아서.</h2>
     <div class="install-grid">
@@ -375,6 +381,14 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
   $('chipIpad').onclick = function () { pick('ipad'); };
   $('ctaIpad').addEventListener('click', function () { pick('ipad'); });
   pick(os);
+  // 설치 칸으로 내려가되 주소에 #install 을 남기지 않음 (남으면 다음에 주소로 들어올 때 맨 아래부터 보임)
+  document.querySelectorAll('a[href="#install"]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      $('install').scrollIntoView();
+      $('install').focus({ preventScroll: true });
+    });
+  });
 
   // 최신 릴리스의 설치 파일로 바로 연결 (실패하면 릴리스 페이지로 감)
   fetch('https://api.github.com/repos/bonugg83-dev/Silo/releases/latest')
