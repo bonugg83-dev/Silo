@@ -119,8 +119,12 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 #work :is(input[type=text], textarea):focus { border-color: #9a9a9a; }
 #work #output { border: none; }
 
+/* 결과 칸이 남는 높이를 다 써서 아래에 빈 자리가 안 남음 (0.5.24) */
+#workMain { flex: 1; gap: 10px; }
+#workMain > .note:empty { display: none; }
+
 /* 결과 칸 */
-.box { background: var(--box); border-radius: var(--r-l); height: clamp(240px, 50vh, 720px); padding: 14px; line-height: 1.75; color: var(--fg); overflow-y: auto; position: relative; }
+.box { background: var(--box); border-radius: var(--r-l); flex: 1 0 clamp(240px, 50vh, 720px); padding: 14px; line-height: 1.75; color: var(--fg); overflow-y: auto; position: relative; }
 .box[data-state="empty"], .box[data-state="busy"] { display: grid; place-items: center; }
 .box .ph { color: var(--hint); } /* #666 → #8a8a8a: 명암비 2.97 → 4.94 */
 .box:not([data-state="empty"]) .ph { display: none; }
@@ -135,9 +139,9 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .output-view sup.mk { font-size: 11px; font-weight: 700; color: var(--danger); margin-left: 1px; line-height: 0; }
 .output-view sup.mk.warn { color: var(--warn); }
 /* 표시한 곳의 이유 (결과 칸 아래, 툴팁 대신) */
-.why { list-style: none; margin: -6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.why { list-style: none; margin: 0; padding: 8px 14px; display: flex; flex-direction: column; gap: 4px; background: #161616; border-radius: var(--r-m); }
 #result:not([data-state="done"]) + .why { display: none; }
-.why li { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-sm); color: var(--sub); background: #161616; border-radius: var(--r-m); padding: 8px 10px; }
+.why li { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-sm); color: var(--sub); }
 .why .k { flex: none; min-width: 16px; font-weight: 700; color: var(--danger); }
 .why li.warn .k { color: var(--warn); }
 .why b { color: var(--fg); font-weight: 600; }
@@ -150,9 +154,12 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
   clip-path: inset(100% 0 0 0); transition: clip-path .3s ease-in; pointer-events: none; }
 .copy.full .over { clip-path: inset(0 0 0 0); transition: clip-path .35s ease-out; }
 
-/* 목차 칩 */
-.chip { background: var(--btn); border-radius: var(--r-m); min-height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); box-shadow: inset 0 0 0 1px var(--border); transition: background var(--fast), color var(--fast), opacity var(--fast); }
-.chip[aria-pressed="true"] { background: #fff; color: #000; font-weight: 600; box-shadow: none; }
+/* 결과 아래 한 줄. 목차는 버튼 모양 없이 글자만, 펼치면 밑줄 */
+.under { flex-wrap: wrap; }
+.under-r { margin-left: auto; gap: 12px; }
+#tgToc { min-height: var(--h); padding: 0 4px; color: var(--sub); }
+#tgToc:hover { color: var(--fg); }
+#tgToc[aria-expanded="true"] { color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--danger-solid); color: #fff; font-size: var(--fs-xs); line-height: 20px; text-align: center; font-weight: 600; }
 
 /* 쪽 번호 칸: 숫자는 왼쪽, '쪽'은 오른쪽에 고정 */
@@ -166,7 +173,7 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .dot-lbl.warn { color: var(--warn); }
 
 /* 아래로 늘어나는 서랍 */
-.dw { overflow: hidden; height: 0; transition: height .35s var(--ease-out); margin-top: -14px; }
+.dw { overflow: hidden; height: 0; transition: height .35s var(--ease-out); margin-top: -10px; }
 .dw.open { margin-top: 0; }
 .drawer { background: #161616; border-radius: var(--r-m); padding: 10px 12px; font-size: var(--fs-sm); color: var(--sub); line-height: 1.7; display: flex; flex-direction: column; gap: 8px; }
 #tocText { width: 100%; min-height: 200px; font-size: var(--fs-sm); resize: vertical; }

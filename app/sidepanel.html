@@ -41,16 +41,12 @@
       <div id="liveWarn" class="note warn"></div>
       <div id="notes" class="note"></div>
 
-      <!-- 2층: 붙여넣기 -->
-      <div class="r">
+      <!-- 결과 아래 한 줄: 붙여넣기 · 확인함 / 목차(글자) · 쪽 번호 -->
+      <div class="r under">
         <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
         <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
-      </div>
-
-      <!-- 3층: 목차 · 쪽 번호 -->
-      <div class="r sb">
-        <button type="button" class="chip" id="tgToc" aria-pressed="false" aria-controls="tocPanel">목차</button>
-        <div class="r gap6">
+        <div class="r under-r">
+          <button type="button" id="tgToc" aria-expanded="false" aria-controls="tocPanel">목차</button>
           <span id="pageDot" class="dot-lbl hidden"><span class="dot" aria-hidden="true"></span><span id="pageDotTxt"></span></span>
           <label class="pg"><input type="text" id="pageNum" inputmode="numeric" aria-label="쪽 번호"><span>쪽</span></label>
           <input type="checkbox" id="nonePage" class="hidden">

@@ -2704,6 +2704,9 @@ function showToc(open) {
   const dw = $('dw');
   const from = dw.getBoundingClientRect().height;
   clearTimeout(showToc.timer);
+  // 결과 칸은 남는 높이를 다 쓰므로, 펼친 동안은 지금 높이로 묶어 줄어들지 않게 (화면이 아래로 늘어남)
+  const res = $('result');
+  if (open && !res.style.flex) res.style.flex = `0 0 ${res.getBoundingClientRect().height}px`;
   if (open) {
     $('tocPanel').classList.remove('hidden');
     dw.classList.add('open');
@@ -2713,14 +2716,15 @@ function showToc(open) {
   void dw.offsetWidth;
   dw.style.height = `${to}px`;
   showToc.timer = setTimeout(() => {
-    if (open) { dw.style.height = 'auto'; return; }
+    if (open) { dw.style.height = 'auto'; dw.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    res.style.flex = '';
     dw.classList.remove('open');
     $('tocPanel').classList.add('hidden');
   }, 360);
 }
 $('tgToc').addEventListener('click', () => {
-  const open = $('tgToc').getAttribute('aria-pressed') !== 'true';
-  $('tgToc').setAttribute('aria-pressed', String(open));
+  const open = $('tgToc').getAttribute('aria-expanded') !== 'true';
+  $('tgToc').setAttribute('aria-expanded', String(open));
   showToc(open);
 });
 $('pageNum').addEventListener('input', () => {
