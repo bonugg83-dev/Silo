@@ -1374,6 +1374,7 @@ function fillAiSelects() {
   s2.add(new Option('없음 (1순위만 씀)', ''));
   for (const m of MODELS.filter((x) => providerOf(x.id) !== settings.priority)) s2.add(new Option(m.label, m.id));
   s2.value = settings.fallback === false ? '' : settings[`${settings.second}Model`];
+  if (me()) paintNeedKey(me());
 }
 for (const id of ['ai1', 'ai2', 'legacyKey']) pickMenu($(id));
 // 고른 AI의 키가 없으면 그 자리에서 알림 (키 칸은 세부 설정 안에 있음). 교정할 AI가 하나도 없을 때만 빨강
@@ -1381,6 +1382,7 @@ const KEY_BOX = { claude: 'changeKeyBox', gemini: 'gKeyBox', gpt: 'oKeyBox' };
 let needKeyOf = '';
 function paintNeedKey(p) {
   const has = { claude: p.mask, gemini: p.gmask, gpt: p.omask };
+  for (const o of document.querySelectorAll('#ai1 option, #ai2 option')) o.dataset.note = o.value && !has[providerOf(o.value)] ? '키 없음' : '';
   const first = !has[settings.priority];
   needKeyOf = first ? settings.priority : settings.fallback !== false && !has[settings.second] ? settings.second : '';
   $('needKey').classList.toggle('hidden', !needKeyOf);
@@ -1505,8 +1507,19 @@ function setProgress(text) {
 }
 function setError(text) {
   $('error').classList.toggle('hidden', !text);
-  $('error').textContent = text || '';
+  placeError();
+  // 빈 칸 가운데에 뜰 때는 문장마다 한 줄
+  const inBox = $('result').contains($('error'));
+  $('error').textContent = inBox ? (text || '').replace(/([.!?]) /g, '$1\n') : text || '';
 }
+/** 오류 글 자리: 결과가 없으면 빈 칸 가운데(칸이 밀리지 않게), 있으면 칸 위 */
+function placeError() {
+  const inBox = $('result').dataset.state === 'empty';
+  if (inBox === $('result').contains($('error'))) return;
+  if (inBox) $('placeholder').after($('error'));
+  else $('progress').before($('error'));
+}
+new MutationObserver(placeError).observe($('result'), { attributes: true, attributeFilter: ['data-state'] });
 /** 교정 중이면 결과 칸 한 줄로, 아니면 작은 알림 줄로 */
 function status(text) {
   if (stepper.active) stepper.note(text);
@@ -2944,7 +2957,7 @@ function openTip(b) {
   const r = b.getBoundingClientRect();
   const w = tip.offsetWidth;
   const h = tip.offsetHeight;
-  tip.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - 28, innerWidth - w - 12))}px`;
+  tip.style.left = `${Math.max(24, Math.min(r.left + r.width / 2 - 28, innerWidth - w - 24))}px`;
   tip.style.top = `${r.bottom + 8 + h > innerHeight - 8 ? r.top - h - 8 : r.bottom + 8}px`;
 }
 document.addEventListener('click', (e) => {

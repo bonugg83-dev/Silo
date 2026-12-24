@@ -358,9 +358,9 @@
     <form method="dialog" class="ask-in" id="mypickForm">
       <h2 id="mypickTitle">마이픽 계정을 연결해 주세요</h2>
       <p id="mypickBody"></p>
-      <input type="text" id="mypickDlgId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="마이픽 아이디" aria-label="마이픽 아이디">
-      <input type="password" id="mypickDlgPw" autocomplete="off" placeholder="마이픽 비밀번호" aria-label="마이픽 비밀번호">
-      <input type="password" id="mypickDlgSiloPw" autocomplete="current-password" placeholder="Silo 비밀번호" aria-label="Silo 비밀번호">
+      <label class="fld">마이픽 아이디<input type="text" id="mypickDlgId" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="fld">마이픽 비밀번호<input type="password" id="mypickDlgPw" autocomplete="off"></label>
+      <label class="fld">Silo 비밀번호<input type="password" id="mypickDlgSiloPw" autocomplete="current-password"></label>
       <div id="mypickMsg" class="note" role="status"></div>
       <div class="ask-btns"><button type="button" id="mypickLater" class="pill">나중에</button><button type="submit" value="ok" id="mypickOk" class="pill white">연결하기</button></div>
     </form>

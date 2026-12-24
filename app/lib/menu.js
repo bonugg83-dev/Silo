@@ -64,7 +64,8 @@ function openMenu(select, btn, title) {
   const glow = el('span', 'menu-on');
   list.append(glow);
   const rows = [...select.options].map((o, i) => {
-    const { name, note } = splitLabel(o.textContent);
+    const { name, note: about } = splitLabel(o.textContent);
+    const note = o.dataset.note || about;
     const row = el('button', 'menu-row');
     row.type = 'button';
     row.setAttribute('role', 'option');
