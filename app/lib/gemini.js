@@ -27,6 +27,28 @@ export async function verifyGeminiKey(key) {
   return { ok: false, reason: j?.error?.message || `HTTP ${res.status}` };
 }
 
+/**
+ * 무료 키인지 유료(결제 연결) 키인지. 구글이 알려 주는 API가 없어서, 유료 키만 되는 3.1 Pro에 한 글자를 물어본다.
+ * 무료 키는 한도 0이라 바로 429(free_tier)로 막히고 (2026-12-01 시험), 유료 키는 답이 온다 (0.1원도 안 됨).
+ * @returns {Promise<'free'|'paid'|'unknown'>}
+ */
+export async function geminiTierOf(key) {
+  try {
+    const res = await fetch(`${ENDPOINT}/gemini-3.1-pro-preview:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: '1' }] }], generationConfig: { maxOutputTokens: 1 } }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.ok) return 'paid';
+    return res.status === 429 && isFreeTierError(await res.text()) ? 'free' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+/** 구글 한도 오류 글에 무료 등급 한도라고 적혀 있는지 (generate_content_free_tier_requests, ...FreeTier) */
+export const isFreeTierError = (text) => /free[_ -]?tier/i.test(text || '');
+
 function parseDataUrl(dataUrl, ErrorClass) {
   const m = /^data:([^;,]+);base64,(.*)$/.exec(dataUrl);
   if (!m) throw new ErrorClass('이미지 형식을 읽을 수 없어요.');
