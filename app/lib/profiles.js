@@ -81,6 +81,11 @@ export const bookKey = (pid, bookIdx) => `book:${pid}:${bookIdx}`;
 export const tocKey = (bookIdx) => `toc:${bookIdx}`;
 export const costKey = (pid, day = today()) => `cost:${pid}:${day}`;
 export const costPagesKey = (pid, day = today()) => `costpages:${pid}:${day}`;
+// 그중 Gemini 몫 (Claude 몫은 합계에서 뺀 것). 무료 키로 부른 것은 0원이라 쪽 수만 늘어난다
+export const geminiCostKey = (pid, day = today()) => `costg:${pid}:${day}`;
+export const geminiPagesKey = (pid, day = today()) => `costgpages:${pid}:${day}`;
+export const geminiMonthKey = (pid, month = thisMonth()) => `costgmonth:${pid}:${month}`;
+export const geminiTierKey = (pid) => `costgtier:${pid}:key`;
 export const costMonthKey = (pid, month = thisMonth()) => `costmonth:${pid}:${month}`;
 export const runLockKey = (pid) => `runlock:${pid}`;
 
@@ -109,7 +114,7 @@ export function legacyMigration(all, pid) {
 
 /** 이 프로필의 기록 키 (프로필을 지울 때) */
 export function profileDataKeys(all, pid) {
-  const re = new RegExp(`^(book|cost|costpages|costmonth):${pid}:`);
+  const re = new RegExp(`^(book|cost|costpages|costmonth|costg|costgpages|costgmonth|costgtier):${pid}:`);
   return Object.keys(all || {}).filter((k) => re.test(k));
 }
 

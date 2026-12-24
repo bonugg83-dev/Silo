@@ -208,7 +208,7 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       if (menc) await patch(s, '', { menc }).catch((e) => console.warn('마이픽 비밀번호 온라인 저장 실패', e));
     },
     /** 비용 더하기: 여러 컴퓨터에서 동시에 더해도 안 섞이게 서버에서 더한다 */
-    async addCost(s, { usd = 0, pages = 0, day }) {
+    async addCost(s, { usd = 0, pages = 0, gusd = 0, gpages = 0, day }) {
       await fresh(s);
       const month = day.slice(0, 7);
       const dd = day.slice(8, 10);
@@ -217,10 +217,13 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       const t = [];
       if (usd) t.push(inc('usd', usd), inc(`u${dd}`, usd));
       if (pages) t.push(inc(`p${dd}`, pages));
+      // 그중 Gemini 몫
+      if (gusd) t.push(inc('gusd', gusd), inc(`g${dd}`, gusd));
+      if (gpages) t.push(inc(`q${dd}`, gpages));
       if (!t.length) return;
       await call(`${DOCS}:commit`, json('POST', { writes: [{ transform: { document: name, fieldTransforms: t } }] }, s.idToken));
     },
-    /** 한 달 비용 {usd, days: {dd: {usd, pages}}} */
+    /** 한 달 비용 {usd, gusd, days: {dd: {usd, pages, gusd, gpages}}} (gusd·gpages: 그중 Gemini) */
     async monthCost(s, month) {
       const d = await getDoc(s, `/cost/${month}`);
       return monthFromDoc(d);
@@ -287,12 +290,13 @@ async function sha256Hex(s) {
 function safeParse(t) { try { return JSON.parse(t); } catch { return null; } }
 
 export function monthFromDoc(d) {
-  const out = { usd: Number(d?.usd) || 0, days: {} };
+  const out = { usd: Number(d?.usd) || 0, gusd: Number(d?.gusd) || 0, days: {} };
+  const NAME = { u: 'usd', p: 'pages', g: 'gusd', q: 'gpages' };
   for (const [k, v] of Object.entries(d || {})) {
-    const m = /^([up])(\d\d)$/.exec(k);
+    const m = /^([upgq])(\d\d)$/.exec(k);
     if (!m) continue;
-    const day = (out.days[m[2]] ||= { usd: 0, pages: 0 });
-    day[m[1] === 'u' ? 'usd' : 'pages'] = Number(v) || 0;
+    const day = (out.days[m[2]] ||= { usd: 0, pages: 0, gusd: 0, gpages: 0 });
+    day[NAME[m[1]]] = Number(v) || 0;
   }
   return out;
 }
