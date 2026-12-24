@@ -497,6 +497,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 #saveSiloPwFld { padding: 0 0 14px; }
 #deleteBox .sline { justify-content: space-between; padding-bottom: 14px; }
 .err-line { color: var(--danger); font-size: var(--fs-sm); }
+.adv, .err-line { scroll-margin-bottom: 16px; } /* 펼친 칸과 오류 글이 창 바닥에 붙지 않게 */
 .err-line:empty { display: none; }
 .srow.edit input[aria-invalid], #saveSiloPw[aria-invalid] { border-color: var(--danger); }
 /* 고른 AI의 키가 없을 때 */
