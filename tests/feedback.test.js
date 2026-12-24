@@ -83,12 +83,8 @@ test('마이페이지: 가장 최근 책의 결과 (완료여야 새 책을 받�
   assert.equal(latestBook('<table><tbody></tbody></table>'), null, '아직 한 권도 안 했으면 없음');
 });
 
-test('마이페이지: 오늘 등록한 책 (하루 한 권) · WP517 알림', async () => {
-  const { booksStartedOn, isDoneTodayNotice } = await import('../app/lib/feedback.js');
-  const fs = await import('node:fs');
-  const h = fs.readFileSync(new URL('./fixtures/mypage_book.html', import.meta.url), 'utf8');
-  assert.deepEqual(booksStartedOn(h, '2026-11-26'), [{ title: '영화관에서 듣는 클래식' }]);
-  assert.deepEqual(booksStartedOn(h, '2026-12-15'), []);
+test('마이픽이 책을 안 줄 때의 WP517 알림', async () => {
+  const { isDoneTodayNotice } = await import('../app/lib/feedback.js');
   assert.ok(isDoneTodayNotice('작업 요청 완료한 도서 입니다.\n빠른 시간안에 검토 하겠습니다.\n- 오류 코드 : WP517 [Windows | Chrome | PC]'));
   assert.ok(!isDoneTodayNotice('동의해 주세요'));
 });

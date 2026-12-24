@@ -14,7 +14,7 @@ import android.util.Log
 import java.util.Calendar
 
 /**
- * 평일 정해진 시각(기본 19:00)에 Silo 켜기 (책 자동 가져오기).
+ * 평일 정해진 시각(기본 19:00, 여러 개 가능)에 Silo 켜기 (책 자동 가져오기).
  * 패널 설정 → 작업 → "평일 19시에 Silo 켜기"를 켜면 platform.wake.set 으로 여기에 맡긴다.
  * 알람은 알람 시계 알람(setAlarmClock)이라 절전 중에도 제시간에 울리고, 울리면 MainActivity 를 EXTRA_WAKE 로 연다.
  * MainActivity 는 화면을 켜고(잠금 화면 위에도) 패널에 'wake'를 알리고, 다음 평일 알람을 다시 건다.
@@ -28,11 +28,23 @@ object WakeAlarm {
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun isOn(ctx: Context) = prefs(ctx).getBoolean("on", false)
-    fun hour(ctx: Context) = prefs(ctx).getInt("hour", 19)
-    fun minute(ctx: Context) = prefs(ctx).getInt("minute", 0)
 
-    fun set(ctx: Context, on: Boolean, hour: Int, minute: Int) {
-        prefs(ctx).edit().putBoolean("on", on).putInt("hour", hour.coerceIn(0, 23)).putInt("minute", minute.coerceIn(0, 59)).apply()
+    /** 켜는 시각들 (시, 분). "times" 가 없으면 0.5.23까지 쓰던 한 시각(hour·minute) */
+    fun times(ctx: Context): List<Pair<Int, Int>> {
+        val p = prefs(ctx)
+        val list = (p.getString("times", "") ?: "").split(",").mapNotNull { s ->
+            val hm = s.split(":")
+            val h = hm.getOrNull(0)?.toIntOrNull()
+            val m = hm.getOrNull(1)?.toIntOrNull()
+            if (h != null && m != null && h in 0..23 && m in 0..59) h to m else null
+        }
+        return list.ifEmpty { listOf(p.getInt("hour", 19) to p.getInt("minute", 0)) }
+    }
+
+    fun set(ctx: Context, on: Boolean, times: List<Pair<Int, Int>>) {
+        val e = prefs(ctx).edit().putBoolean("on", on)
+        if (times.isNotEmpty()) e.putString("times", times.joinToString(",") { "${it.first}:${it.second}" })
+        e.apply()
         schedule(ctx)
     }
 
@@ -70,7 +82,9 @@ object WakeAlarm {
         am.cancel(pi)
         am.cancel(openPending(ctx)) // 0.5.12~0.5.13 에 건 예전 알람
         if (!isOn(ctx)) return
-        val at = nextAt(Calendar.getInstance(), hour(ctx), minute(ctx)).timeInMillis
+        // 가장 가까운 시각 하나만 건다. 울리면 WakeFire 가 그다음 것을 다시 건다
+        val now = Calendar.getInstance()
+        val at = times(ctx).minOf { (h, m) -> nextAt(now, h, m).timeInMillis }
         try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

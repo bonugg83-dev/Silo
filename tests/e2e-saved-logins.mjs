@@ -119,6 +119,7 @@ assert.equal(st.settings.pacing, false, '일반 계정도 기본은 쪽 넘김 �
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}도 일반 계정이 바꿈 (0.5.19)`);
 for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
 assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');
@@ -185,7 +186,7 @@ await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
 
 // 자동로그인 (예전 '이 기기에 저장', Silo 로그인만, 마이픽은 계정에 있음)
-assert.equal(await panel.textContent('#savedInfo'), '꺼짐');
+assert.equal(await panel.getAttribute('#autoLoginSw', 'aria-checked'), 'false');
 await panel.click('#autoLoginSw');
 await panel.fill('#saveSiloPw', 'nope');
 await panel.click('#btnSaveDeviceGo');
@@ -230,6 +231,50 @@ await panel.waitForSelector('#savedList:not(.hidden)');
 await panel.click('#savedItems .saved-go');
 await panel.waitForFunction(() => /저장한 비밀번호가 맞지 않아요/.test(document.querySelector('#gateMsg').textContent));
 assert.equal(await panel.inputValue('#loginId'), 'basic1', '아이디는 채워 둠');
+
+// 계정이 많으면(0.5.24): 창 높이는 그대로, 창 안에서만 위아래로. 드래그 바를 끌어도 움직임
+{
+  const keep = (await panel.evaluate(() => chrome.storage.local.get('__testVault'))).__testVault;
+  const names = ['김하늘', '박서준', '이도윤', '최지우', '정민서', '한예린', '오태양', '윤가람', '서은우'];
+  const setN = async (n) => {
+    const list = names.slice(0, n).map((name, i) => ({ id: `silo0${i + 1}`, name, color: i, pw: 'x', savedAt: 1, mypick: {} }));
+    await panel.evaluate((v) => chrome.storage.local.set({ __testVault: v }), JSON.stringify(list));
+    await panel.reload();
+    await panel.waitForFunction((k) => document.querySelectorAll('.saved-row').length === k, n);
+    await panel.waitForFunction(() => !document.body.classList.contains('splashing'), null, { timeout: 8000 }).catch(() => {});
+  };
+  const shot = async (name) => { if (process.env.SHOTS) { await panel.waitForTimeout(400); await panel.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }); } };
+  const m = () => panel.evaluate(() => {
+    const it = document.querySelector('#savedItems');
+    const gate = document.querySelector('#gate');
+    return { h: it.clientHeight, top: it.scrollTop, max: it.scrollHeight - it.clientHeight, bar: !document.querySelector('#savedBar').hidden, page: gate.scrollHeight - gate.clientHeight };
+  });
+  await panel.setViewportSize({ width: 1152, height: 720 });
+  await setN(3);
+  assert.equal((await m()).bar, false, '적으면 드래그 바 없음');
+  await shot('list-3');
+  await setN(9);
+  let s = await m();
+  assert.ok(s.bar && s.max > 0 && s.page <= 0, `창 안에서만 움직이고 로그인 화면은 안 늘어남 ${JSON.stringify(s)}`);
+  await shot('list-9');
+  const b = await panel.locator('#savedBar span').boundingBox();
+  await panel.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await panel.mouse.down();
+  await panel.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 400, { steps: 5 });
+  await panel.mouse.up();
+  s = await m();
+  assert.ok(s.top >= s.max - 1, '드래그 바를 끝까지 끌면 맨 아래');
+  assert.ok(!(await panel.evaluate(() => document.querySelector('#savedWin').classList.contains('more'))));
+  await shot('list-9-end');
+  await panel.setViewportSize({ width: 420, height: 860 });
+  await panel.evaluate(() => { document.querySelector('#savedItems').scrollTop = 0; });
+  assert.ok((await m()).bar && (await m()).h <= 238, '좁은 화면에서는 더 낮게');
+  await shot('list-9-narrow');
+  await panel.setViewportSize({ width: 1280, height: 820 });
+  await panel.evaluate((v) => chrome.storage.local.set({ __testVault: v }), keep);
+  await panel.reload();
+  await panel.waitForFunction(() => document.querySelectorAll('.saved-row').length === 1);
+}
 
 // 목록에서 지우기 (누구나)
 await panel.click('#savedItems .saved-del');
