@@ -225,6 +225,24 @@ await panel.waitForTimeout(500);
 assert.equal(await panel.textContent('#claudeKeyState'), '없음');
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.click('.fold[data-fold="moreBox"]'); // 키는 세부 설정 안에
+// 낮은 창: 칸을 펼치거나 틀리면 저장 버튼과 빨간 글이 창 안에 보임
+const wasView = panel.viewportSize();
+await panel.setViewportSize({ width: 420, height: 520 });
+const seen = (sel) => panel.waitForFunction((q) => {
+  const el = document.querySelector(q);
+  const r = el.getBoundingClientRect();
+  return r.height > 0 && [r.top + 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+}, sel, { timeout: 4000 });
+await panel.evaluate(() => { const b = document.querySelector('.fold[data-fold="changeKeyBox"]'); b.scrollIntoView({ block: 'end' }); b.click(); });
+await seen('#btnSaveKey');
+await panel.fill('#newKeyValue', 'nope');
+await panel.press('#changeKeyPw', 'Enter');
+await panel.waitForFunction(() => /키 형식이 아니에요/.test(document.querySelector('#settingsMsg').textContent));
+await seen('#settingsMsg');
+assert.ok(await panel.evaluate(() => document.querySelector('#newKeyValue').closest('.fld').nextElementSibling?.id === 'settingsMsg' && document.activeElement.id === 'newKeyValue'), '키 오류는 키 칸 바로 밑에, 초점도 키 칸으로');
+if (process.env.SHOT_ERR) { await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT_ERR }); }
+await panel.click('.fold[data-fold="changeKeyBox"]');
+if (wasView) await panel.setViewportSize(wasView);
 await panel.click('.fold[data-fold="gKeyBox"]');
 await panel.click('#btnDelGKey');
 await panel.waitForFunction(() => /하나는 있어야/.test(document.querySelector('#settingsMsg').textContent));

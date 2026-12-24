@@ -22,6 +22,7 @@ import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
 import { latestBook, isDoneTodayNotice } from './lib/mypage.js';
 import { pickMenu, CHECK } from './lib/menu.js';
+import { pressEffect } from './lib/press.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -1184,7 +1185,17 @@ function toggleBox(box, btn, on = !$(box).classList.contains('open')) {
   // 이 칸에 바로 있는 입력칸으로만 (안에 접혀 있는 다른 칸의 입력칸은 건너뜀)
   if (on) setTimeout(() => [...$(box).querySelectorAll('input:not([type=file]):not([type=checkbox])')].find((i) => i.closest('.adv') === $(box))?.focus(), 50);
 }
-for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListener('click', () => toggleBox(b.dataset.fold));
+for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListener('click', () => {
+  toggleBox(b.dataset.fold);
+  showBox(b.dataset.fold);
+});
+/** 펼친 칸이 화면 아래로 숨었으면 다 보일 만큼만 올림 (다 펼쳐진 뒤에 재고, 화면보다 긴 칸은 그대로 둠) */
+function showBox(box) {
+  setTimeout(() => {
+    const el = $(box);
+    if (el.classList.contains('open') && el.offsetHeight < innerHeight * .7) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, 380);
+}
 async function changeKey() {
   const p = me();
   const apiKey = $('newKeyValue').value.trim();
@@ -1487,8 +1498,12 @@ function fieldErr(box, text) {
   clearFieldErr();
   el.textContent = text;
   el.className = 'err-line';
-  $(box).querySelector('.adv-in').append(el);
-  $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])')?.setAttribute('aria-invalid', 'true');
+  const bad = $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])');
+  bad?.setAttribute('aria-invalid', 'true');
+  const keyFld = bad?.closest('.keyset > .fld:first-child');
+  if (keyFld) { keyFld.after(el); bad.focus({ preventScroll: true }); } // 키가 틀리면 비밀번호 칸 밑이 아니라 키 칸 바로 밑에
+  else $(box).querySelector('.adv-in').append(el);
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function clearFieldErr() {
   const el = $('settingsMsg');
@@ -2769,7 +2784,6 @@ async function startRun() {
 $('btnAnalyze').addEventListener('click', () => {
   if (stopReq) return; // 멈추는 중에는 더 눌러도 그대로
   if (!running && paceLocked()) return; // 쪽 넘김 간격(타이머) 동안은 수동·자동 모두 시작 못 함
-  pop($('btnAnalyze'));
   if (!running) {
     // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
     if (startRun.busy) return;
@@ -2788,17 +2802,8 @@ $('btnAuto').addEventListener('click', () => {
   updateEmphasis();
 });
 
-// 누르는 느낌 (0.15초)
-function pop(b) {
-  b.classList.remove('pop');
-  void b.offsetWidth;
-  b.classList.add('pop');
-}
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('.pill');
-  if (b && b.id !== 'btnAnalyze' && !b.disabled) pop(b);
-});
-document.addEventListener('animationend', (e) => { if (e.animationName === 'press') e.target.classList.remove('pop'); });
+// 누르면 닿은 곳에서 빛이 퍼짐
+pressEffect();
 
 // 붙여넣기: 흰 물이 차오르며 '성공', 잠깐 뒤 가라앉음
 let copyTimer;
@@ -3058,7 +3063,7 @@ $('photoFile').addEventListener('change', pickPhoto);
 $('nameInline').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNameInline(); });
 $('nameLater').addEventListener('click', () => $('nameDlg').close());
 $('toLogin').addEventListener('click', () => gateStep('login'));
-$('btnForgot').addEventListener('click', () => toggleBox('forgotBox'));
+$('btnForgot').addEventListener('click', () => { toggleBox('forgotBox'); showBox('forgotBox'); });
 $('legacyKey').addEventListener('change', () => $('newKeyFld').classList.toggle('hidden', !!$('legacyKey').value));
 // (안 쓰면 자동 로그아웃은 0.5.0에서 없앰: 이 기기에 저장한 계정 목록으로 바로 다시 들어옴)
 // 다른 창에서 로그아웃·로그인하면 이 창도 따라감 (교정 중인 창은 끝날 때까지 그대로)

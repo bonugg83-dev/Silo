@@ -63,9 +63,16 @@ select option { background: var(--panel); }
   position: relative; isolation: isolate; white-space: nowrap; overflow: visible;
   transition: transform var(--fast), background var(--fast), color var(--fast), width var(--fast) ease-in-out, opacity var(--fast); }
 .pill.sm { min-height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); }
-.pill:active:not(:disabled) { transform: scale(.97); }
-@keyframes press { 0% { transform: scale(1); } 40% { transform: scale(.97); } 100% { transform: scale(1); } }
-.pop { animation: press var(--fast) ease-out; }
+.pill:active:not(:disabled) { transform: scale(.98); }
+/* 누르면 닿은 곳에서 퍼지는 빛 (lib/press.js) */
+.rip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.rip i { position: absolute; border-radius: 50%; background: currentColor; opacity: .24; }
+.icon, .wake-del, .saved-go, .seg button { position: relative; }
+:is(.icon, .wake-del) .rip { border-radius: 50%; }
+:is(.menu-row, .saved-go, .rv-row) > .rip i { opacity: .1; }
+:is(#btnSheetBack, #btnSort) .rip { inset: 0 -12px; }
+.rv-row.done .rv-ok .rip { right: -12px; }
+.set-tab:active, #tgToc:active { opacity: .6; }
 .pill.white { background: #fff; color: #000; font-weight: 600; }
 .pill.danger-solid { background: var(--danger-solid); color: #fff; font-weight: 600; box-shadow: none; }
 .pill:disabled { opacity: .45; cursor: default; }
@@ -92,18 +99,22 @@ select option { background: var(--panel); }
 
 /* 자동모드 스위치 */
 .switch { display: flex; align-items: center; gap: 8px; color: var(--sub); padding: 0 4px; min-height: var(--h); }
-.track { width: 44px; height: 24px; border-radius: var(--r-pill); background: #3a3a3a; position: relative; transition: background var(--fast); flex: none; }
-.track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--sub); transition: transform var(--fast), background var(--fast); }
+.track { width: 44px; height: 24px; border-radius: var(--r-pill); background: #3a3a3a; position: relative; flex: none; }
+/* 켜면 알에서 흰색이 번져 칸을 채우고, 끄면 알로 모임 */
+:is(.track, input.tg)::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #e8e8e8; clip-path: circle(0 at 12px 50%); opacity: 0; transition: clip-path .32s cubic-bezier(.2, 0, 0, 1), opacity .2s; }
+:is(.switch[aria-checked="true"] .track, input.tg:checked)::before { clip-path: circle(46px at 32px 50%); opacity: 1; transition: clip-path .32s cubic-bezier(.2, 0, 0, 1); }
+/* 누르는 동안 알 둘레가 밝아짐 (칸 안에서만) */
+:is(.switch:active:not(:disabled) .track, input.tg:active, .opt:active:not(:has(.info:active)) input.tg)::after { box-shadow: 0 0 0 3px rgba(255, 255, 255, .3); }
+:is(.switch[aria-checked="true"]:active:not(:disabled) .track, input.tg:checked:active, .opt:active:not(:has(.info:active)) input.tg:checked)::after { box-shadow: 0 0 0 3px rgba(0, 0, 0, .25); }
+.track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--sub); transition: transform .25s cubic-bezier(.2, 0, 0, 1), background .06s, box-shadow var(--fast); } /* 끌 때 알 색이 먼저 바뀌어 빛에 묻히지 않게 */
 .switch[aria-checked="true"] { color: #fff; }
-.switch[aria-checked="true"] .track { background: #e8e8e8; }
-.switch[aria-checked="true"] .track::after { transform: translateX(20px); background: #121212; }
+.switch[aria-checked="true"] .track::after { transform: translateX(20px); background: #121212; transition: transform .25s cubic-bezier(.2, 0, 0, 1), background .2s, box-shadow var(--fast); }
 .switch:disabled { opacity: .45; cursor: default; }
 
 /* 상세 설정의 켜기/끄기 (같은 스위치 모양) */
-input.tg { appearance: none; -webkit-appearance: none; margin: 0; width: 44px; height: 24px; border-radius: var(--r-pill); background: #3a3a3a; position: relative; cursor: pointer; flex: none; transition: background var(--fast); }
-input.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--sub); transition: transform var(--fast), background var(--fast); }
-input.tg:checked { background: #e8e8e8; }
-input.tg:checked::after { transform: translateX(20px); background: #121212; }
+input.tg { appearance: none; -webkit-appearance: none; margin: 0; width: 44px; height: 24px; border-radius: var(--r-pill); background: #3a3a3a; position: relative; cursor: pointer; flex: none; }
+input.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--sub); transition: transform .25s cubic-bezier(.2, 0, 0, 1), background .06s, box-shadow var(--fast); } /* 끌 때 알 색이 먼저 바뀌어 빛에 묻히지 않게 */
+input.tg:checked::after { transform: translateX(20px); background: #121212; transition: transform .25s cubic-bezier(.2, 0, 0, 1), background .2s, box-shadow var(--fast); }
 
 /* 알림 */
 .alert { padding: 8px 12px; border-radius: var(--r-m); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); }
@@ -118,7 +129,7 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 #work .fix::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; z-index: -2; background: var(--border); }
 #work .fix.white:not(.on)::before { background: #fff; }
 #work .track { background: var(--btn); box-shadow: inset 0 0 0 1.5px var(--hint); }
-#work .switch[aria-checked="true"] .track { background: #e8e8e8; box-shadow: none; }
+#work .switch[aria-checked="true"] .track { box-shadow: none; }
 #work :is(input[type=text], textarea) { background: transparent; border-color: var(--border); }
 #work :is(input[type=text], textarea):focus { border-color: #9a9a9a; }
 #work :is(#output, #tocText) { border: none; border-radius: 0; }
@@ -166,7 +177,7 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .under { flex-wrap: wrap; }
 .under-r { margin-left: auto; gap: 12px; }
 #tgToc { min-height: var(--h); padding: 0 4px; color: var(--sub); }
-#tgToc:hover { color: var(--fg); }
+@media (hover: hover) { #tgToc:hover { color: var(--fg); } }
 #tgToc[aria-expanded="true"] { color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--danger-solid); color: #fff; font-size: var(--fs-xs); line-height: 20px; text-align: center; font-weight: 600; }
 
@@ -189,7 +200,8 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 /* 검수 버튼 (교정이 끝나면 칩 줄 아래에 길게) */
 .review-bar { width: 100%; min-height: 44px; padding: 0 16px; border-radius: var(--r-m); background: #fff; color: #000; font-weight: 700; font-size: var(--fs-lg);
   display: flex; align-items: center; justify-content: center; gap: 8px; animation: rise .35s var(--ease-out); transition: transform var(--fast); }
-.review-bar:active { transform: scale(.98); }
+.review-bar { position: relative; }
+.review-bar:active { transform: scale(.99); }
 /* 다음 할 일이 아닐 때는 회색 막대 + 빨간 건수 */
 .review-bar.sec { background: var(--btn); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -204,7 +216,6 @@ body.review-open { overflow: hidden; }
 .sheet > * { width: 100%; max-width: 560px; margin-inline: auto; }
 .sheet-hd { position: sticky; top: -16px; margin-block: -16px 0; padding: 16px 0 10px; min-height: 60px; background: var(--panel); z-index: 1; border-radius: 16px 16px 0 0; }
 #btnSheetBack, #btnSort { background: none; padding: 0; color: var(--fg); }
-#btnSheetBack:hover, #btnSort:hover { color: var(--sub); }
 .sort-wrap { position: relative; }
 #btnSort svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-left: 4px; transition: transform var(--fast); vertical-align: middle; color: var(--muted); }
 #btnSort[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -212,14 +223,14 @@ body.review-open { overflow: hidden; }
   min-width: 190px; box-shadow: 0 8px 20px rgba(0,0,0,.5); opacity: 0; transform: translateY(-4px); pointer-events: none; visibility: hidden;
   transition: opacity var(--fast), transform var(--fast), visibility 0s linear var(--fast); }
 .sort-menu.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity var(--fast), transform var(--fast); }
-.seg { display: flex; gap: 2px; }
+.seg { display: flex; }
 .seg button { flex: 1; min-height: 32px; padding: 0 8px; border-radius: var(--r-m); font-size: var(--fs-sm); color: var(--muted); transition: background var(--fast), color var(--fast); }
 .seg button[aria-pressed="true"] { background: #3f3f3f; color: #fff; font-weight: 600; }
 .sort-menu .switch { justify-content: space-between; font-size: var(--fs-sm); padding: 0; }
 
 .rv-list { display: flex; flex-direction: column; }
 .rv-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0 12px 20px; border-top: 1px solid var(--line); cursor: pointer; position: relative; }
-.rv-row:hover .rv-pg { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .rv-row:hover .rv-pg { text-decoration: underline; text-underline-offset: 3px; } }
 .rv-row:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* 확인한 쪽: 흐리게(명암비 2.98) 대신 회색 글자 + ✓ 확인함 */
 .rv-row.done .rv-pg { color: var(--muted); font-weight: 500; }
@@ -310,9 +321,7 @@ input.num { width: 64px; height: var(--h-sm); padding: 0 8px; font-size: var(--f
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
   .ring, .halo { animation-duration: 12s; }
-  .pop, /* 글이 더 있으면 아래 끝이 흐려짐. 끝까지 내리면 여백에 걸려 안 보임 */
-.box[data-state="done"]::after { content: ""; display: block; position: sticky; bottom: -14px; height: 22px; margin: -8px 0 -14px; background: linear-gradient(transparent, var(--box)); pointer-events: none; }
-.stepline span { animation: none; }
+  .stepline span { animation: none; }
 }
 /* Silo 로고: extension/brand/silo.svg 와 같은 윤곽선. 크기는 font-size(글자 크기)로 정함 */
 .brand { font-size: 23px; width: 2.005em; height: 1.23em; display: block; flex-shrink: 0; }
@@ -372,7 +381,8 @@ body.has-saved .gate { gap: 48px; }
 .saved-bar span:hover::after, .saved-bar span.on::after { background: #cfcfcf; }
 .saved-row { flex: none; display: flex; align-items: center; gap: 4px; border-radius: var(--r-l); }
 .saved-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-l); min-height: 60px; }
-.saved-go:hover, .saved-go:focus-visible { background: #262626; }
+.saved-go:focus-visible { background: #262626; }
+@media (hover: hover) { .saved-go:hover { background: #262626; } }
 .saved-items .saved-go:focus-visible { outline-offset: -2px; }
 .saved-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .saved-txt b, .saved-txt .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -454,7 +464,7 @@ body.settings-open #settings .set-dlg, body.patchNotes-open #patchNotes .set-dlg
 .set-nav { padding: 28px 0 22px 28px; display: flex; flex-direction: column; }
 .set-nav h2 { margin: 0 0 7px; font-size: var(--fs-xl); }
 .set-tab { text-align: left; padding: 0; min-height: 45px; color: var(--muted); font-size: 15px; transition: color var(--fast); }
-.set-tab:hover { color: var(--fg); }
+@media (hover: hover) { .set-tab:hover { color: var(--fg); } }
 .set-tab[aria-pressed="true"] { color: var(--fg); font-weight: 700; }
 .set-nav .app-ver { margin: auto 0 0; text-align: left; }
 /* 닫기 단추 줄 아래에서만 움직임: 내용이 단추와 겹치지 않게 */
@@ -487,6 +497,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 #saveSiloPwFld { padding: 0 0 14px; }
 #deleteBox .sline { justify-content: space-between; padding-bottom: 14px; }
 .err-line { color: var(--danger); font-size: var(--fs-sm); }
+.adv, .err-line { scroll-margin-bottom: 16px; } /* 펼친 칸과 오류 글이 창 바닥에 붙지 않게 */
 .err-line:empty { display: none; }
 .srow.edit input[aria-invalid], #saveSiloPw[aria-invalid] { border-color: var(--danger); }
 /* 고른 AI의 키가 없을 때 */
@@ -508,9 +519,8 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 .set-page .me { padding-bottom: 12px; }
 /* 글자 버튼: 바꾸기 · 펼치기 · 로그아웃 */
 .tb, .fold.tb { width: auto; min-height: 44px; padding: 0; color: var(--fg); font-size: var(--fs-md); font-weight: 600; white-space: nowrap; border-radius: var(--r-s); flex: none; transition: color var(--fast); }
-.tb:hover, .fold.tb:hover { color: var(--sub); }
 .gate-links .tb { font-weight: 400; color: var(--sub); }
-.gate-links .tb:hover { color: var(--fg); }
+@media (hover: hover) { .gate-links .tb:hover { color: var(--fg); } }
 .tb.danger, .fold.tb.danger { color: var(--danger); font-weight: 400; }
 .fold.tb .when-open, .fold.tb[aria-expanded="true"] .when-closed { display: none; }
 .fold.tb[aria-expanded="true"] .when-open { display: inline; }
@@ -547,7 +557,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
   opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .28s cubic-bezier(0, 0, .2, 1), background var(--fast); }
 .menu.up .menu-row { transform: translateY(10px); }
 .menu.open .menu-row { opacity: 1; transform: none; transition-delay: calc(var(--i) * 28ms), calc(var(--i) * 28ms), 0s; }
-.menu-row:hover { background: rgba(255,255,255,.07); }
+@media (hover: hover) { .menu-row:hover { background: rgba(255,255,255,.07); } }
 .menu-row:focus-visible { outline-offset: -2px; }
 .menu-t { display: flex; flex-direction: column; min-width: 0; }
 .menu-name { font-weight: 500; }
@@ -603,7 +613,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 .wake-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .wake-del svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .wake-del { width: 36px; height: var(--h-sm); display: grid; place-items: center; color: var(--muted); border-radius: 50%; }
-.wake-del:hover { color: var(--fg); }
+@media (hover: hover) { .wake-del:hover { color: var(--fg); } }
 .time-dlg h2 { font-variant-numeric: tabular-nums; text-align: center; }
 .wheels { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; }
 .wh-l { color: var(--muted); font-size: var(--fs-sm); }
@@ -618,3 +628,19 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 .keyset .fld { flex: 1; min-width: 0; }
 .keyset .fld:first-child { flex-basis: 100%; }
 .keyset .pill { min-height: 44px; }
+.keyset .err-line { flex-basis: 100%; }
+/* 빛은 숫자 배지, 안쪽 버튼 밑으로 지나감. 검수 줄은 화면 양 끝까지 */
+.review-bar .badge, .rv-row .rv-ok { position: relative; z-index: 1; }
+.rv-row > .rip { inset: 0 -16px; }
+/* 고르기: 고른 칸 색이 누른 자리에서 번져 그대로 고른 칸이 됨 */
+.seg button { isolation: isolate; }
+.seg .rip { z-index: -1; }
+.seg .rip i { background: #3f3f3f; opacity: 1; }
+.seg button:not([aria-pressed="true"]):active .rip i { opacity: .6; } /* 누르고 있는 동안은 고른 칸보다 옅게 */
+/* 흰 버튼은 회색으로 잠긴 듯 보이지 않게 옅게 */
+:is(.pill.white, .review-bar:not(.sec)) .rip i { opacity: .16; }
+/* 글자 버튼: 글자 둘레 알약 모양으로 퍼짐 */
+.tb { position: relative; }
+.tb .rip { inset: 5px -10px; border-radius: var(--r-pill); }
+.tb .rip i { opacity: .16; }
+#moreBox > .adv-in { margin-right: -12px; padding-right: 12px; } /* 빛이 오른쪽에서 잘리지 않게 */
