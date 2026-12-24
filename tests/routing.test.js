@@ -104,3 +104,9 @@ test('Claude 크레딧 부족(400)은 402로 알려 다음 AI로 넘김', async 
       (e) => e.status === 402 && isLimitError(e) && /크레딧/.test(e.message));
   } finally { globalThis.fetch = orig; }
 });
+
+test('목록에서 뺀 GPT 모델(6.3 Astra)을 골라 둔 설정은 기본 GPT 모델로', () => {
+  const s = normalizeAiSettings({ priority: 'gpt', model: 'gpt-6.3-astra', gptModel: 'gpt-6.3-astra' });
+  assert.equal(s.gptModel, 'gpt-6.2-sol');
+  assert.equal(s.model, 'gpt-6.2-sol');
+});

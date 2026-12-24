@@ -13,7 +13,6 @@ export const MODELS = [
   { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 이전 모델, 무료 키 가능', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
   // OpenAI GPT: 설정에서 GPT 키를 따로 넣어야 씀 (lib/gpt.js). 값은 2026-12 공식 가격
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol · 기본', inPrice: 2, outPrice: 10, cacheRead: 0.1, provider: 'gpt' },
-  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra · 최고 성능', inPrice: 8, outPrice: 40, cacheRead: 0.4, provider: 'gpt' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna · 가장 저렴', inPrice: 0.1, outPrice: 0.5, cacheRead: 0.01, provider: 'gpt' },
 ];
 

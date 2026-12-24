@@ -11,10 +11,9 @@ test('기록이 없으면 예상값: Opus 5.6 1차 약 $0.10, 2차 +$0.07, 전�
   near(c.total, 0.101 + 0.075 + 0.4 * 0.034);
 });
 
-test('모델 값에 따라: Sonnet 5.6은 절반, GPT-6.3 Astra는 두 배 (캐시 읽기 값만 조금 다름)', () => {
+test('모델 값에 따라: Sonnet 5.6은 절반 (캐시 읽기 값만 조금 다름)', () => {
   const o = priceOf('claude-opus-5-6', TOKENS.first);
   near(priceOf('claude-sonnet-5-6', TOKENS.first), o / 2, 0.002);
-  near(priceOf('gpt-6.3-astra', TOKENS.first), o * 2, 0.003);
 });
 
 test('2차 검증을 끄면 확대가 필요한 쪽에서 확인 호출 값까지 더함', () => {
