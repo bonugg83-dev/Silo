@@ -540,18 +540,22 @@ export async function pageClaimBook(idx) {
   if (typeof window.layerOpen !== 'function') return { ok: false, error: '입력자원봉사 목록 화면이 아니에요.' };
   const item = document.querySelector(`[onclick*="(${idx})"], [onclick*="('${idx}')"]`);
   if (item) { item.scrollIntoView({ block: 'center', behavior: 'smooth' }); await human(800, 1800); }
-  window.layerOpen(idx);
   const pop = document.getElementById('popDetail');
-  const btn = await wait(() => shown(pop) && clickables(pop).find((b) => /제작참여|참여하기|제작하러/.test(say(b))), 8000);
+  // 바로 전에 본 다른 책의 창이 아직 떠 있을 수 있음: 사이트가 창 안을 통째로 새로 채우므로, 전부터 있던 버튼은 누르지 않음
+  // (안 그러면 고른 책이 아니라 마지막에 본 책에 참여함)
+  const old = new Set(pop ? clickables(pop) : []);
+  window.layerOpen(idx);
+  const btn = await wait(() => shown(pop) && clickables(pop).find((b) => !old.has(b) && /제작참여|참여하기|제작하러/.test(say(b))), 8000);
   if (!btn) return { ok: false, error: '상세 창에서 "제작 참여하기" 버튼을 못 찾았어요.', text: (pop && pop.innerText || '').slice(0, 600) };
   await human(2000, 4000); // 상세 창을 읽고
-  btn.click();
   const part = document.getElementById('popPart');
+  const oldPart = new Set(part ? clickables(part) : []); // 지난번에 거절된 책의 확인 창
+  btn.click();
   // 확인 창: "도서 제작에 참여해주셔서 감사합니다 … 계속 진행하시겠습니까?" [돌아가기] [계속 진행] (2026-12-15 갤탭 화면)
   const go = (b) => !/취소|닫기|아니|돌아가기|뒤로/.test(say(b));
   const ok = await wait(() => {
     if (!shown(part)) return null;
-    const bs = clickables(part).filter(go);
+    const bs = clickables(part).filter((b) => !oldPart.has(b) && go(b));
     return bs.find((b) => /계속진행|계속/.test(say(b))) || bs.find((b) => /확인|참여|시작|제작|동의|진행|^예$/.test(say(b)));
   }, 6000);
   if (!ok) return { ok: true, step: 'detail', text: (part && part.innerText || '').slice(0, 600) };

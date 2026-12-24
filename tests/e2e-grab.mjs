@@ -111,12 +111,11 @@ await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
 
-// 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 오늘은 끝
+// 가장 최근 책이 완료요청이면 목록도 안 보고 10분마다 다시 확인 (완료로 바뀌면 찾기 시작)
 await panel.click('#btnGrabNow');
-await panel.waitForFunction(() => /완료요청이라 오늘은 새 책을 받을 수 없어요/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
+await panel.waitForFunction(() => /아직 완료요청이에요\. 완료되면 새 책을 찾을게요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
 assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄');
-assert.equal((await sess()).state, 'done', '오늘 찾기 끝');
-assert.ok(!(await panel.isVisible('#grabLine')));
+assert.equal((await sess()).state, 'active', '완료될 때까지 계속 확인');
 
 // 완료여도 오늘 등록한 책이 있으면(하루 한 권) 오늘은 끝
 myResult = '완료<br>(2026.12.15)';
@@ -210,12 +209,13 @@ assert.deepEqual(await panel.evaluate(() => chrome.storage.local.get('__testWake
 assert.equal(w.wakeGrab.account, 'grabber');
 
 // 알람으로 켜짐: 로그인이 풀려 있어도 저장한 계정으로 로그인하고 책 가져오기를 켬
-// (다음 날처럼: 오늘 찾기 기록을 지움. 앞에서 가져온 책의 편집 화면이 아직 열려 있어 10분 뒤 다시 보게 됨)
+// (다음 날처럼: 오늘 찾기 기록을 지움. 앞에서 가져온 책이 검수 대기라 완료되기를 기다림)
 await panel.evaluate(() => chrome.storage.local.get(null).then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith('grabSess:')))));
+myResult = '완료요청';
 await panel.evaluate(() => Promise.all([chrome.storage.session.clear(), chrome.storage.local.set({ __testWakeLaunched: true })]));
 await panel.reload();
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
-await panel.waitForFunction(() => /책 찾는 중 · 편집 화면이 열려 있어 10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
+await panel.waitForFunction(() => /책 찾는 중 · .*아직 완료요청이에요/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
 assert.equal((await sess())?.state, 'active', '알람으로 켜지면 그날 찾기를 시작함');
 
 // 찾기가 남아 있을 때 (사용자 2026-12-24: 껐는데도 다시 켜면 책을 다시 찾음)
@@ -249,12 +249,19 @@ assert.equal(await panel.isChecked('#wakeGrab'), true);
 await panel.click('#wakeGrab');
 await panel.waitForFunction(() => /켜기를 껐어요/.test(document.querySelector('#advancedMsg').textContent));
 assert.equal(await sess(), null, '끄면 찾기 기록도 지움');
-for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
 claims.length = 0;
 views.length = 0;
+myResult = '완료<br>(2026.12.15)';
 await reopen();
 await sleep(12000);
 assert.deepEqual([claims, views, await panel.isVisible('#grabLine')], [[], [], false], '끈 뒤 다시 켜도 찾지 않음');
+// 3) 검수가 완료로 바뀌면, 지난 책의 편집 화면이 열려 있어도 새 책을 찾아 가져옴
+assert.equal(context.pages().filter((p) => /make_book/.test(p.url())).length, 1);
+await openCheck();
+await panel.click('#btnGrabNow');
+await panel.waitForFunction(() => /가져왔어요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
+assert.deepEqual(claims, ['13'], '완료로 바뀌면 새 책을 가져옴');
+assert.equal(context.pages().filter((p) => /make_book/.test(p.url())).length, 1, '지난 편집 화면은 목록으로 돌려놓음');
 
 // 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
 const notes = await panel.evaluate(async () => {

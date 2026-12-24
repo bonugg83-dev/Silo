@@ -20,7 +20,7 @@ import { editorHtmlToText, downscaleImage, imageSize, displayText } from './lib/
 import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
-import { parseBookList, parseFeedPopup, mergeFeedback, unfinishedBooks, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
+import { parseBookList, parseFeedPopup, mergeFeedback, latestBook, booksStartedOn, isDoneTodayNotice } from './lib/feedback.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -2695,6 +2695,7 @@ async function startRun() {
     updateEmphasis();
     setBusy(false);
     paintPaceLock(); // 수동 모드: 바로 간격 표시
+    holdGrab().catch(() => {}); // 교정하는 사이 정한 시각이 되어 찾기가 시작됐으면 이어서 붙잡음
     refreshStatus();
   }
 }
@@ -3440,10 +3441,11 @@ $('btnFeedback').addEventListener('click', async () => {
 // ---------- 책 자동 가져오기 ----------
 // 정해진 시각에 앱이 알아서 켜질 때(태블릿 알람) 또는 설정의 "지금 한 번 찾기"를 눌렀을 때만 찾는다 (사용자 2026-12-15).
 // 한 번 찾기 = 그날의 "찾기"(이 기기·이 계정, local grabSess:<계정 id> = {day, state, why}):
-//   마이페이지에 작업중·완료요청인 책이 있음 → 새 책을 못 받으니 오늘은 끝
+//   마이페이지에 오늘 받은 책이 있음 → 하루 한 권이라 오늘은 끝
+//   가장 최근 책이 아직 완료요청(검수 대기)·작업중 → 10분마다 다시 확인, 완료로 바뀌면 책을 찾음 (사용자 2026-12-24)
 //   책을 가져옴 → 오늘은 끝
 //   찾는 중에 사용자가 직접 교정을 시작함 → 오늘은 끝. 정한 시각에 찾기를 끔 → 찾기 기록을 지움 (사용자 2026-12-24)
-//   가져올 책이 없음(다 0% 등)·실패·편집 화면이 열려 있음 → 10분 뒤 다시 (그날 안에서만)
+//   가져올 책이 없음(다 0% 등)·실패 → 10분 뒤 다시 (그날 안에서만)
 // 그 밖에 앱을 켤 때(예: 교정을 끝내고 21시에 켬)는 찾지 않는다. 날이 바뀌면 찾기도 끝.
 // 찾을 때는 마이픽 창을 입력자원봉사 목록으로 옮겨 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
 // 상세 창 → 제작 참여하기 → 확인 창 계속 진행을 누른다. 편집 화면이 열리면 성공.
@@ -3467,6 +3469,7 @@ async function setGrabSess(state, why = '') {
 async function startGrab() {
   await setGrabSess('active');
   grab.failed = {};
+  grab.line = ''; // 지난번 확인 글은 지움
   grabSchedule(3000);
 }
 /** 오늘의 찾기 끝 (사용자가 직접 교정을 시작함): 다시 켜도 이어서 찾지 않게 */
@@ -3483,7 +3486,7 @@ async function cancelGrabs() {
 }
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
-const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false };
+const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false, held: false };
 function paintGrab(text) {
   if (text != null) grab.line = text;
   grabSess().then((g) => {
@@ -3492,23 +3495,39 @@ function paintGrab(text) {
     $('grabLine').textContent = on ? `책 찾는 중${grab.line ? ' · ' + grab.line : ''}` : '';
   }).catch(() => {});
 }
+/** 태블릿: 찾는 동안 앱을 내려 두거나 화면이 꺼져도 10분마다 볼 수 있게 붙잡아 둠. 교정 중이면 교정 쪽(startRun)이 맡음 */
+async function holdGrab() {
+  const on = (await grabSess())?.state === 'active';
+  if (running) { grab.held = false; return; }
+  if (on) {
+    grab.held = true;
+    await platform.run?.keep(true).catch(() => {});
+    platform.run?.note?.('책 찾는 중')?.catch?.(() => {});
+  } else if (grab.held) {
+    grab.held = false;
+    platform.run?.keep(false, '', false).catch(() => {});
+  }
+}
 async function grabSchedule(ms = GRAB_RETRY_MS) {
   clearTimeout(grab.timer);
   grab.timer = null;
   paintGrab();
+  await holdGrab();
   if ((await grabSess())?.state !== 'active') return;
   grab.timer = setTimeout(grabTick, ms);
 }
 async function grabTick() {
-  if (grab.busy || (await grabSess())?.state !== 'active') return;
+  if (grab.busy) return;
+  if ((await grabSess())?.state !== 'active') { paintGrab(); holdGrab(); return; } // 날이 바뀜
   grab.busy = true;
   let out = 'retry';
   try { out = await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message} (${hhmm()}, 10분 뒤 다시)`); } finally { grab.busy = false; }
-  if ((await grabSess())?.state !== 'active') { grab.claimed = false; paintGrab(); return; } // 보는 사이에 끄거나 직접 교정을 시작함
+  if ((await grabSess())?.state !== 'active') { grab.claimed = false; paintGrab(); holdGrab(); return; } // 보는 사이에 끄거나 직접 교정을 시작함
   if (out && out !== 'retry') {
     await setGrabSess('done', out);
     paintGrab();
-    if (grab.claimed) { grab.claimed = false; startAfterGrab().catch((e) => console.warn('가져온 책 교정 시작 실패', e)); }
+    // 교정을 시작할 때까지는 계속 붙잡아 두고, 시작하지 못했으면 놓음
+    if (grab.claimed) { grab.claimed = false; startAfterGrab().catch((e) => console.warn('가져온 책 교정 시작 실패', e)).finally(holdGrab); } else holdGrab();
     return;
   }
   grabSchedule(GRAB_RETRY_MS);
@@ -3575,20 +3594,13 @@ function doneToday(what) {
 /** 한 번 보기 → 'retry'(10분 뒤 다시) 또는 오늘 끝난 이유 */
 async function grabOnce() {
   if (running) { paintGrab(`교정 중이라 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
-  if ((await platform.tabs.query({})).some((t) => isEditorUrl(t.url))) { paintGrab(`편집 화면이 열려 있어 10분 뒤 다시 볼게요 (${hhmm()})`); return 'retry'; }
-  const t = await mypickSiteTab();
+  const editors = (await platform.tabs.query({})).filter((x) => isEditorUrl(x.url));
+  const t = (await mypickSiteTab()) || editors[0];
   if (!t) { paintGrab(`마이픽 창이 없어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
-  // 마이페이지에 작업중·완료요청인 책이 있으면 새 책을 받을 수 없음 (완료가 떠야 다음 책): 목록을 보지 않고 쉼
   const my = await runInPageNow(t.id, pageMyBooks).catch(() => null);
   // 못 읽으면 이미 받은 책이 있는지 모르니 새 책을 잡지 않음
   if (!my) { paintGrab(`마이페이지를 읽지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   if (!my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
-  const busy = unfinishedBooks(my.html);
-  if (busy.length) {
-    const why = `「${busy[0].title}」이 ${busy[0].result}이라 오늘은 새 책을 받을 수 없어요`;
-    setProgress(`${why}. 책 찾기를 마쳤어요.`);
-    return why;
-  }
   // 하루 한 권: 오늘 등록한 책이 이미 있으면 "계속 진행"을 눌러도 WP517 "작업 요청 완료한 도서"가 뜸
   const todays = booksStartedOn(my.html, kstDay());
   if (todays.length) {
@@ -3596,6 +3608,15 @@ async function grabOnce() {
     setProgress(`${why}. 책 찾기를 마쳤어요.`);
     return why;
   }
+  // 가장 최근 책이 "완료"가 되어야 새 책을 받을 수 있음: 완료요청(검수 대기)·작업중이면 10분마다 다시 확인
+  const last = latestBook(my.html);
+  if (last?.waiting) {
+    paintGrab(`「${last.title}」이 아직 ${last.result}이에요. 완료되면 새 책을 찾을게요 (${hhmm()} 확인, 10분 뒤 다시)`);
+    return 'retry';
+  }
+  if (running || (await grabSess())?.state !== 'active') return 'retry';
+  // 이미 완료된 책의 편집 화면이 남아 있으면 목록으로 돌려놓음 (새로 열린 편집 화면과 헷갈리지 않게)
+  for (const e of editors) if (e.id !== t.id) await runInPageNow(e.id, pageOpenUrl, [MYPICK_LIST_URL]).catch(() => {});
   const loaded = waitTabComplete(t.id, 20000);
   await runInPageNow(t.id, pageOpenUrl, [MYPICK_LIST_URL]);
   await loaded;

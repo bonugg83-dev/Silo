@@ -23,18 +23,15 @@ function rows(html) {
 }
 
 /**
- * 마이페이지 봉사실적 표에서 아직 끝나지 않은 책 [{title, result}].
- * 결과가 "작업중"이나 "완료요청"인 책이 있으면 새 책을 받을 수 없다 (마이픽의 쿨타임, 사용자 2026-12-15).
- * "완료"가 떠야 다음 책을 할 수 있다.
+ * 마이페이지 봉사실적 표 맨 위(가장 최근에 받은) 책 {title, result, waiting}. 책이 없으면 null.
+ * waiting: 결과가 "완료요청"(검수 대기)이나 "작업중"이라 아직 새 책을 받을 수 없음.
+ * "완료"로 바뀌어 봉사시간이 들어와야 다음 책을 할 수 있다 (사용자 2026-12-15, 2026-12-24).
  */
-export function unfinishedBooks(html) {
-  const out = [];
-  for (const tds of rows(html)) {
-    if (tds.length < 9) continue;
-    const result = cellText(tds[8]).replace(/\s+/g, '');
-    if (/작업중|완료요청/.test(result)) out.push({ title: cellText(tds[2]).split('\n')[0], result: result.replace(/\(.*$/, '') });
-  }
-  return out;
+export function latestBook(html) {
+  const tds = rows(html).find((r) => r.length >= 9);
+  if (!tds) return null;
+  const result = cellText(tds[8]).replace(/\s+/g, '').replace(/\(.*$/, '');
+  return { title: cellText(tds[2]).split('\n')[0], result, waiting: /작업중|완료요청/.test(result) };
 }
 
 /**
