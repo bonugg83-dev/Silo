@@ -31,17 +31,13 @@
         <div id="placeholder" class="ph">교정하기를 눌러 주세요</div>
         <div id="stepLine" class="stepline"></div>
         <div id="outputView" class="output-view"></div>
-        <textarea id="output" class="hidden" spellcheck="false" aria-label="교정 결과 고치기"></textarea>
+        <textarea id="output" class="hidden" readonly aria-hidden="true"></textarea><!-- 표시 없는 결과 글 그대로 (화면에는 안 보임, 테스트가 읽음) -->
       </div>
       <ol id="why" class="why hidden" aria-label="표시한 곳"></ol>
       <div id="liveWarn" class="note warn"></div>
+      <div id="notes" class="note"></div>
 
-      <!-- 목차 · OCR과 다른 곳(누르면 아래로 펼쳐짐), 오른쪽 끝에 수정하기 -->
-      <div class="chips">
-        <button type="button" class="chip" data-panel="tocPanel" id="tgToc" aria-pressed="false">목차</button>
-        <button type="button" class="chip" data-panel="diffPanel" id="tgOcr" aria-pressed="false" disabled>OCR과 다른 곳</button>
-        <button type="button" id="btnToggleEdit" class="edit">수정하기</button>
-      </div>
+      <button type="button" class="chip" id="tgToc" aria-pressed="false" aria-controls="tocPanel">목차</button>
       <div id="dw" class="dw">
         <div id="tocPanel" class="drawer hidden">
           <div id="tocStatus" class="note"></div>
@@ -49,27 +45,20 @@
           <div id="tocNotes" class="note pre"></div>
           <div class="r"><button type="button" id="btnSaveToc" class="pill sm">목차 저장</button><button type="button" id="btnRebuildToc" class="pill sm">다시 읽기</button></div>
         </div>
-        <div id="diffPanel" class="drawer hidden">
-          <div id="diff" class="diff"></div>
-          <div id="notes" class="note pre"></div>
-          <ul id="changes" class="note"></ul>
-        </div>
       </div>
 
     </div>
 
     <!-- 아래 고정: 지금 할 수 있는 일만 보임 (결과가 없거나 교정 중이면 붙여넣기·확인함은 숨김) -->
     <div class="dock">
+      <button type="button" id="btnReview" class="review-bar hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
       <div class="acts">
+        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
         <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
         <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
-        <button type="button" id="btnReview" class="pill hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
       </div>
-      <div class="run">
-        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
-        <span id="wait" class="wait" hidden></span>
-        <button type="button" id="btnAuto" class="switch" role="switch" aria-checked="true">자동모드<span class="track"></span></button>
-      </div>
+      <!-- 교정하기는 끝까지, 이 글자를 누르면 지금 쪽만 (0.5.24, 자동모드 스위치 대신) -->
+      <div class="under"><button type="button" id="btnOne">이 쪽만 교정하기</button><span id="wait" class="wait" hidden></span></div>
     </div>
   </section>
 
@@ -95,19 +84,17 @@
             <button type="button" id="btnLogout" class="pill">로그아웃</button>
           </div>
 
-          <div class="srow">
-            <span class="slb">자동로그인</span>
-            <div class="sval">
-              <div class="sline"><span id="savedInfo" class="note"></span><button type="button" id="autoLoginSw" class="switch" role="switch" aria-checked="false" aria-label="자동로그인"><span class="track"></span></button></div>
-              <div id="saveDeviceBox" class="adv"><div class="adv-in">
-                <div class="r gap6" id="saveSiloPwFld"><input type="password" id="saveSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호"><button type="button" id="btnSaveDeviceGo" class="pill">켜기</button></div>
-              </div></div>
-            </div>
+          <div class="srow one">
+            <span class="opt-t"><span>자동로그인</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>이 기기에 비밀번호를 잠가 저장해서, 로그인 화면에서 누르기만 하면 들어와요. 이 기기를 쓰는 사람은 누구나 이 계정으로 들어올 수 있어요.</span></button></span>
+            <span class="r"><span id="savedInfo" class="note"></span><button type="button" id="autoLoginSw" class="switch" role="switch" aria-checked="false" aria-label="자동로그인"><span class="track"></span></button></span>
           </div>
+          <div id="saveDeviceBox" class="adv"><div class="adv-in">
+            <div class="r gap6" id="saveSiloPwFld"><input type="password" id="saveSiloPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호"><button type="button" id="btnSaveDeviceGo" class="pill">켜기</button></div>
+          </div></div>
 
-          <div class="srow">
-            <span class="slb">개인정보 수정</span>
-            <div class="sval"><div class="sline"><span class="note">사진, 이름, 비밀번호, 마이픽 계정, 계정 지우기</span><button type="button" class="fold tb" data-fold="privBox" aria-expanded="false" aria-controls="privBox"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div></div>
+          <div class="srow one">
+            <span class="opt-t">개인정보 수정</span>
+            <button type="button" class="fold tb" data-fold="privBox" aria-expanded="false" aria-controls="privBox" aria-label="개인정보 수정"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button>
           </div>
           <div id="privBox" class="adv"><div class="adv-in">
             <div class="srow">
@@ -137,11 +124,10 @@
               </div>
             </div>
             <div class="srow">
-              <span class="slb">마이픽 계정</span>
+              <span class="slb">마이픽 계정<button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" id="mypickNote" hidden></span></button></span>
               <div class="sval">
                 <div class="sline"><span id="mypickInfo" class="sv"></span><button type="button" class="fold tb" data-fold="mypickAcctBox" aria-expanded="false" aria-controls="mypickAcctBox" aria-label="마이픽 계정 바꾸기">바꾸기</button></div>
                 <div id="mypickAcctBox" class="adv"><div class="adv-in">
-                  <p class="note" id="mypickNote"></p>
                   <div class="sgrid">
                     <input type="text" id="mypickId" placeholder="마이픽 아이디" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="마이픽 아이디">
                     <input type="password" id="mypickPw" placeholder="마이픽 비밀번호" autocomplete="off" aria-label="마이픽 비밀번호">
@@ -155,9 +141,9 @@
             <div class="srow">
               <span class="slb">계정 지우기</span>
               <div class="sval">
-                <div class="sline"><span class="note">되돌릴 수 없어요</span><button type="button" class="fold tb danger" data-fold="deleteBox" aria-expanded="false" aria-controls="deleteBox">이 계정 지우기</button></div>
+                <div class="sline"><span></span><button type="button" class="fold tb danger" data-fold="deleteBox" aria-expanded="false" aria-controls="deleteBox">이 계정 지우기</button></div>
                 <div id="deleteBox" class="adv"><div class="adv-in"><div class="sline">
-                  <span class="note">온라인 계정과 이 기기의 키·책 진행 기록이 모두 지워져요.</span>
+                  <span class="note">온라인 계정과 이 기기의 키·책 진행 기록이 모두 지워져요. 되돌릴 수 없어요.</span>
                   <button type="button" id="btnDeleteProfile" class="pill sm danger-solid">지우기</button>
                 </div></div></div>
               </div>
@@ -169,7 +155,7 @@
         <div id="setCheck" class="set-page" hidden>
           <h3 class="set-h">AI</h3>
           <div class="srow"><label class="slb" for="ai1">1순위 AI</label><div class="sval"><select id="ai1"></select></div></div>
-          <div class="srow" id="ai2Row"><label class="slb" for="ai2">2순위 AI</label><div class="sval"><select id="ai2"></select><p class="note">1순위가 한도에 걸리면 그 쪽을 2순위로 다시 교정해요.</p></div></div>
+          <div class="srow" id="ai2Row"><span class="slb"><label for="ai2">2순위 AI</label><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>1순위 AI가 한도에 걸리면 그 쪽을 2순위 AI로 처음부터 다시 교정해요.</span></button></span><div class="sval"><select id="ai2"></select></div></div>
           <div class="srow">
             <span class="slb">Claude 키</span>
             <div class="sval">
@@ -194,30 +180,26 @@
           </div>
 
           <h3 class="set-h">작업</h3>
-          <div class="srow one">
-            <span class="opt-t">책 가져오기<span class="hint" id="grabInfo">제한시간이 긴 책부터, 완성도 5~80%만 찾아요.</span></span>
-            <button type="button" id="btnGrabNow" class="pill sm">지금 한 번 찾기</button>
-          </div>
           <div id="wakeRow" class="srow one col hidden">
-            <label class="opt"><span class="opt-t">Silo 자동으로 켜기</span><input type="checkbox" id="wakeGrab" class="tg"></label>
-            <div class="opt sub"><span class="note">켜는 시각 (평일)</span><input type="time" id="wakeTime" class="num" value="19:00" step="60" aria-label="켜는 시각"></div>
-            <span class="note" id="wakeInfo">태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.</span>
+            <label for="wakeGrab" class="opt"><span class="opt-t"><span id="wakeTitle">정한 시각에 책 가져오기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" id="wakeInfo" hidden></span></button></span><input type="checkbox" id="wakeGrab" class="tg"></label>
+            <div class="opt sub"><span>평일 시각</span><input type="time" id="wakeTime" class="num" value="19:00" step="60" aria-label="책을 찾기 시작하는 시각"></div>
+            <span class="note warn" id="wakeWarn"></span>
           </div>
-          <div class="srow one col"><label class="opt"><span class="opt-t">끝나면 자동 제출<span class="hint">마지막 쪽을 마치고 8분쯤 뒤 "제출하기"까지 눌러요. 이 기기에서만 켜져요.</span></span><input type="checkbox" id="autoSubmit" class="tg"></label></div>
-          <div class="srow one"><span class="opt-t">세부 설정<span class="hint">한 번 더 확인, 시각자료, 쪽 넘김 간격, 관리자 피드백</span></span><button type="button" class="fold tb" data-fold="moreBox" aria-expanded="false" aria-controls="moreBox" aria-label="세부 설정"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div>
+          <div class="srow one col"><label for="autoSubmit" class="opt"><span class="opt-t"><span>끝나면 자동 제출</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>마지막 쪽까지 끝나면 8분쯤(7~9분) 기다린 뒤 &quot;제출하기&quot;까지 눌러요. 제출하면 되돌릴 수 없어요. 이 기기에서만 켜져요.</span></button></span><input type="checkbox" id="autoSubmit" class="tg"></label></div>
+          <div class="srow one"><span class="opt-t">세부 설정</span><button type="button" class="fold tb" data-fold="moreBox" aria-expanded="false" aria-controls="moreBox" aria-label="세부 설정"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div>
           <div id="moreBox" class="adv"><div class="adv-in">
-            <label class="opt"><span class="opt-t">교정 결과를 한 번 더 확인</span><input type="checkbox" id="verify" class="tg"></label>
-            <label class="opt dep"><span class="opt-t">원본 전체 다시 보기</span><input type="checkbox" id="verifyFull" class="tg"></label>
-            <label class="opt"><span class="opt-t">필요한 쪽만 확대 이미지로 다시 보기</span><input type="checkbox" id="zoom" class="tg"></label>
-            <label class="opt"><span class="opt-t">시각자료 자동으로 잘라 넣기</span><input type="checkbox" id="autoVisuals" class="tg"></label>
-            <label class="opt"><span class="opt-t">쪽마다 기다렸다 넘기기</span><input type="checkbox" id="pacing" class="tg"></label>
+            <label for="verify" class="opt"><span class="opt-t"><span>한 번 더 확인</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>교정이 끝나면 AI가 원본과 OCR이 다른 곳을 다시 보고 고쳐요. 비용이 더 들어요.</span></button></span><input type="checkbox" id="verify" class="tg"></label>
+            <label for="verifyFull" class="opt dep"><span class="opt-t"><span>원본 전체 다시 보기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>다른 곳만이 아니라 원본 쪽 전체를 처음부터 다시 봐요. &quot;한 번 더 확인&quot;을 켜야 쓸 수 있어요.</span></button></span><input type="checkbox" id="verifyFull" class="tg"></label>
+            <label for="zoom" class="opt"><span class="opt-t"><span>작은 글씨 확대해서 보기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>글자가 작거나 흐린 쪽만 확대한 이미지로 다시 봐요. 비용이 더 들어요.</span></button></span><input type="checkbox" id="zoom" class="tg"></label>
+            <label for="autoVisuals" class="opt"><span class="opt-t"><span>그림 자동으로 넣기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>원본에서 그림 영역을 잘라 편집기의 제자리에 넣어요.</span></button></span><input type="checkbox" id="autoVisuals" class="tg"></label>
+            <label for="pacing" class="opt"><span class="opt-t"><span>쪽마다 기다리기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>다음 쪽으로 넘어가기 전에 정한 초 사이에서 무작위로 기다려요.</span></button></span><input type="checkbox" id="pacing" class="tg"></label>
             <div id="paceBox" class="adv"><div class="adv-in">
               <div class="opt sub">
-                <span class="note">기다리는 시간</span>
+                <span>기다리는 시간</span>
                 <span class="r gap6"><input type="number" id="paceMinSec" class="num" min="0" max="600" step="5" aria-label="최소 초"> ~ <input type="number" id="paceMaxSec" class="num" min="0" max="600" step="5" aria-label="최대 초">초</span>
               </div>
             </div></div>
-            <div class="opt static"><span class="opt-t">관리자 피드백<span class="hint" id="feedbackInfo"></span><span class="hint">기록만 해요. 교정에는 넣지 않아요.</span></span><button type="button" id="btnFeedback" class="pill sm">가져오기</button></div>
+            <div class="opt static"><span class="opt-t"><span>관리자 피드백</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>기록만 하고 교정에는 넣지 않아요. <span id="feedbackInfo"></span></span></button></span><button type="button" id="btnFeedback" class="pill sm">가져오기</button></div>
           </div></div>
 
           <h3 class="set-h">비용</h3>
@@ -355,6 +337,9 @@
       <div class="ask-btns"><button type="button" id="mypickLater" class="pill">나중에</button><button type="submit" value="ok" id="mypickOk" class="pill white">연결하기</button></div>
     </form>
   </dialog>
+
+  <!-- ⓘ를 누르면 그 옆에 뜨는 설명 말풍선 -->
+  <div id="tip" class="tip" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="sidepanel.js"></script>
 </body>

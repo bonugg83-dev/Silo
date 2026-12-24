@@ -128,14 +128,12 @@ await panel.fill('#newKey', 'sk-ant-api03-TESTKEY_abcdefghijklmnopqrstuvwxyz1234
 await panel.fill('#newCode', 'TESTCODE');
 await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
-await panel.click('#btnAuto'); // 자동 모드 끔: 교정하기는 이 쪽만, 넣기는 직접
-assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'false');
 
-/** 교정하기 (이미 교정한 쪽이면 '다시 교정') → 결과가 나올 때까지 */
+/** 이 쪽만 교정하기 (이미 교정한 쪽이면 '다시 교정') → 결과가 나올 때까지 */
 async function fix() {
   await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'));
   await panel.evaluate(() => window.__siloPaceReset()); // 수동 모드 쪽 넘김 간격은 건너뜀 (e2e.mjs에서 확인)
-  await panel.click('#btnAnalyze');
+  await panel.click('#btnOne'); // 넣기는 직접
   const which = await panel.waitForFunction(() => (document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null), null, { timeout: 20000 });
   if ((await which.jsonValue()) === 'ask') {
     await panel.click('#askOk');

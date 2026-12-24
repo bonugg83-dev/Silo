@@ -154,6 +154,7 @@ const panel = await context.newPage();
 
 // 교정하기: 이미 교정한 쪽이면 '다시 교정' 확인 창에 답하고, 교정이 시작될 때까지 기다림. 확인 창이 떴으면 true
 let pacedSeen = false; // 수동 모드: 한 쪽을 교정한 뒤 쪽 넘김 간격 동안 교정하기가 막힘 (0.5.8)
+let one = false; // true면 '이 쪽만 교정하기'로 시작
 async function fix() {
   if (await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('paced'))) {
     pacedSeen = true;
@@ -161,7 +162,7 @@ async function fix() {
     assert.match(await panel.textContent('#wait'), /^\d+s$/, '남은 초 표시');
     await panel.evaluate(() => window.__siloPaceReset());
   }
-  await panel.click('#btnAnalyze');
+  await panel.click(one ? '#btnOne' : '#btnAnalyze');
   const which = await panel.waitForFunction(() => document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null, null, { timeout: 20000 });
   if ((await which.jsonValue()) !== 'ask') return false;
   await panel.click('#askOk');
@@ -188,7 +189,7 @@ await panel.waitForFunction(() => document.body.classList.contains('auth-open'))
 assert.ok(await panel.isVisible('#gateLogin'));
 await panel.click('#toSignup'); await panel.waitForFunction(() => document.activeElement?.id === 'newDisplayName', null, { timeout: 3000 }).catch(() => {}); // 가입 화면은 0.05초 뒤 이름 칸으로 포커스를 옮김
 assert.ok(await panel.isVisible('#gateSignup'));
-assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동모드 기본 켜짐');
+assert.equal(await panel.locator('#btnAuto, #btnToggleEdit, #tgOcr').count(), 0, '자동모드 스위치·수정하기·OCR과 다른 곳 없음 (0.5.24)');
 assert.equal(await panel.getAttribute('.hd .brand', 'aria-label'), 'Silo');
 
 // 2. 회원가입 · 로그아웃 · 다른 계정 · 다시 로그인
@@ -269,13 +270,12 @@ assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '새 계정 2순
 await panel.selectOption('#ai1', 'claude-opus-5-5'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
 await panel.selectOption('#ai2', 'gemini-3-flash-preview');
 await panel.click('#btnCloseSettings');
-// 자동모드를 끄면 이 쪽만 교정
-await panel.click('#btnAuto');
-assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'false');
+// '이 쪽만 교정하기'는 이 쪽만
+one = true;
 
 // 3. 151쪽 교정 (목차 팝업 실패 → 알림, 교정은 계속)
 await fix();
-assert.ok(await panel.isDisabled('#btnAuto'), '교정 중에는 스위치 못 바꿈');
+assert.ok(await panel.isHidden('#btnOne'), '교정 중에는 이 쪽만 교정하기가 숨음');
 assert.ok(await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('on')), '교정 중 네온');
 await panel.waitForFunction(() => document.querySelector('#result').dataset.state === 'busy' && document.querySelector('#stepLine').textContent.length > 0);
 const seen = new Set();
@@ -329,24 +329,11 @@ assert.match(await panel.textContent('#why'), /2차 검증 수정 못 함/);
 assert.ok((await panel.textContent('#pageDotTxt')).length > 0);
 assert.equal(await panel.locator('#flags').count(), 0, '확인할 것 칸 없음');
 if (process.env.SHOTR) { await panel.setViewportSize({ width: 420, height: 800 }); await panel.screenshot({ path: process.env.SHOTR, fullPage: true }); }
-// 보기 칩: 하나만 켜짐
-assert.ok(await panel.isHidden('#diffPanel'));
-await panel.click('#tgOcr');
-assert.ok(await panel.isVisible('#diffPanel'));
-assert.equal(await panel.getAttribute('#tgOcr', 'aria-pressed'), 'true');
-assert.match(await panel.textContent('#notes'), /2차 검증에서 1곳 고침/);
+// 목차: 누르면 펼쳐지고 다시 누르면 접힘
 await panel.click('#tgToc');
-assert.equal(await panel.getAttribute('#tgOcr', 'aria-pressed'), 'false', '다른 칩을 켜면 꺼짐');
-await panel.waitForFunction(() => document.querySelector('#diffPanel').classList.contains('hidden') || true);
 assert.ok(await panel.isVisible('#tocPanel'));
 await panel.click('#tgToc');
 await panel.waitForFunction(() => document.querySelector('#tocPanel').classList.contains('hidden'));
-// 수정하기 → 저장
-await panel.click('#btnToggleEdit');
-assert.equal(await panel.textContent('#btnToggleEdit'), '저장');
-assert.ok(await panel.isVisible('#output'));
-await panel.click('#btnToggleEdit');
-assert.equal(await panel.textContent('#btnToggleEdit'), '수정하기');
 
 // 4. 목차 다시 읽기 → 성공, 다시 교정하면 목차가 전달됨
 tocFail = false;
@@ -365,7 +352,7 @@ assert.match(await panel.inputValue('#tocText'), /@@\[06\./);
   await panel.evaluate(([k, b]) => chrome.storage.local.set({ [k]: b }), [k, { ...st[k], toc: null, tocNotes: '', tocVersion: 0 }]);
 }
 await fix();
-await panel.waitForFunction(() => document.querySelector('#notes').textContent.includes('2차 검증') && !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
 assert.match(apiCalls.at(-2).body.system[1].text, /@@\{1\. 풀잎 145/);
 assert.equal(apiCalls.at(-1).body.system[1].text, apiCalls.at(-2).body.system[1].text, '2차 검증도 같은 책 블록(캐시)');
 assert.equal(tocCalls, 1, '함께 쓰는 목차가 있어 목차를 다시 읽지 않음');
@@ -401,8 +388,7 @@ const bookA = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${
 const bookB = (await panel.evaluate((k) => chrome.storage.local.get(k), bookKeys.find((k) => !k.includes(pidA))))[bookKeys.find((k) => !k.includes(pidA))] || { pages: {} };
 assert.ok(Object.keys(bookA.pages).length >= 1 && Object.keys(bookB.pages).length === 0, '다른 계정의 진행은 섞이지 않음');
 await panel.click('#btnCloseSettings');
-await panel.click('#btnAuto'); // 자동모드 켬 (켜기만으로는 시작하지 않음)
-assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true');
+one = false; // 교정하기: 끝까지
 assert.equal(apiCalls.length, 4);
 const autoStart = Date.now();
 await fix();
@@ -411,7 +397,7 @@ await panel.waitForFunction(() => /^\d+s$/.test(document.querySelector('#wait').
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
 console.log('자동 모드:', await panel.textContent('#progress'), await panel.textContent('#error'));
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'));
-assert.ok(!(await panel.isDisabled('#btnAuto')));
+assert.ok(!(await panel.isDisabled('#btnOne')));
 assert.match(editor.url(), /book_page=153/);
 const save151 = saves.find((s) => s.page === 151 && s.gubun === 'next');
 assert.ok(save151.at - autoStart >= 2000, `쪽당 최소 2초 대기 (${save151.at - autoStart}ms)`);
@@ -435,7 +421,7 @@ assert.ok(await panel.isVisible('#btnReview'));
 assert.ok(!(await panel.evaluate(() => document.body.classList.contains('review-open'))));
 
 // 7. 153쪽 다시 교정 → 그림이 본문 @@i 자리에 보이고, 눌러서 영역 고치기
-await panel.click('#btnAuto'); // 이 쪽만
+one = true; // 이 쪽만
 // 이미 교정한 쪽: 교정하기를 강조하지 않고, 누르면 비용이 또 든다고 한 번 물음. 취소하면 아무것도 안 함
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('white'), null, { timeout: 20000 });
 const callsBeforeAsk = apiCalls.length;
@@ -478,7 +464,7 @@ await panel.click('#btnReview');
 await panel.waitForFunction(() => document.body.classList.contains('review-open'));
 await panel.waitForTimeout(500);
 assert.ok(Math.abs((await panel.locator('#sheet').boundingBox()).y) < 2, '검수 창이 올라옴');
-assert.equal(await panel.locator('#sheet #btnAnalyze, #sheet #btnAuto').count(), 0, '검수 창에는 교정하기·자동모드 없음');
+assert.equal(await panel.locator('#sheet #btnAnalyze, #sheet #btnOne').count(), 0, '검수 창에는 교정하기·자동모드 없음');
 await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-row').length > 0);
 assert.equal(await panel.locator('#reviewPages .rv-row').first().locator('.rv-pg').textContent(), '151쪽');
 assert.match(await panel.textContent('#reviewPages .rv-sum'), /1꼭 볼 쪽1참고/, '맨 위 요약: 남은 빨간 쪽 수 (미주만 있는 152쪽은 노랑)');
@@ -544,7 +530,7 @@ await panel.click('#btnCloseSettings');
 assert.equal(await panel.textContent('#btnApply'), '붙여넣기성공');
 
 // 9. 자동모드로 시작한 뒤 교정하기를 한 번 더 누르면: 어두워지고, 하던 쪽만 끝내고 멈춤 (다음 쪽으로 안 감)
-await panel.click('#btnAuto');
+one = false;
 const nextSaves = saves.filter((s) => s.gubun === 'next').length;
 const callsBefore = apiCalls.length;
 await fix();
@@ -572,13 +558,24 @@ assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음')
 assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);
 assert.ok(!apiCalls.some((c) => /admin_feedback/.test(JSON.stringify(c.body))), '피드백은 교정 지침에 넣지 않음');
 const fetchedBefore = feedbackFetches.length;
+// ⓘ 설명: 누르면 말풍선이 뜨고 스위치는 그대로, 다시 누르거나 Esc면 닫힘 (설정 창은 그대로)
+{
+  const before = await panel.isChecked('#autoSubmit');
+  await panel.click('label:has(#autoSubmit) .info');
+  assert.match(await panel.textContent('#tip'), /8분쯤/);
+  assert.ok(await panel.isVisible('#tip'));
+  assert.equal(await panel.isChecked('#autoSubmit'), before, 'ⓘ를 눌러도 스위치는 안 바뀜');
+  await panel.keyboard.press('Escape');
+  assert.ok(await panel.isHidden('#tip'));
+  assert.ok(await panel.evaluate(() => document.body.classList.contains('settings-open')), 'Esc는 말풍선만 닫음');
+}
 await panel.click('#btnFeedback');
 await panel.waitForFunction(() => /새 피드백이 없어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.ok(!feedbackFetches.slice(fetchedBefore).some((q) => q.includes('idx=')), '건수가 그대로인 책은 팝업을 다시 안 읽음');
 await panel.click('#btnCloseSettings');
 
 // 11. 먼저 쓸 AI = Gemini: 하루 한도(429)에 걸리면 그 쪽을 Claude로 처음부터 다시, 다음 쪽부터는 바로 Claude
-await panel.click('#btnAuto'); // 이 쪽만
+one = true; // 이 쪽만
 const GKEY = 'AIzaSyTESTGEMINIKEY_abcdefghijklmnop123';
 const geminiCalls = [];
 await context.route(/generativelanguage\.googleapis\.com/, (route) => {
@@ -634,7 +631,7 @@ assert.match(await panel.textContent('#askBody'), /되돌릴 수 없어요/);
 await panel.click('#askOk');
 await panel.waitForFunction(async () => Object.entries(await chrome.storage.local.get(null)).some(([k, v]) => k.startsWith('autoSubmit:') && v === true));
 await panel.click('#btnCloseSettings');
-await panel.click('#btnAuto'); // 자동모드 켬
+one = false; // 끝까지
 await panel.evaluate(() => { window.__siloSubmitWaitSec = 3; }); // 진짜는 8분 ±1분: 테스트에서는 3초
 await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153');
 await panel.waitForTimeout(800);

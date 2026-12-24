@@ -126,9 +126,8 @@ const firstTitle = await panel.textContent('#reviewPages .rv-row:first-child .rv
 await panel.click('#reviewPages .rv-row:first-child .rv-main');
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('열었어요'), null, { timeout: 30000 });
 console.log('열기:', firstTitle, '→', await panel.inputValue('#output'));
-// 고친 뒤 확인함 → 넣고 임시저장까지
-await panel.click('#btnToggleEdit');
-await panel.fill('#output', (await panel.inputValue('#output')) + '\n고친 줄');
+// 고친 뒤(쪽 번호) 확인함 → 넣고 임시저장까지
+await panel.fill('#pageNum', '159');
 await panel.click('#btnReviewed');
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('임시저장했어요'), null, { timeout: 20000 });
 await panel.waitForFunction(() => document.body.classList.contains('review-open'));
@@ -136,7 +135,7 @@ await panel.waitForFunction((t) => !Array.from(document.querySelectorAll('#revie
 const pv = context.pages().find((p) => p.url().includes('practice.html'));
 saved = (await panel.evaluate(() => chrome.storage.local.get('practice:saved')))['practice:saved'];
 assert.ok(/<figure class="image"><img src="data:image\/png/.test(saved['2'].content), '다시 저장해도 그림 유지');
-assert.ok(saved['2'].content.endsWith('고친 줄'), '고친 내용 저장');
+assert.equal(saved['2'].pageNum, '159', '고친 쪽 번호 저장');
 
 // 내 원본 넣기 → 6번째 쪽으로 붙음
 await pv.setInputFiles('#customFile', path.join(here, 'fixtures/page.jpg'));

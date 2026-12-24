@@ -40,8 +40,9 @@ const mock = () => app.evaluate(() => globalThis.__mock);
 let panel = await find(/^silo:\/\/ext\/sidepanel\.html/);
 
 // 교정하기: 이미 교정한 쪽이면 '다시 교정' 확인 창에 답하고, 교정이 시작될 때까지 기다림. 확인 창이 떴으면 true
+let one = true; // 이 쪽만 교정하기로 시작
 async function fix() {
-  await panel.click('#btnAnalyze');
+  await panel.click(one ? '#btnOne' : '#btnAnalyze');
   const which = await panel.waitForFunction(() => document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null, null, { timeout: 20000 });
   if ((await which.jsonValue()) !== 'ask') return false;
   await panel.click('#askOk');
@@ -159,7 +160,6 @@ await home2.waitForLoadState();
 await home2.click('#editPopup');
 const editor = await find(/make_book\.html/);
 await editor.waitForFunction(() => window.CKEDITOR && CKEDITOR.instances.content);
-await panel.click('#btnAuto');
 await fix();
 await panel.waitForSelector('#result[data-state="done"]', { timeout: 30000 });
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
@@ -190,7 +190,7 @@ await panel.fill('#paceMaxSec', '3');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장 (저장 버튼 없음)
 await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
 await panel.click('#btnCloseSettings');
-await panel.click('#btnAuto');
+one = false; // 끝까지
 await fix();
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 120000 });
 const autoErr = await panel.textContent('#error');

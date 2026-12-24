@@ -112,7 +112,7 @@ await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]');
 
 // 마이페이지에 완료요청인 책이 있으면 목록도 안 보고 오늘은 끝
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 await panel.waitForFunction(() => /완료요청이라 오늘은 새 책을 받을 수 없어요/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
 assert.deepEqual([claims, views], [[], []], '완료요청 중엔 책을 안 봄');
 assert.equal((await sess()).state, 'done', '오늘 찾기 끝');
@@ -121,7 +121,7 @@ assert.ok(!(await panel.isVisible('#grabLine')));
 // 완료여도 오늘 등록한 책이 있으면(하루 한 권) 오늘은 끝
 myResult = '완료<br>(2026.12.15)';
 myDate = todayDot;
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 await panel.waitForFunction(() => /오늘은 이미 「염승환의 ETF 완전 정복」을 받아서/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
 assert.deepEqual([claims, views], [[], []], '오늘 받은 책이 있으면 책을 안 봄');
 assert.equal((await sess()).state, 'done');
@@ -129,7 +129,7 @@ myDate = '2026.11.30';
 
 // 완료가 됐는데 책이 다 0%면 10분 뒤 다시 (찾기는 계속)
 allZero = true;
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 await panel.waitForFunction(() => /10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'active', '0%뿐이면 찾기는 계속');
 assert.deepEqual(claims, []);
@@ -141,7 +141,7 @@ assert.match(await panel.textContent('#grabLine'), /5시간짜리 「(첫머리 
 allZero = false;
 fiveLow = true;
 views.length = 0;
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 await panel.waitForFunction(() => /5시간짜리 「5시간 좋은 책」가 아직 3%예요\. 3시간짜리는 잡지 않고/.test(document.querySelector('#grabLine').textContent), null, { timeout: 60000 });
 assert.deepEqual(claims, [], '3시간짜리를 잡지 않음');
 assert.deepEqual(views, [], '한 번 읽은 제한시간은 다시 열지 않음');
@@ -155,7 +155,7 @@ context.on('page', (p) => p.on('dialog', async (d) => {
   await d.accept();
   await panel.evaluate((t) => chrome.storage.local.set({ __testDialog: { text: t, at: Date.now() } }), text); // 태블릿의 onJsAlert 흉내
 }));
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 await panel.waitForFunction(() => /작업 요청 완료한 도서.*책 찾기를 마쳤어요/.test(document.querySelector('#progress').textContent), null, { timeout: 90000 });
 assert.equal((await sess()).state, 'done', 'WP517 이면 오늘 찾기 끝');
 assert.ok(!/10분 뒤 다시/.test(await panel.textContent('#progress')));
@@ -164,7 +164,7 @@ wp517 = false;
 claims.length = 0;
 
 // 5%를 넘은 뒤 (여기서는 다시 눌러 바로 확인) → 5시간·40% 책(13)에 참여, 확인 창 계속 진행까지
-await panel.click('#btnGrabNow');
+await panel.evaluate(() => window.__siloStartGrab()); // 정한 시각이 된 것처럼
 views.length = 0;
 const end = Date.now() + 90000;
 while (!claims.length && Date.now() < end) await sleep(300);
@@ -175,7 +175,6 @@ assert.equal((await sess()).state, 'done', '가져오면 오늘 찾기 끝');
 // 편집 화면이 열리면 교정하기까지 누름 (자동 모드). 목차가 없어도 묻지 않고 교정이 돌기 시작
 await panel.waitForFunction(() => document.querySelector('#askDlg')?.open || document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 90000 });
 assert.ok(!(await panel.evaluate(() => document.querySelector('#askDlg')?.open)), '목차 없이 계속할지 묻지 않음');
-assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드로 시작');
 
 // 다시 켜도(예: 21시) 찾지 않음
 await panel.reload();

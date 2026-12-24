@@ -115,7 +115,6 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .box:not([data-state="empty"]) .ph { display: none; }
 .box:not([data-state="busy"]) .stepline { display: none; }
 .box:not([data-state="done"]) .output-view, .box:not([data-state="done"]) #output { display: none; }
-.box.editing { background: var(--field); border-radius: var(--r-m); margin: 0 -12px; padding: 8px 12px; }
 .stepline span { display: inline-block; color: var(--fg); font-variant-numeric: tabular-nums; animation: swap var(--fast) ease-out; }
 @keyframes swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .output-view { white-space: pre-wrap; font-size: 15px; }
@@ -141,14 +140,11 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .copy.full .over { clip-path: inset(0 0 0 0); transition: clip-path .35s ease-out; }
 
 /* 보기 칩 */
-/* 더 보기: 글자만 있는 버튼, 켜진 것만 밑줄 */
-.chips { display: flex; align-items: center; gap: 18px; }
-.edit { margin-left: auto; min-height: var(--h-sm); padding: 0; font-size: var(--fs-sm); color: var(--fg); border-radius: var(--r-pill); white-space: nowrap; }
-.edit.white { background: #fff; color: #000; font-weight: 600; padding: 0 14px; }
+/* 목차: 글자만 있는 버튼, 펼치면 밑줄 */
+#tgToc { align-self: flex-start; }
 .chip { min-height: var(--h-sm); padding: 0; font-size: var(--fs-sm); color: var(--muted); border-bottom: 2px solid transparent; transition: color var(--fast), border-color var(--fast); }
 .chip:hover { color: var(--fg); }
 .chip[aria-pressed="true"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--fg); }
-.chip:disabled { display: none; }
 .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--danger-solid); color: #fff; font-size: var(--fs-xs); line-height: 20px; text-align: center; font-weight: 600; }
 
 /* 쪽 번호: 위쪽 오른편에 글자처럼. 누르면 고칠 수 있음 */
@@ -157,29 +153,31 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .pg input[type=text] { width: 52px; height: var(--h-sm); min-height: 0; padding: 0 4px; background: transparent; text-align: right; font-variant-numeric: tabular-nums; }
 .pg input[type=text]:hover, .pg input[type=text]:focus { background: var(--field); }
 #work:has(#result:not([data-state="done"])) .pg-wrap { display: none; }
-/* 아래 고정 칸: 붙여넣기 · 검수 / 교정하기 · 자동모드 */
+/* 아래 고정 칸: 검수 / 교정하기 · 붙여넣기 / 이 쪽만 */
 #workMain { flex: 1; }
-.dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 10px 20px 20px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 10px 20px 8px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
 .acts { display: flex; gap: 10px; }
-/* 보이는 버튼이 없으면 빈 줄이 남지 않게 */
-#work:is(:has(#result:not([data-state="done"])), :has(#btnAnalyze.on)):has(#btnReview.hidden) .acts { display: none; }
-.acts .pill { flex: 1 1 0; min-height: 44px; }
-.run { display: flex; align-items: center; gap: 14px; }
-.run .fix { flex: 1; min-height: 48px; font-size: var(--fs-lg); }
-#work:has(#result:not([data-state="done"])) :is(#btnApply, #btnReviewed, #btnToggleEdit), #work:has(#btnAnalyze.on) :is(#btnApply, #btnReviewed, #btnToggleEdit) { display: none; }
+.acts .pill { flex: 1 1 0; min-height: 48px; font-size: var(--fs-lg); }
+/* 이 쪽만 교정하기: 교정하기 아래 작은 글자. 교정 중엔 그 자리에 다음 쪽까지 남은 초 */
+.under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: var(--h-sm); }
+#btnOne { min-height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); color: var(--sub); }
+#btnOne:hover { color: var(--fg); }
+#btnOne:disabled { color: var(--hint); cursor: default; }
+#work:has(#btnAnalyze.on) #btnOne { display: none; }
+#work:has(#result:not([data-state="done"])) :is(#btnApply, #btnReviewed), #work:has(#btnAnalyze.on) :is(#btnApply, #btnReviewed) { display: none; }
+/* 검수: 교정이 끝나면 맨 위에 길고 크게 */
+.review-bar { width: 100%; min-height: 48px; border-radius: var(--r-m); background: #fff; color: #000; font-weight: 700; font-size: var(--fs-lg); display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform var(--fast); }
+.review-bar:active { transform: scale(.98); }
+.review-bar.sec { background: var(--btn); color: var(--fg); }
 /* 쪽 번호 옆 점 + 짧은 글자 (이유는 결과 칸 아래 목록에) */
 .dot-lbl { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--danger); white-space: nowrap; }
 .dot-lbl .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .dot-lbl.warn { color: var(--warn); }
 
 /* 아래로 늘어나는 서랍 */
-.dw { overflow: hidden; height: 0; transition: height .35s var(--ease-out); margin-top: -14px; scroll-margin-bottom: 150px; }
+.dw { overflow: hidden; height: 0; transition: height .35s var(--ease-out); margin-top: -14px; scroll-margin-bottom: 210px; }
 .dw.open { margin-top: 0; }
 .drawer { font-size: var(--fs-sm); color: var(--sub); line-height: 1.7; display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
-.diff { white-space: pre-wrap; }
-.diff del { color: #ff8a8a; }
-.diff ins { color: #8be28b; text-decoration: none; }
-#changes { margin: 0; padding-left: 18px; }
 #tocText { width: 100%; min-height: 200px; font-size: var(--fs-sm); resize: vertical; }
 
 
@@ -445,7 +443,9 @@ body.settings-open #settings .set-dlg, body.patchNotes-open #patchNotes .set-dlg
 /* 이름과 스위치·버튼이 한 줄에 */
 .srow.one { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .srow.one.col { flex-direction: column; align-items: stretch; }
-#moreBox { margin: 0 0 0 16px; }
+#moreBox, #saveDeviceBox { margin-top: 0; }
+#moreBox { margin-left: 16px; }
+#saveSiloPwFld input { flex: 1; min-width: 0; }
 .set-page .opt-t { color: var(--fg); }
 .set-page .opt.dep { margin-left: 0; padding-left: 16px; border-left: none; }
 .slb { color: var(--fg); font-size: var(--fs-md); padding-top: 7px; }
@@ -497,3 +497,12 @@ body.settings-open #settings .set-dlg, body.patchNotes-open #patchNotes .set-dlg
   .sgrid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .set-dlg { transition: none; } }
+
+/* ⓘ 설명 버튼과 말풍선 (설정) */
+.info { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -8px 0; flex: none; color: var(--muted); border-radius: 50%; vertical-align: middle; transition: color var(--fast); }
+.info:hover, .info[aria-expanded="true"] { color: var(--fg); }
+.info svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.set-page .opt-t { flex-direction: row; align-items: center; }
+.tip { position: fixed; z-index: 9; width: max-content; max-width: min(300px, calc(100vw - 24px)); padding: 12px 14px; border-radius: var(--r-m); background: #f1f1f1; color: #0b0b0b; font-size: var(--fs-sm); line-height: 1.6; box-shadow: 0 8px 24px rgba(0,0,0,.5); animation: swap var(--fast) ease-out; }
+@media (pointer: coarse) { .info { width: 44px; height: 44px; margin: -12px 0; } .info svg { width: 20px; height: 20px; } }
+@media (prefers-reduced-motion: reduce) { .tip { animation: none; } }

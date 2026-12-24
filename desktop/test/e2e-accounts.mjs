@@ -44,8 +44,9 @@ const errors = [];
 const panel = await find(/^silo:\/\/ext\/sidepanel\.html/);
 
 // 교정하기: 이미 교정한 쪽이면 '다시 교정' 확인 창에 답하고, 교정이 시작될 때까지 기다림. 확인 창이 떴으면 true
+let one = true; // 이 쪽만 교정하기로 시작
 async function fix() {
-  await panel.click('#btnAnalyze');
+  await panel.click(one ? '#btnOne' : '#btnAnalyze');
   const which = await panel.waitForFunction(() => document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null, null, { timeout: 20000 });
   if ((await which.jsonValue()) !== 'ask') return false;
   await panel.click('#askOk');
@@ -138,7 +139,6 @@ await panel.click('#btnCloseSettings').catch(() => {});
 await site.click('#editPopup');
 const editor = await find(/make_book\.html/);
 await editor.waitForFunction(() => window.CKEDITOR && CKEDITOR.instances.content);
-if ((await panel.getAttribute('#btnAuto', 'aria-checked')) === 'true') await panel.click('#btnAuto');
 await fix();
 await panel.waitForSelector('#result[data-state="done"]', { timeout: 30000 });
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });

@@ -186,7 +186,7 @@ await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(400);
 
 // 자동로그인 (예전 '이 기기에 저장', Silo 로그인만, 마이픽은 계정에 있음)
-assert.equal(await panel.textContent('#savedInfo'), '꺼짐');
+assert.equal(await panel.getAttribute('#autoLoginSw', 'aria-checked'), 'false');
 await panel.click('#autoLoginSw');
 await panel.fill('#saveSiloPw', 'nope');
 await panel.click('#btnSaveDeviceGo');
