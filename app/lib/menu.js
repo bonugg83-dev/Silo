@@ -39,7 +39,10 @@ export function pickMenu(select) {
     if (name === shown) return;
     // 창이 열려 있다 닫히면서 바뀔 때만 글자가 위로 넘어감
     if (shown !== null && btn.offsetParent && !calm()) {
-      text.replaceChildren(el('span', 'pick-old', shown), el('span', 'pick-new', name));
+      const fresh = el('span', 'pick-new', name);
+      text.replaceChildren(el('span', 'pick-old', shown), fresh);
+      // 다 움직이면 글자만 남김: 두면 설정을 다시 열 때마다 옛 이름에서 바뀌는 움직임이 또 나옴 (pickIn .36초)
+      setTimeout(() => { if (fresh.isConnected) text.textContent = name; }, 400);
     } else text.textContent = name;
     shown = name;
   }

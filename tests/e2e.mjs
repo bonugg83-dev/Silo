@@ -576,7 +576,18 @@ await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-ex
   await panel.click('.menu-row[data-value="claude-sonnet-5-6"]');
   await panel.waitForFunction(() => /1순위 AI를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
   assert.equal(await panel.inputValue('#ai1'), 'claude-sonnet-5-6');
-  assert.equal(await panel.textContent('#ai1Btn .pick-new'), 'Claude Sonnet 5.6');
+  // 움직임이 끝나면 새 이름만 남음. 옛 이름이 남으면 설정을 다시 열 때마다 바뀌는 움직임이 또 나옴
+  await panel.waitForFunction(() => document.querySelector('#ai1Btn .pick-t').innerHTML === 'Claude Sonnet 5.6');
+  await panel.evaluate(() => {
+    window.pickMoves = 0;
+    document.addEventListener('animationstart', (e) => { if (/^pick/.test(e.animationName)) window.pickMoves++; });
+  });
+  await panel.click('#btnCloseSettings');
+  await panel.click('#btnOpenSettings');
+  await panel.click('.set-tab[data-tab="setCheck"]');
+  await panel.waitForTimeout(300);
+  assert.equal(await panel.textContent('#ai1Btn .pick-t'), 'Claude Sonnet 5.6');
+  assert.equal(await panel.evaluate(() => window.pickMoves), 0, '설정을 다시 열어도 움직이지 않음');
   // 바깥을 누르면 목록만 닫힘
   await panel.click('#ai1Btn');
   await panel.waitForSelector('.menu.open');
