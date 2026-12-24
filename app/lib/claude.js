@@ -8,7 +8,7 @@ export const MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · 저렴', inPrice: 2, outPrice: 10, cacheRead: 0.1 },
   { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 · 가장 정확', inPrice: 8, outPrice: 40, cacheRead: 0.2 },
   // 구글 Gemini: 설정에서 Gemini 키를 따로 넣어야 씀 (lib/gemini.js)
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 무료', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 무료 키 가능', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
   { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro · 유료 키만', inPrice: 2, outPrice: 12, cacheRead: 0.2, provider: 'gemini' },
 ];
 
@@ -142,8 +142,9 @@ export async function callClaude(params) {
   return { result, usage: json.usage || {}, model: json.model || model, turn: { user: userContent, assistant: json.content || [] } };
 }
 
-/** usage로 대략적인 비용(달러)을 계산한다. */
-export function estimateCostUsd(modelId, usage) {
+/** usage로 대략적인 비용(달러)을 계산한다. free: 구글 무료 키로 부른 것 (토큰을 써도 0원) */
+export function estimateCostUsd(modelId, usage, { free = false } = {}) {
+  if (free) return 0;
   const m = MODELS.find((x) => x.id === modelId) || MODELS[0];
   const inTok = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) * 1.25;
   return (inTok * m.inPrice + (usage.cache_read_input_tokens || 0) * (m.cacheRead ?? m.inPrice * 0.1)
