@@ -130,8 +130,5 @@ export function lockExpired(unlock, profile, now = Date.now()) {
   return min > 0 && now - (unlock.lastUsed || 0) > min * 60000;
 }
 
-/** 월 한도: 넘었으면 true (0 = 한도 없음) */
-export const overLimit = (profile, monthUsd) => Number(profile?.monthlyLimit) > 0 && monthUsd >= Number(profile.monthlyLimit);
-
 /** 다른 창이 같은 프로필로 교정 중인가 (60초 동안 소식 없으면 끝난 것으로) */
 export const runLockedByOther = (lock, me, now = Date.now()) => !!lock && lock.owner !== me && now - (lock.at || 0) < 60000;

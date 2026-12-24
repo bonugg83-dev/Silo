@@ -255,7 +255,7 @@ ipcMain.handle('tabs:get', (_e, id) => {
 });
 ipcMain.handle('tabs:getCurrent', (e) => (tabs.has(e.sender.id) ? tabInfo(e.sender) : undefined));
 function openPracticeWindow(url) {
-  const w = new BrowserWindow({ width: 1360, height: 920, autoHideMenuBar: true, title: 'Silo 테스트', backgroundColor: '#0b0b0b',
+  const w = new BrowserWindow({ width: 1360, height: 920, autoHideMenuBar: true, title: 'Silo 테스트', backgroundColor: '#030303',
     icon: path.join(EXT_DIR, 'icon128.png'), webPreferences: shimPrefs });
   registerTab(w.webContents, null);
   w.loadURL(url);
@@ -681,7 +681,7 @@ app.whenReady().then(() => {
   const uiPrefs = { partition: APP_PARTITION, preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: true };
 
   barView = new WebContentsView({ webPreferences: uiPrefs });
-  barView.setBackgroundColor('#0b0b0b');
+  barView.setBackgroundColor('#030303');
   siteView = makeSiteView(currentProfile);
   dividerView = new WebContentsView({ webPreferences: uiPrefs });
   dividerView.setBackgroundColor('#00000000');

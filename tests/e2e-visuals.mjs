@@ -189,29 +189,15 @@ assert.equal(uploads.length, 3, '앞 그림 하나만 새로 올림');
 assert.deepEqual(figs2.map((f) => fileOf(f.src)), [cropA, cropB], '고친 뒤: 가 그림, 나 사진');
 assert.equal(figs2[1].src, `/upload/crop/${legacy}`);
 
-// 3. 그림 자동 넣기를 끄면 예전 그림을 건드리지 않고 빨간 표시만
-await editor.evaluate((d) => { CKEDITOR.instances.content._data = d; }, editorOcr);
-await panel.click('#btnOpenSettings');
-await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
-await panel.click('.set-tab[data-tab="setCheck"]');
-await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
-await panel.locator('#autoVisuals').setChecked(false);
-await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
-await panel.click('#btnCloseSettings');
-await panel.waitForFunction(() => !document.body.classList.contains('settings-open'));
-await fix();
-assert.match(await panel.textContent('#why'), /\[그림 1\] 뒤 그림과 같은 사진이 들어 있음/);
-assert.ok(!/\[그림 2\]/.test(await panel.textContent('#why')), '마지막 그림은 맞는 사진');
-const figs3 = await apply();
-assert.equal(uploads.length, 3, '올리지 않음');
-assert.deepEqual(figs3.map((f) => f.src), [`/upload/crop/${legacy}`, `/upload/crop/${legacy}`], '편집기에 있던 그림은 그대로');
-await panel.click('#btnOpenSettings');
-await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
-await panel.click('.set-tab[data-tab="setCheck"]');
-await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
-await panel.locator('#autoVisuals').setChecked(true);
-await panel.click('#btnCloseSettings');
-await panel.waitForFunction(() => !document.body.classList.contains('settings-open'));
+// 3. 예전에 그림 자동 넣기를 꺼 둔 사람도 다시 켜면 자동으로 넣음 (설정 없앰)
+await panel.evaluate(async () => {
+  const { settings } = await chrome.storage.local.get('settings');
+  await chrome.storage.local.set({ settings: { ...settings, autoVisuals: false, verify: true, verifyFull: true } });
+});
+await panel.reload();
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open') && !document.body.classList.contains('splashing'));
+const kept = (await panel.evaluate(() => chrome.storage.local.get('settings'))).settings;
+assert.deepEqual([kept.autoVisuals, kept.verify, kept.verifyFull], [true, false, false]);
 
 // 4. 안전장치: 사이트가 시각과 상관없이 같은 이름을 주면(쪽마다 한 파일) 덮어써진 앞 그림은 넣지 않고 빨간 표시
 naming = 'page';

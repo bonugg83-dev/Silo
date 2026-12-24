@@ -302,7 +302,7 @@ const notes = await panel.evaluate(async () => {
   const a = [count(), !!document.querySelector('#btnNotesMore')];
   document.querySelector('#btnNotesMore').click();
   const b = count();
-  document.querySelector('#btnNotesOk').click();
+  document.querySelector('#btnCloseNotes').click();
   return { a, b, total: PATCH_NOTES.length };
 });
 assert.deepEqual(notes.a, [3, true]);

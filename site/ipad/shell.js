@@ -36,14 +36,14 @@
   const body = document.createElement('body');
   html.append(head, body);
   head.innerHTML = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
-    + '<meta name="theme-color" content="#0b0b0b"><title>Silo · 마이픽</title>';
+    + '<meta name="theme-color" content="#030303"><title>Silo · 마이픽</title>';
   const css = document.createElement('style');
   css.textContent = `
-    html, body { margin: 0; height: 100%; background: #0b0b0b; overflow: hidden; -webkit-text-size-adjust: 100%; }
+    html, body { margin: 0; height: 100%; background: #030303; overflow: hidden; -webkit-text-size-adjust: 100%; }
     body { font: 14px/1.3 -apple-system, "Apple SD Gothic Neo", "Pretendard", sans-serif; color: #f4f4f2;
       padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0); box-sizing: border-box; }
     #silo-root { position: relative; height: 100%; display: flex; flex-direction: column; }
-    #silo-bar { flex: 0 0 auto; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: #0b0b0b; border-bottom: 1px solid #222; }
+    #silo-bar { flex: 0 0 auto; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: #030303; border-bottom: 1px solid #222; }
     #silo-bar button { height: 34px; min-width: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid #2a2a2a; background: #161616; color: #f4f4f2; font: inherit; }
     #silo-bar button:active { background: #262626; }
     #silo-bar .brand { font-weight: 800; letter-spacing: -.02em; margin: 0 6px 0 2px; font-size: 17px; }
@@ -58,7 +58,7 @@
     #silo-left { position: relative; flex: 1 1 auto; overflow: hidden; background: #fff; }
     #silo-left iframe { position: absolute; top: 0; left: 0; border: 0; background: #fff; transform-origin: 0 0; visibility: hidden; }
     #silo-left iframe.on { visibility: visible; }
-    #silo-panel { flex: 0 0 auto; width: clamp(340px, 36vw, 520px); border: 0; border-left: 1px solid #222; background: #0b0b0b; }
+    #silo-panel { flex: 0 0 auto; width: clamp(340px, 36vw, 520px); border: 0; border-left: 1px solid #222; background: #030303; }
     #silo-root.full #silo-left { flex: 0 0 0; }
     #silo-root.full #silo-panel { flex: 1 1 auto; width: auto; border-left: 0; }
     #silo-root.full #silo-bar .site { display: none; }
