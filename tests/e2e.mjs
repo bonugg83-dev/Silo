@@ -154,7 +154,7 @@ const panel = await context.newPage();
 
 // 교정하기: 이미 교정한 쪽이면 '다시 교정' 확인 창에 답하고, 교정이 시작될 때까지 기다림. 확인 창이 떴으면 true
 let pacedSeen = false; // 수동 모드: 한 쪽을 교정한 뒤 쪽 넘김 간격 동안 교정하기가 막힘 (0.5.8)
-let one = false; // true면 '이 쪽만 교정하기'로 시작
+let one = false; // true면 자동모드를 끄고 시작 (이 쪽만)
 async function fix() {
   if (await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('paced'))) {
     pacedSeen = true;
@@ -162,7 +162,8 @@ async function fix() {
     assert.match(await panel.textContent('#wait'), /^\d+s$/, '남은 초 표시');
     await panel.evaluate(() => window.__siloPaceReset());
   }
-  await panel.click(one ? '#btnOne' : '#btnAnalyze');
+  if ((await panel.getAttribute('#btnAuto', 'aria-checked')) !== String(!one)) await panel.click('#btnAuto');
+  await panel.click('#btnAnalyze');
   const which = await panel.waitForFunction(() => document.querySelector('#askDlg')?.open ? 'ask' : document.querySelector('#btnAnalyze').classList.contains('on') ? 'on' : null, null, { timeout: 20000 });
   if ((await which.jsonValue()) !== 'ask') return false;
   await panel.click('#askOk');
@@ -189,7 +190,8 @@ await panel.waitForFunction(() => document.body.classList.contains('auth-open'))
 assert.ok(await panel.isVisible('#gateLogin'));
 await panel.click('#toSignup'); await panel.waitForFunction(() => document.activeElement?.id === 'newDisplayName', null, { timeout: 3000 }).catch(() => {}); // 가입 화면은 0.05초 뒤 이름 칸으로 포커스를 옮김
 assert.ok(await panel.isVisible('#gateSignup'));
-assert.equal(await panel.locator('#btnAuto, #btnToggleEdit, #tgOcr').count(), 0, '자동모드 스위치·수정하기·OCR과 다른 곳 없음 (0.5.24)');
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동모드 기본 켜짐');
+assert.equal(await panel.locator('#btnToggleEdit, #tgOcr').count(), 0, '수정하기·OCR과 다른 곳 없음 (0.5.24)');
 assert.equal(await panel.getAttribute('.hd .brand', 'aria-label'), 'Silo');
 
 // 2. 회원가입 · 로그아웃 · 다른 계정 · 다시 로그인
@@ -270,12 +272,12 @@ assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '새 계정 2순
 await panel.selectOption('#ai1', 'claude-opus-5-5'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
 await panel.selectOption('#ai2', 'gemini-3-flash-preview');
 await panel.click('#btnCloseSettings');
-// '이 쪽만 교정하기'는 이 쪽만
+// 자동모드를 끄면 이 쪽만 교정
 one = true;
 
 // 3. 151쪽 교정 (목차 팝업 실패 → 알림, 교정은 계속)
 await fix();
-assert.ok(await panel.isHidden('#btnOne'), '교정 중에는 이 쪽만 교정하기가 숨음');
+assert.ok(await panel.isDisabled('#btnAuto'), '교정 중에는 스위치 못 바꿈');
 assert.ok(await panel.evaluate(() => document.querySelector('#btnAnalyze').classList.contains('on')), '교정 중 네온');
 await panel.waitForFunction(() => document.querySelector('#result').dataset.state === 'busy' && document.querySelector('#stepLine').textContent.length > 0);
 const seen = new Set();
@@ -388,7 +390,7 @@ const bookA = (await panel.evaluate((k) => chrome.storage.local.get(k), `book:${
 const bookB = (await panel.evaluate((k) => chrome.storage.local.get(k), bookKeys.find((k) => !k.includes(pidA))))[bookKeys.find((k) => !k.includes(pidA))] || { pages: {} };
 assert.ok(Object.keys(bookA.pages).length >= 1 && Object.keys(bookB.pages).length === 0, '다른 계정의 진행은 섞이지 않음');
 await panel.click('#btnCloseSettings');
-one = false; // 교정하기: 끝까지
+one = false; // 자동모드 켬
 assert.equal(apiCalls.length, 4);
 const autoStart = Date.now();
 await fix();
@@ -397,7 +399,7 @@ await panel.waitForFunction(() => /^\d+s$/.test(document.querySelector('#wait').
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
 console.log('자동 모드:', await panel.textContent('#progress'), await panel.textContent('#error'));
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'));
-assert.ok(!(await panel.isDisabled('#btnOne')));
+assert.ok(!(await panel.isDisabled('#btnAuto')));
 assert.match(editor.url(), /book_page=153/);
 const save151 = saves.find((s) => s.page === 151 && s.gubun === 'next');
 assert.ok(save151.at - autoStart >= 2000, `쪽당 최소 2초 대기 (${save151.at - autoStart}ms)`);
@@ -464,7 +466,7 @@ await panel.click('#btnReview');
 await panel.waitForFunction(() => document.body.classList.contains('review-open'));
 await panel.waitForTimeout(500);
 assert.ok(Math.abs((await panel.locator('#sheet').boundingBox()).y) < 2, '검수 창이 올라옴');
-assert.equal(await panel.locator('#sheet #btnAnalyze, #sheet #btnOne').count(), 0, '검수 창에는 교정하기·자동모드 없음');
+assert.equal(await panel.locator('#sheet #btnAnalyze, #sheet #btnAuto').count(), 0, '검수 창에는 교정하기·자동모드 없음');
 await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-row').length > 0);
 assert.equal(await panel.locator('#reviewPages .rv-row').first().locator('.rv-pg').textContent(), '151쪽');
 assert.match(await panel.textContent('#reviewPages .rv-sum'), /1꼭 볼 쪽1참고/, '맨 위 요약: 남은 빨간 쪽 수 (미주만 있는 152쪽은 노랑)');

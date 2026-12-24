@@ -211,6 +211,7 @@ assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 
 await panel.click('label:has(#autoSubmit)');
 assert.ok(!(await panel.isChecked('#autoSubmit')));
 await panel.click('#btnCloseSettings');
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드');
 
 // 자동 모드: 151 → 152 → 153(마지막)까지. 단계 표시가 바뀐 때를 적어 둠
 await panel.evaluate(() => {

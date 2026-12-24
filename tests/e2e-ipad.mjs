@@ -195,6 +195,7 @@ if (kNow.getUTCDay() >= 1 && kNow.getUTCDay() <= 5) {
 }
 await panel.click('#wakeGrab'); // 끄기 (아래 교정 시험과 섞이지 않게)
 await panel.click('#btnCloseSettings');
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드');
 
 // 자동 모드: 151 → 152 → 153(마지막)
 await panel.click('#btnAnalyze');

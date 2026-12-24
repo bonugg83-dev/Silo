@@ -56,6 +56,7 @@ await home.waitForLoadState();
 await home.click('#editPopup');
 const editor = await find(/make_book\.html/);
 await editor.waitForFunction(() => window.CKEDITOR && CKEDITOR.instances.content);
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드 기본 켜짐');
 await panel.click('#btnAnalyze');
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 180000 });
 const progress = await panel.textContent('#progress');

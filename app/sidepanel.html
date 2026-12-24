@@ -11,13 +11,17 @@
     <div class="hd">
       <svg class="brand" id="brand" viewBox="0 -970 2005 1230" role="img" aria-label="Silo"><path class="ink" d="M502 -718 526 -771H559L569 -550H525Q475 -721 332 -721Q280 -721 251 -695.5Q222 -670 222 -626Q222 -596 241 -572.5Q260 -549 288.5 -532Q317 -515 367 -490Q439 -454 484.5 -423.5Q530 -393 563 -342.5Q596 -292 596 -218Q596 -154 560 -102.5Q524 -51 462 -21Q400 9 324 9Q277 9 233 -3Q189 -15 139 -41L104 0H73L53 -256L95 -263Q127 -150 180.5 -99.5Q234 -49 322 -49Q386 -49 423.5 -79.5Q461 -110 461 -163Q461 -193 441.5 -216Q422 -239 392 -256Q362 -273 309 -299Q234 -334 186 -365Q138 -396 104 -446.5Q70 -497 70 -569Q70 -629 103.5 -677Q137 -725 195.5 -752.5Q254 -780 326 -780Q428 -780 502 -718ZM991 0H671V-35L756 -55V-441L671 -468V-492L890 -540H911V-55L991 -35ZM1344 0H1024V-35L1109 -55V-731L1024 -758V-782L1243 -830H1264V-55L1344 -35ZM1969 -265Q1969 -188 1935.5 -125.5Q1902 -63 1837.5 -26.5Q1773 10 1684 10Q1595 10 1530.5 -26.5Q1466 -63 1432.5 -125.5Q1399 -188 1399 -265Q1399 -342 1432.5 -404.5Q1466 -467 1530.5 -503.5Q1595 -540 1684 -540Q1773 -540 1837.5 -503.5Q1902 -467 1935.5 -404.5Q1969 -342 1969 -265ZM1684 -41Q1749 -41 1775 -108Q1801 -175 1801 -265Q1801 -355 1775.5 -421.5Q1750 -488 1684 -488Q1618 -488 1592.5 -421.5Q1567 -355 1567 -265Q1567 -174 1592.5 -107.5Q1618 -41 1684 -41Z"/><path class="dot" d="M832 -780Q872 -780 896.5 -755.5Q921 -731 921 -697Q921 -664 897.5 -639.5Q874 -615 832 -615Q792 -615 769 -639.5Q746 -664 746 -697Q746 -731 769.5 -755.5Q793 -780 832 -780Z"/></svg>
       <span class="hd-r">
-        <span class="pg-wrap">
-          <span id="pageDot" class="dot-lbl hidden"><span class="dot" aria-hidden="true"></span><span id="pageDotTxt"></span></span>
-          <label class="pg"><input type="text" id="pageNum" inputmode="numeric" aria-label="쪽 번호"><span>쪽</span></label>
-          <input type="checkbox" id="nonePage" class="hidden">
-        </span>
         <button type="button" id="btnOpenSettings" class="icon" aria-label="설정"><svg class="stroke" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       </span>
+    </div>
+
+    <!-- 1층: 교정하기 · 자동모드 -->
+    <div class="r sb">
+      <div class="r">
+        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
+        <span id="wait" class="wait" hidden></span>
+      </div>
+      <button type="button" id="btnAuto" class="switch" role="switch" aria-checked="true">자동모드<span class="track"></span></button>
     </div>
 
     <div id="tocAlert" class="alert hidden">목차를 읽지 못했어요. <button type="button" id="btnTocRetry" class="link">다시 읽기</button></div>
@@ -31,13 +35,27 @@
         <div id="placeholder" class="ph">교정하기를 눌러 주세요</div>
         <div id="stepLine" class="stepline"></div>
         <div id="outputView" class="output-view"></div>
-        <textarea id="output" class="hidden" readonly aria-hidden="true"></textarea><!-- 표시 없는 결과 글 그대로 (화면에는 안 보임, 테스트가 읽음) -->
+        <textarea id="output" class="hidden" readonly aria-hidden="true"></textarea>
       </div>
       <ol id="why" class="why hidden" aria-label="표시한 곳"></ol>
       <div id="liveWarn" class="note warn"></div>
       <div id="notes" class="note"></div>
 
-      <button type="button" class="chip" id="tgToc" aria-pressed="false" aria-controls="tocPanel">목차</button>
+      <!-- 2층: 붙여넣기 -->
+      <div class="r">
+        <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
+        <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
+      </div>
+
+      <!-- 3층: 목차 · 쪽 번호 -->
+      <div class="r sb">
+        <button type="button" class="chip" id="tgToc" aria-pressed="false" aria-controls="tocPanel">목차</button>
+        <div class="r gap6">
+          <span id="pageDot" class="dot-lbl hidden"><span class="dot" aria-hidden="true"></span><span id="pageDotTxt"></span></span>
+          <label class="pg"><input type="text" id="pageNum" inputmode="numeric" aria-label="쪽 번호"><span>쪽</span></label>
+          <input type="checkbox" id="nonePage" class="hidden">
+        </div>
+      </div>
       <div id="dw" class="dw">
         <div id="tocPanel" class="drawer hidden">
           <div id="tocStatus" class="note"></div>
@@ -47,21 +65,8 @@
         </div>
       </div>
 
-    </div>
-
-    <!-- 아래 고정: 지금 할 수 있는 일만 보임 (결과가 없거나 교정 중이면 붙여넣기·확인함은 숨김) -->
-    <div class="dock">
+      <!-- 교정이 끝나면 나타나는 긴 검수 버튼 -->
       <button type="button" id="btnReview" class="review-bar hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
-      <div class="acts">
-        <!-- 한 버튼을 둘로 나눔: 왼쪽은 끝까지, 오른쪽 칸은 지금 쪽만 (0.5.24, 자동모드 스위치 대신) -->
-        <div class="split">
-          <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
-          <button type="button" id="btnOne" aria-label="이 쪽만 교정하기">이 쪽만</button>
-        </div>
-        <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
-        <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
-      </div>
-      <div class="under"><span id="wait" class="wait" hidden></span></div>
     </div>
   </section>
 

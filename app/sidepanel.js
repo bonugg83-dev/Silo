@@ -94,7 +94,6 @@ let running = false; // 교정하기가 도는 중 (한 쪽 또는 자동모드)
 let appMoving = false; // 앱이 직접 쪽을 옮기는 중 (검수 열기 등) → 쪽 따라가기 안 함
 let stopReq = false; // 교정 중에 교정하기를 한 번 더 눌러 멈추기를 요청함
 let abort = null;
-let autoMode = true; // 마지막에 누른 것: 교정하기(끝까지) true, 이 쪽만 교정하기 false
 let pasted = false; // 지금 결과를 편집기에 붙여 넣었는지 (강조를 검수로 넘길 때)
 
 // 안내 문구에 쓰는 버튼 이름. 버튼 이름을 바꾸면 여기도 같이 바꾼다
@@ -102,12 +101,13 @@ const LABEL = { fix: '교정하기', practice: '테스트', toc: '목차' };
 
 /**
  * 흰 버튼(강조)은 늘 하나. 교정이 도는 동안에는 네온만 (흰색 없음).
- * 끝까지(교정하기): 교정하기만. 이 쪽만: 교정하기 → 붙여넣기 → 검수.
+ * 자동모드: 교정하기만. 직접 할 때: 교정하기 → 붙여넣기 → 검수.
  */
 // 지금 편집 화면의 쪽이 이미 교정된 쪽인지 (책 기록에 있음). 그러면 교정하기를 강조하지 않음 (다시 누르면 비용이 또 듦)
 let pageDone = null; // {page, reviewed} 또는 null
+function autoOn() { return $('btnAuto').getAttribute('aria-checked') === 'true'; }
 function updateEmphasis() {
-  const stage = running ? 'run' : (autoMode || !current) ? 'fix' : pasted ? 'review' : 'paste';
+  const stage = running ? 'run' : (autoOn() || !current) ? 'fix' : pasted ? 'review' : 'paste';
   $('btnAnalyze').classList.toggle('white', stage === 'fix' && !pageDone);
   $('btnApply').classList.toggle('white', stage === 'paste');
   $('btnReview').classList.toggle('sec', stage !== 'review');
@@ -1318,7 +1318,7 @@ function status(text) {
 }
 function setBusy(busy) {
   for (const id of ['btnAnalyze', 'btnApply', 'btnReviewed']) $(id).disabled = busy || (running && id !== 'btnAnalyze');
-  $('btnOne').disabled = busy || running;
+  $('btnAuto').disabled = busy || running;
 }
 
 // ---------- 교정 중 한 줄 표시 ----------
@@ -2581,7 +2581,7 @@ function guard(fn) {
   };
 }
 
-/** autoMode(교정하기)면 쪽을 넘기며 끝까지, 아니면(이 쪽만 교정하기) 이 쪽만 */
+/** 교정하기: 자동모드가 켜져 있으면 쪽을 넘기며 계속, 꺼져 있으면 이 쪽만 */
 async function startRun() {
   if (!unlocked) { showGate(true); return; }
   // 교정이 도는 동안은 계정과 키를 고정 (중간에 다른 계정으로 바뀌어도 이 책은 이 키로)
@@ -2596,7 +2596,7 @@ async function startRun() {
   const st = await refreshStatus();
   if (st && pageDone && !(await ask({
     title: `${pageDone.page}쪽은 이미 교정했어요`,
-    body: `${pageDone.reviewed ? '검수까지 끝난 쪽이에요. ' : ''}다시 교정하면 AI 비용이 또 들어요.${autoMode ? ' 자동 모드는 이 쪽부터 다시 시작해요.' : ''}`,
+    body: `${pageDone.reviewed ? '검수까지 끝난 쪽이에요. ' : ''}다시 교정하면 AI 비용이 또 들어요.${autoOn() ? ' 자동 모드는 이 쪽부터 다시 시작해요.' : ''}`,
     ok: '다시 교정',
   }))) return;
   runPid = unlocked.pid;
@@ -2617,7 +2617,7 @@ async function startRun() {
   setBusy(false);
   let wasAuto = false;
   try {
-    if (autoMode) { wasAuto = true; await autoLoop(); } else {
+    if (autoOn()) { wasAuto = true; await autoLoop(); } else {
       const t0 = Date.now();
       runNote(st?.info);
       await analyze();
@@ -2650,24 +2650,27 @@ async function startRun() {
     refreshStatus();
   }
 }
-function pressStart(auto) {
-  // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
-  if (startRun.busy) return;
-  autoMode = auto;
-  startRun.busy = true;
-  startRun().finally(() => { startRun.busy = false; });
-}
 $('btnAnalyze').addEventListener('click', () => {
   if (stopReq) return; // 멈추는 중에는 더 눌러도 그대로
   if (!running && paceLocked()) return; // 쪽 넘김 간격(타이머) 동안은 수동·자동 모두 시작 못 함
   pop($('btnAnalyze'));
-  if (!running) { pressStart(true); return; }
+  if (!running) {
+    // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
+    if (startRun.busy) return;
+    startRun.busy = true;
+    startRun().finally(() => { startRun.busy = false; });
+    return;
+  }
   // 교정 중에 한 번 더 누르면: 하던 쪽까지만 하고 멈춤
   stopReq = true;
   autoRunning = false;
   $('btnAnalyze').classList.add('stopping');
 });
-$('btnOne').addEventListener('click', () => { if (!running && !paceLocked()) pressStart(false); });
+$('btnAuto').addEventListener('click', () => {
+  if (running || $('btnAuto').disabled) return;
+  $('btnAuto').setAttribute('aria-checked', String(!autoOn()));
+  updateEmphasis();
+});
 
 // 누르는 느낌 (0.15초)
 function pop(b) {
@@ -2701,9 +2704,6 @@ function showToc(open) {
   const dw = $('dw');
   const from = dw.getBoundingClientRect().height;
   clearTimeout(showToc.timer);
-  // 결과 칸은 남는 높이를 다 쓰므로, 펼치는 동안 지금 높이로 묶어 줄어들지 않게 (화면이 아래로 늘어남)
-  const res = $('result');
-  if (open && !res.style.height) { const h = res.getBoundingClientRect().height; res.style.flex = 'none'; res.style.height = `${h}px`; }
   if (open) {
     $('tocPanel').classList.remove('hidden');
     dw.classList.add('open');
@@ -2713,8 +2713,7 @@ function showToc(open) {
   void dw.offsetWidth;
   dw.style.height = `${to}px`;
   showToc.timer = setTimeout(() => {
-    if (open) { dw.style.height = 'auto'; dw.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
-    res.style.flex = ''; res.style.height = '';
+    if (open) { dw.style.height = 'auto'; return; }
     dw.classList.remove('open');
     $('tocPanel').classList.add('hidden');
   }, 360);
@@ -3469,7 +3468,7 @@ async function startAfterGrab() {
   await humanNap(3000, 6000); // 사람처럼: 편집 화면을 잠깐 본 뒤
   while (paceLocked()) await nap(1000);
   if (!unlocked || running || startRun.busy) return;
-  autoMode = true;
+  $('btnAuto').setAttribute('aria-checked', 'true');
   updateEmphasis();
   setProgress(`${head} 교정을 시작해요.`);
   startRun.busy = true;

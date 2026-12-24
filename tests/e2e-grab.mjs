@@ -175,6 +175,7 @@ assert.equal((await sess()).state, 'done', '가져오면 오늘 찾기 끝');
 // 편집 화면이 열리면 교정하기까지 누름 (자동 모드). 목차가 없어도 묻지 않고 교정이 돌기 시작
 await panel.waitForFunction(() => document.querySelector('#askDlg')?.open || document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 90000 });
 assert.ok(!(await panel.evaluate(() => document.querySelector('#askDlg')?.open)), '목차 없이 계속할지 묻지 않음');
+assert.equal(await panel.getAttribute('#btnAuto', 'aria-checked'), 'true', '자동 모드로 시작');
 
 // 다시 켜도(예: 21시) 찾지 않음
 await panel.reload();
