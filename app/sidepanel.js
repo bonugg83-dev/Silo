@@ -110,7 +110,7 @@ function updateEmphasis() {
   const stage = running ? 'run' : (auto || !current) ? 'fix' : pasted ? 'review' : 'paste';
   $('btnAnalyze').classList.toggle('white', stage === 'fix' && !pageDone);
   $('btnApply').classList.toggle('white', stage === 'paste');
-  $('btnReview').classList.toggle('sec', stage !== 'review');
+  $('btnReview').classList.toggle('white', stage === 'review');
 }
 
 /** 앱 안 확인 창. 취소가 먼저 포커스를 받고 Esc로 닫힌다. 고르면 true */
@@ -1070,7 +1070,8 @@ function toggleBox(box, btn, on = !$(box).classList.contains('open')) {
   $(box).classList.toggle('open', on);
   if (btn) $(btn).classList.toggle('white', on);
   for (const b of document.querySelectorAll(`.fold[data-fold="${box}"]`)) b.setAttribute('aria-expanded', String(on));
-  if (on) setTimeout(() => $(box).querySelector('input:not([type=file]):not([type=checkbox])')?.focus(), 50);
+  // 이 칸에 바로 있는 입력칸으로만 (안에 접혀 있는 다른 칸의 입력칸은 건너뜀)
+  if (on) setTimeout(() => [...$(box).querySelectorAll('input:not([type=file]):not([type=checkbox])')].find((i) => i.closest('.adv') === $(box))?.focus(), 50);
 }
 for (const b of document.querySelectorAll('.fold[data-fold]')) b.addEventListener('click', () => toggleBox(b.dataset.fold));
 async function changeKey() {
@@ -2763,6 +2764,9 @@ function showDrawer(panelId) {
   const dw = $('dw');
   const from = dw.getBoundingClientRect().height;
   clearTimeout(showDrawer.timer);
+  // 결과 칸은 남는 높이를 다 쓰므로, 펼치는 동안 지금 높이로 묶어 줄어들지 않게 (화면이 아래로 늘어남)
+  const res = $('result');
+  if (panelId && !res.style.height) { const h = res.getBoundingClientRect().height; res.style.flex = 'none'; res.style.height = `${h}px`; }
   if (panelId) {
     for (const id of ['tocPanel', 'diffPanel']) $(id).classList.toggle('hidden', id !== panelId);
     dw.classList.add('open');
@@ -2772,7 +2776,8 @@ function showDrawer(panelId) {
   void dw.offsetWidth;
   dw.style.height = `${to}px`;
   showDrawer.timer = setTimeout(() => {
-    if (panelId) { dw.style.height = 'auto'; return; }
+    if (panelId) { dw.style.height = 'auto'; dw.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
+    res.style.flex = ''; res.style.height = '';
     dw.classList.remove('open');
     for (const id of ['tocPanel', 'diffPanel']) $(id).classList.add('hidden');
   }, 360);
@@ -3055,7 +3060,7 @@ function updateReviewBadge(book) {
   updateEmphasis();
 }
 
-/** 검수 창 맨 위: 남은 빨강·노랑 쪽 수와 진행 막대 */
+/** 검수 창 맨 위: 남은 빨강·노랑 쪽 수 */
 function reviewSummary(c) {
   const sum = document.createElement('div');
   sum.className = 'rv-sum';
@@ -3067,17 +3072,7 @@ function reviewSummary(c) {
     return sp;
   };
   nums.append(num('nr', c.red, '꼭 볼 쪽'), num('ny', c.yellow, '참고'), num('', c.done, `/ ${c.total} 끝`));
-  const bar = document.createElement('div');
-  bar.className = 'rv-bar';
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', `전체 ${c.total}쪽 중 ${c.done}쪽 끝, 꼭 볼 쪽 ${c.red}, 참고 ${c.yellow}`);
-  for (const [n, cls] of [[c.done, 'bd'], [c.yellow, 'by'], [c.red, 'br']]) {
-    const sp = document.createElement('span');
-    sp.className = cls;
-    sp.style.width = `${c.total ? (n / c.total) * 100 : 0}%`;
-    bar.append(sp);
-  }
-  sum.append(nums, bar);
+  sum.append(nums);
   return sum;
 }
 
@@ -3163,7 +3158,7 @@ async function renderReview() {
     row.setAttribute('aria-label', `${n}쪽 열기${msgs.length ? `. ${msgs.join(', ')}` : ''}`);
     const ok = document.createElement('button');
     ok.type = 'button';
-    ok.className = `pill sm rv-ok${rec.reviewed ? ' white' : ''}`;
+    ok.className = 'pill sm rv-ok';
     ok.textContent = rec.reviewed ? '✓ 확인됨' : '확인함';
     ok.setAttribute('aria-pressed', String(!!rec.reviewed));
     ok.addEventListener('click', async (e) => {

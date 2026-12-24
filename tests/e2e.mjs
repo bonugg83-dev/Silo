@@ -258,6 +258,7 @@ await panel.waitForFunction(() => document.body.classList.contains('settings-ope
 assert.equal(await panel.locator('#btnClearBook').count(), 0, '이 책 기록 지우기 없음');
 // 새 계정 기본값 (0.5.22). 이 테스트는 2차 검증·확대를 보고, 자동 제출은 12번에서 직접 켜 보므로 여기서 바꿔 둠
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 assert.ok(!(await panel.isChecked('#verify')) && !(await panel.isChecked('#zoom')), '새 계정은 한 번 더 확인·확대 꺼짐');
 assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 제출 켜짐');
 await panel.click('label:has(#autoSubmit)');
@@ -381,6 +382,7 @@ for (const id of ['btnApplySave', 'btnApplyNext', 'pageStatus', 'timeWarn', 'vis
 // 6. 자동 모드: 151 → 152 → 153(마지막, 그림 자동 넣기)까지 멈추지 않음
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 assert.ok(!(await panel.isChecked('#pacing')), '기본으로 꺼짐 (0.5.19)');
 await panel.click('label:has(#pacing)'); // 켜서 시험
 assert.equal(await panel.inputValue('#paceMinSec'), '30');
@@ -527,6 +529,7 @@ await panel.waitForFunction(() => document.querySelector('#progress').textConten
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 assert.equal(await panel.locator('#dashSpacing').count(), 0, '줄표 설정 없음');
 assert.equal(await panel.getAttribute('#monthlyLimit', 'placeholder'), '한도 없음');
 assert.ok(!(await panel.textContent('#settings, body')).includes('0은 없음'));
@@ -563,6 +566,7 @@ const vw = await panel.evaluate(() => innerWidth);
 assert.ok(Math.abs(sb.x + sb.width / 2 - vw / 2) < 2, '설정 창이 가운데');
 assert.equal(await panel.getAttribute('.set-tab[data-tab="setAcct"]', 'aria-pressed'), 'true', '열면 계정부터');
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 // 관리자 피드백: 교정할 때 이미 한 번 가져왔고(12시간에 한 번), 지침에는 넣지 않음 (0.5.22). 가져오기 버튼은 바뀐 것만 다시 읽음
 assert.ok(feedbackFetches.includes('?idx=319679'), '피드백 팝업을 읽음');
 assert.match(await panel.textContent('#feedbackInfo'), /내 피드백 2건 · 모두에게 해당 2건/);

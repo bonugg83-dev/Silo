@@ -48,6 +48,9 @@ await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 15000 });
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
+await panel.locator('#pacing').setChecked(true); // 0.5.19부터 기본 꺼짐
+await panel.locator('#autoSubmit').setChecked(false); // 0.5.22부터 기본 켜짐 (켜져 있으면 끝에 8분을 기다림)
 await panel.fill('#paceMinSec', '1');
 await panel.fill('#paceMaxSec', '1');
 await panel.press('#paceMaxSec', 'Tab');

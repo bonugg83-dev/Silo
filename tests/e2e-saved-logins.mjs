@@ -119,6 +119,7 @@ assert.equal(st.settings.pacing, false, '일반 계정도 기본은 쪽 넘김 �
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수 (AI · 작업 · 비용)
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 for (const id of ['pacing', 'paceMinSec', 'paceMaxSec']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}도 일반 계정이 바꿈 (0.5.19)`);
 for (const id of ['ai1', 'ai2', 'verify', 'zoom', 'autoVisuals']) assert.ok(!(await panel.isDisabled(`#${id}`)), `${id}는 일반 계정도 바꿈`);
 assert.ok(await panel.isVisible('#ai2Row') && await panel.isVisible('#gemKeyArea'), '2순위 AI와 Gemini 키 칸도 보임');

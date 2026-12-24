@@ -142,7 +142,7 @@ assert.equal(bw.panel.width, 420, '닫으면 원래 패널 폭');
 assert.equal(await bar.$('#practice'), null, '테스트 버튼은 없앰');
 await bar.click('#notes');
 await panel.waitForFunction(() => document.body.classList.contains('patchNotes-open'));
-assert.match(await panel.textContent('#notesList'), /0\.5\.8/);
+assert.match(await panel.textContent('#notesList'), /Silo \d+\.\d+\.\d+/);
 if (process.env.SHOTS) { await sleep(600); await panel.screenshot({ path: path.join(process.env.SHOTS, 'desk-notes.png') }); }
 await panel.click('#btnNotesOk');
 for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
@@ -182,6 +182,9 @@ console.log('✓ 편집하기(팝업) → 목차 읽기 → 교정 → 편집기
 // 3. 자동 모드 151 → 153
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]'); // 설정 → 검수
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
+await panel.locator('#pacing').setChecked(true); // 0.5.19부터 기본 꺼짐
+await panel.locator('#autoSubmit').setChecked(false); // 0.5.22부터 기본 켜짐 (켜져 있으면 끝에 8분을 기다림)
 await panel.fill('#paceMinSec', '2');
 await panel.fill('#paceMaxSec', '3');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장 (저장 버튼 없음)

@@ -11,17 +11,13 @@
     <div class="hd">
       <svg class="brand" id="brand" viewBox="0 -970 2005 1230" role="img" aria-label="Silo"><path class="ink" d="M502 -718 526 -771H559L569 -550H525Q475 -721 332 -721Q280 -721 251 -695.5Q222 -670 222 -626Q222 -596 241 -572.5Q260 -549 288.5 -532Q317 -515 367 -490Q439 -454 484.5 -423.5Q530 -393 563 -342.5Q596 -292 596 -218Q596 -154 560 -102.5Q524 -51 462 -21Q400 9 324 9Q277 9 233 -3Q189 -15 139 -41L104 0H73L53 -256L95 -263Q127 -150 180.5 -99.5Q234 -49 322 -49Q386 -49 423.5 -79.5Q461 -110 461 -163Q461 -193 441.5 -216Q422 -239 392 -256Q362 -273 309 -299Q234 -334 186 -365Q138 -396 104 -446.5Q70 -497 70 -569Q70 -629 103.5 -677Q137 -725 195.5 -752.5Q254 -780 326 -780Q428 -780 502 -718ZM991 0H671V-35L756 -55V-441L671 -468V-492L890 -540H911V-55L991 -35ZM1344 0H1024V-35L1109 -55V-731L1024 -758V-782L1243 -830H1264V-55L1344 -35ZM1969 -265Q1969 -188 1935.5 -125.5Q1902 -63 1837.5 -26.5Q1773 10 1684 10Q1595 10 1530.5 -26.5Q1466 -63 1432.5 -125.5Q1399 -188 1399 -265Q1399 -342 1432.5 -404.5Q1466 -467 1530.5 -503.5Q1595 -540 1684 -540Q1773 -540 1837.5 -503.5Q1902 -467 1935.5 -404.5Q1969 -342 1969 -265ZM1684 -41Q1749 -41 1775 -108Q1801 -175 1801 -265Q1801 -355 1775.5 -421.5Q1750 -488 1684 -488Q1618 -488 1592.5 -421.5Q1567 -355 1567 -265Q1567 -174 1592.5 -107.5Q1618 -41 1684 -41Z"/><path class="dot" d="M832 -780Q872 -780 896.5 -755.5Q921 -731 921 -697Q921 -664 897.5 -639.5Q874 -615 832 -615Q792 -615 769 -639.5Q746 -664 746 -697Q746 -731 769.5 -755.5Q793 -780 832 -780Z"/></svg>
       <span class="hd-r">
+        <span class="pg-wrap">
+          <span id="pageDot" class="dot-lbl hidden"><span class="dot" aria-hidden="true"></span><span id="pageDotTxt"></span></span>
+          <label class="pg"><input type="text" id="pageNum" inputmode="numeric" aria-label="쪽 번호"><span>쪽</span></label>
+          <input type="checkbox" id="nonePage" class="hidden">
+        </span>
         <button type="button" id="btnOpenSettings" class="icon" aria-label="설정"><svg class="stroke" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       </span>
-    </div>
-
-    <!-- 1층: 교정하기 · 자동모드 -->
-    <div class="r sb">
-      <div class="r">
-        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
-        <span id="wait" class="wait" hidden></span>
-      </div>
-      <button type="button" id="btnAuto" class="switch" role="switch" aria-checked="true">자동모드<span class="track"></span></button>
     </div>
 
     <div id="tocAlert" class="alert hidden">목차를 읽지 못했어요. <button type="button" id="btnTocRetry" class="link">다시 읽기</button></div>
@@ -40,24 +36,11 @@
       <ol id="why" class="why hidden" aria-label="표시한 곳"></ol>
       <div id="liveWarn" class="note warn"></div>
 
-      <!-- 2층: 붙여넣기 · 수정하기 -->
-      <div class="r">
-        <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
-        <button type="button" id="btnToggleEdit" class="pill">수정하기</button>
-        <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
-      </div>
-
-      <!-- 3층: 보기 칩 · 쪽 번호 -->
-      <div class="r sb">
-        <div class="chips">
-          <button type="button" class="chip" data-panel="tocPanel" id="tgToc" aria-pressed="false">목차</button>
-          <button type="button" class="chip" data-panel="diffPanel" id="tgOcr" aria-pressed="false" disabled>OCR과 다른 곳</button>
-        </div>
-        <div class="r gap6">
-          <span id="pageDot" class="dot-lbl hidden"><span class="dot" aria-hidden="true"></span><span id="pageDotTxt"></span></span>
-          <label class="pg"><input type="text" id="pageNum" inputmode="numeric" aria-label="쪽 번호"><span>쪽</span></label>
-          <input type="checkbox" id="nonePage" class="hidden">
-        </div>
+      <!-- 목차 · OCR과 다른 곳(누르면 아래로 펼쳐짐), 오른쪽 끝에 수정하기 -->
+      <div class="chips">
+        <button type="button" class="chip" data-panel="tocPanel" id="tgToc" aria-pressed="false">목차</button>
+        <button type="button" class="chip" data-panel="diffPanel" id="tgOcr" aria-pressed="false" disabled>OCR과 다른 곳</button>
+        <button type="button" id="btnToggleEdit" class="edit">수정하기</button>
       </div>
       <div id="dw" class="dw">
         <div id="tocPanel" class="drawer hidden">
@@ -73,8 +56,20 @@
         </div>
       </div>
 
-      <!-- 교정이 끝나면 나타나는 긴 검수 버튼 -->
-      <button type="button" id="btnReview" class="review-bar hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
+    </div>
+
+    <!-- 아래 고정: 지금 할 수 있는 일만 보임 (결과가 없거나 교정 중이면 붙여넣기·확인함은 숨김) -->
+    <div class="dock">
+      <div class="acts">
+        <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
+        <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
+        <button type="button" id="btnReview" class="pill hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
+      </div>
+      <div class="run">
+        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
+        <span id="wait" class="wait" hidden></span>
+        <button type="button" id="btnAuto" class="switch" role="switch" aria-checked="true">자동모드<span class="track"></span></button>
+      </div>
     </div>
   </section>
 
@@ -197,36 +192,33 @@
               </div><div class="r"><button type="button" id="btnDelGKey" class="tb danger hidden">키 지우기</button></div></div></div>
             </div>
           </div>
-          <div class="srow">
-            <span class="slb">2차 검증</span>
-            <div class="sval">
-              <label class="opt"><span class="opt-t">교정 결과를 한 번 더 확인</span><input type="checkbox" id="verify" class="tg"></label>
-              <label class="opt dep"><span class="opt-t">원본 전체 다시 보기</span><input type="checkbox" id="verifyFull" class="tg"></label>
-              <label class="opt"><span class="opt-t">필요한 쪽만 확대 이미지로 다시 보기</span><input type="checkbox" id="zoom" class="tg"></label>
-            </div>
-          </div>
 
           <h3 class="set-h">작업</h3>
-          <div class="srow"><span class="slb">책 가져오기</span><div class="sval"><div class="sline"><span class="note" id="grabInfo">제한시간 긴 책부터, 완성도 5~80%만. 정한 시각에 앱이 켜질 때만 찾아요. 마이페이지에 작업중·완료요청인 책이 있으면 그날은 쉬고, 가져올 책이 없으면 10분마다 다시 봐요.</span><button type="button" id="btnGrabNow" class="pill sm">지금 한 번 찾기</button></div>
-            <div id="wakeRow" class="hidden"><label class="opt"><span class="opt-t">Silo 자동으로 켜기</span><input type="checkbox" id="wakeGrab" class="tg"></label><div class="opt sub"><span class="note">켜는 시각 (평일)</span><input type="time" id="wakeTime" class="num" value="19:00" step="60" aria-label="켜는 시각"></div><span class="note" id="wakeInfo">태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.</span></div></div></div>
-          <div class="srow"><span class="slb">제출</span><div class="sval"><label class="opt"><span class="opt-t">끝나면 자동 제출</span><input type="checkbox" id="autoSubmit" class="tg"></label><span class="note">자동 모드가 마지막 쪽까지 끝나면 8분쯤(7~9분) 기다린 뒤 "제출하기"까지 눌러요. 이 기기에서만 켜져요.</span></div></div>
-          <div class="srow"><span class="slb">시각자료</span><div class="sval"><label class="opt"><span class="opt-t">자동으로 잘라 넣기</span><input type="checkbox" id="autoVisuals" class="tg"></label></div></div>
-          <div class="srow">
-            <span class="slb">쪽 넘김 간격</span>
-            <div class="sval">
-              <label class="opt"><span class="opt-t">쪽마다 기다렸다 넘기기</span><input type="checkbox" id="pacing" class="tg"></label>
-              <div id="paceBox" class="adv"><div class="adv-in">
-                <div class="opt sub">
-                  <span class="note">쪽마다 기다리는 시간</span>
-                  <span class="r gap6"><input type="number" id="paceMinSec" class="num" min="0" max="600" step="5" aria-label="최소 초"> ~ <input type="number" id="paceMaxSec" class="num" min="0" max="600" step="5" aria-label="최대 초">초</span>
-                </div>
-              </div></div>
-            </div>
+          <div class="srow one">
+            <span class="opt-t">책 가져오기<span class="hint" id="grabInfo">제한시간이 긴 책부터, 완성도 5~80%만 찾아요.</span></span>
+            <button type="button" id="btnGrabNow" class="pill sm">지금 한 번 찾기</button>
           </div>
-          <div class="srow">
-            <span class="slb">관리자 피드백</span>
-            <div class="sval"><div class="sline"><span class="note" id="feedbackInfo"></span><button type="button" id="btnFeedback" class="pill sm">가져오기</button></div><div class="note">기록만 해요. 교정에는 넣지 않아요.</div></div>
+          <div id="wakeRow" class="srow one col hidden">
+            <label class="opt"><span class="opt-t">Silo 자동으로 켜기</span><input type="checkbox" id="wakeGrab" class="tg"></label>
+            <div class="opt sub"><span class="note">켜는 시각 (평일)</span><input type="time" id="wakeTime" class="num" value="19:00" step="60" aria-label="켜는 시각"></div>
+            <span class="note" id="wakeInfo">태블릿을 충전기에 꽂아 두세요. 정한 시각에 Silo가 켜지고, 이 계정으로 자동 로그인해서 책 가져오기를 켜요. 처음 켤 때 "다른 앱 위에 표시"를 허락해 주세요.</span>
           </div>
+          <div class="srow one col"><label class="opt"><span class="opt-t">끝나면 자동 제출<span class="hint">마지막 쪽을 마치고 8분쯤 뒤 "제출하기"까지 눌러요. 이 기기에서만 켜져요.</span></span><input type="checkbox" id="autoSubmit" class="tg"></label></div>
+          <div class="srow one"><span class="opt-t">세부 설정<span class="hint">한 번 더 확인, 시각자료, 쪽 넘김 간격, 관리자 피드백</span></span><button type="button" class="fold tb" data-fold="moreBox" aria-expanded="false" aria-controls="moreBox" aria-label="세부 설정"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div>
+          <div id="moreBox" class="adv"><div class="adv-in">
+            <label class="opt"><span class="opt-t">교정 결과를 한 번 더 확인</span><input type="checkbox" id="verify" class="tg"></label>
+            <label class="opt dep"><span class="opt-t">원본 전체 다시 보기</span><input type="checkbox" id="verifyFull" class="tg"></label>
+            <label class="opt"><span class="opt-t">필요한 쪽만 확대 이미지로 다시 보기</span><input type="checkbox" id="zoom" class="tg"></label>
+            <label class="opt"><span class="opt-t">시각자료 자동으로 잘라 넣기</span><input type="checkbox" id="autoVisuals" class="tg"></label>
+            <label class="opt"><span class="opt-t">쪽마다 기다렸다 넘기기</span><input type="checkbox" id="pacing" class="tg"></label>
+            <div id="paceBox" class="adv"><div class="adv-in">
+              <div class="opt sub">
+                <span class="note">기다리는 시간</span>
+                <span class="r gap6"><input type="number" id="paceMinSec" class="num" min="0" max="600" step="5" aria-label="최소 초"> ~ <input type="number" id="paceMaxSec" class="num" min="0" max="600" step="5" aria-label="최대 초">초</span>
+              </div>
+            </div></div>
+            <div class="opt static"><span class="opt-t">관리자 피드백<span class="hint" id="feedbackInfo"></span><span class="hint">기록만 해요. 교정에는 넣지 않아요.</span></span><button type="button" id="btnFeedback" class="pill sm">가져오기</button></div>
+          </div></div>
 
           <h3 class="set-h">비용</h3>
           <div class="srow"><span class="slb">오늘</span><div class="sval"><div class="sline start"><b id="costToday" class="big-num">$0.00</b><span id="costTodayWon" class="note"></span></div><div id="todayCost" class="note"></div></div></div>
@@ -257,14 +249,13 @@
   <section id="gate" class="gate scroll" aria-label="로그인">
     <aside id="savedList" class="saved-list hidden" aria-label="자동로그인 계정">
       <h2 class="saved-h">자동로그인</h2>
-      <p class="note">누르면 바로 들어가요.</p>
       <div id="savedItems" class="saved-items"></div>
     </aside>
     <div class="auth-card">
       <svg class="brand auth-brand" viewBox="0 -970 2005 1230" role="img" aria-label="Silo"><path class="ink" d="M502 -718 526 -771H559L569 -550H525Q475 -721 332 -721Q280 -721 251 -695.5Q222 -670 222 -626Q222 -596 241 -572.5Q260 -549 288.5 -532Q317 -515 367 -490Q439 -454 484.5 -423.5Q530 -393 563 -342.5Q596 -292 596 -218Q596 -154 560 -102.5Q524 -51 462 -21Q400 9 324 9Q277 9 233 -3Q189 -15 139 -41L104 0H73L53 -256L95 -263Q127 -150 180.5 -99.5Q234 -49 322 -49Q386 -49 423.5 -79.5Q461 -110 461 -163Q461 -193 441.5 -216Q422 -239 392 -256Q362 -273 309 -299Q234 -334 186 -365Q138 -396 104 -446.5Q70 -497 70 -569Q70 -629 103.5 -677Q137 -725 195.5 -752.5Q254 -780 326 -780Q428 -780 502 -718ZM991 0H671V-35L756 -55V-441L671 -468V-492L890 -540H911V-55L991 -35ZM1344 0H1024V-35L1109 -55V-731L1024 -758V-782L1243 -830H1264V-55L1344 -35ZM1969 -265Q1969 -188 1935.5 -125.5Q1902 -63 1837.5 -26.5Q1773 10 1684 10Q1595 10 1530.5 -26.5Q1466 -63 1432.5 -125.5Q1399 -188 1399 -265Q1399 -342 1432.5 -404.5Q1466 -467 1530.5 -503.5Q1595 -540 1684 -540Q1773 -540 1837.5 -503.5Q1902 -467 1935.5 -404.5Q1969 -342 1969 -265ZM1684 -41Q1749 -41 1775 -108Q1801 -175 1801 -265Q1801 -355 1775.5 -421.5Q1750 -488 1684 -488Q1618 -488 1592.5 -421.5Q1567 -355 1567 -265Q1567 -174 1592.5 -107.5Q1618 -41 1684 -41Z"/><path class="dot" d="M832 -780Q872 -780 896.5 -755.5Q921 -731 921 -697Q921 -664 897.5 -639.5Q874 -615 832 -615Q792 -615 769 -639.5Q746 -664 746 -697Q746 -731 769.5 -755.5Q793 -780 832 -780Z"/></svg>
 
       <form id="gateLogin" class="stack" autocomplete="on">
-        <div class="gate-title"><h1 id="loginTitle">다시 오셨네요</h1><p class="note">아이디와 비밀번호로 로그인해 주세요. 처음이면 아래 회원가입을 눌러 주세요.</p></div>
+        <div class="gate-title"><h1 id="loginTitle">다시 오셨네요</h1></div>
         <label class="fld">아이디<input type="text" id="loginId" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
         <label class="fld">비밀번호<input type="password" id="loginPw" autocomplete="current-password"></label>
         <button type="submit" id="btnLogin" class="pill white block">로그인</button>
@@ -277,8 +268,8 @@
       </form>
 
       <form id="gateSignup" class="stack hidden" autocomplete="off">
-        <div class="gate-title"><h1>계정 만들기</h1><p id="signupSub" class="note">어느 컴퓨터에서나 같은 아이디로 로그인할 수 있어요. API 키는 Claude나 Gemini 중 하나만 있어도 되고, 비밀번호로 잠가 저장해요. 다른 키는 나중에 설정에서 넣을 수 있어요.</p></div>
-        <label class="fld">이름<input type="text" id="newDisplayName" maxlength="20" autocomplete="name" spellcheck="false" placeholder="실제 이름 (관리자가 누구 계정인지 알아보게)"></label>
+        <div class="gate-title"><h1>계정 만들기</h1></div>
+        <label class="fld">이름<input type="text" id="newDisplayName" maxlength="20" autocomplete="name" spellcheck="false" placeholder="실제 이름"></label>
         <label class="fld">아이디<input type="text" id="newName" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="영문, 숫자, 한글 2~20자"></label>
         <label class="fld">비밀번호<input type="password" id="newPw1" autocomplete="new-password" placeholder="4자 이상"></label>
         <label class="fld">비밀번호 확인<input type="password" id="newPw1b" autocomplete="new-password"></label>

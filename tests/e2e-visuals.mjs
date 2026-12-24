@@ -195,6 +195,7 @@ await editor.evaluate((d) => { CKEDITOR.instances.content._data = d; }, editorOc
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 await panel.locator('#autoVisuals').setChecked(false);
 await panel.waitForFunction(() => /저장했어요/.test(document.querySelector('#advancedMsg').textContent));
 await panel.click('#btnCloseSettings');
@@ -208,6 +209,7 @@ assert.deepEqual(figs3.map((f) => f.src), [`/upload/crop/${legacy}`, `/upload/cr
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 await panel.locator('#autoVisuals').setChecked(true);
 await panel.click('#btnCloseSettings');
 await panel.waitForFunction(() => !document.body.classList.contains('settings-open'));
