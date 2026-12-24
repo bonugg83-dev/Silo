@@ -22,6 +22,7 @@ import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
 import { latestBook, isDoneTodayNotice } from './lib/mypage.js';
 import { pickMenu, CHECK } from './lib/menu.js';
+import { pressEffect } from './lib/press.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -2769,7 +2770,6 @@ async function startRun() {
 $('btnAnalyze').addEventListener('click', () => {
   if (stopReq) return; // 멈추는 중에는 더 눌러도 그대로
   if (!running && paceLocked()) return; // 쪽 넘김 간격(타이머) 동안은 수동·자동 모두 시작 못 함
-  pop($('btnAnalyze'));
   if (!running) {
     // 시작 전 확인(이미 교정한 쪽인지 등)하는 사이 또 눌러도 두 번 시작하지 않게
     if (startRun.busy) return;
@@ -2788,17 +2788,8 @@ $('btnAuto').addEventListener('click', () => {
   updateEmphasis();
 });
 
-// 누르는 느낌 (0.15초)
-function pop(b) {
-  b.classList.remove('pop');
-  void b.offsetWidth;
-  b.classList.add('pop');
-}
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('.pill');
-  if (b && b.id !== 'btnAnalyze' && !b.disabled) pop(b);
-});
-document.addEventListener('animationend', (e) => { if (e.animationName === 'press') e.target.classList.remove('pop'); });
+// 누르면 닿은 곳에서 빛이 퍼짐
+pressEffect();
 
 // 붙여넣기: 흰 물이 차오르며 '성공', 잠깐 뒤 가라앉음
 let copyTimer;
