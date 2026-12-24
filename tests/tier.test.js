@@ -16,9 +16,9 @@ test('특별 계정은 설정 그대로', () => {
 });
 
 test('일반 계정도 쪽 넘김 간격을 직접 정함 (0.5.19)', () => {
-  const s = applyTier({ priority: 'gemini', claudeModel: 'claude-fable-5-2', verify: false, zoom: false, pacing: false, paceMinSec: 5, paceMaxSec: 10 }, 'basic');
+  const s = applyTier({ priority: 'gemini', claudeModel: 'claude-sonnet-5-6', verify: false, zoom: false, pacing: false, paceMinSec: 5, paceMaxSec: 10 }, 'basic');
   assert.deepEqual([s.pacing, s.paceMinSec, s.paceMaxSec], [false, 5, 10]);
-  assert.deepEqual([s.priority, s.claudeModel, s.verify, s.zoom], ['gemini', 'claude-fable-5-2', false, false]);
+  assert.deepEqual([s.priority, s.claudeModel, s.verify, s.zoom], ['gemini', 'claude-sonnet-5-6', false, false]);
   assert.deepEqual(BASIC_FIXED, {});
 });
 

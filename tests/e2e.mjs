@@ -172,9 +172,9 @@ async function fix() {
 }
 
 panel.on('pageerror', (e) => errors.push('panel: ' + e.message));
-// 계정 서버가 400/404로 답하는 건 정상(틀린 비밀번호, 아직 없는 비용 문서)이라 브라우저가 찍는 오류 줄은 뺌
+// 계정 서버가 400/404로, OpenAI가 401로 답하는 건 정상(틀린 비밀번호, 아직 없는 비용 문서, 틀린 키)이라 브라우저가 찍는 오류 줄은 뺌
 const cloudFails = new Set();
-panel.on('response', (r) => { if (/googleapis\.com/.test(r.url()) && r.status() >= 400) cloudFails.add(r.status()); });
+panel.on('response', (r) => { if (/googleapis\.com|api\.openai\.com/.test(r.url()) && r.status() >= 400) cloudFails.add(r.status()); });
 panel.on('console', (m) => {
   if (m.type() !== 'error') return;
   const st = /status of (\d+)/.exec(m.text());
@@ -267,10 +267,10 @@ assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 
 await panel.click('label:has(#autoSubmit)');
 await panel.click('label:has(#verify)');
 await panel.click('label:has(#zoom)');
-assert.equal(await panel.inputValue('#ai1'), 'gemini-3-flash-preview', '새 계정 1순위 Gemini 3 Flash');
-assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '새 계정 2순위 Claude');
-await panel.selectOption('#ai1', 'claude-opus-5-5'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
-await panel.selectOption('#ai2', 'gemini-3-flash-preview');
+assert.equal(await panel.inputValue('#ai1'), 'gemini-helium', '새 계정 1순위 Gemini Helium');
+assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '새 계정 2순위 Claude');
+await panel.selectOption('#ai1', 'claude-opus-5-6'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
+await panel.selectOption('#ai2', 'gemini-helium');
 await panel.click('#btnCloseSettings');
 // 자동모드를 끄면 이 쪽만 교정
 one = true;
@@ -295,7 +295,7 @@ console.log('--- 151쪽 결과 ---\n' + out);
 assert.equal(apiCalls.length, 2, '1차 작성 + 2차 검증(고칠 곳만)');
 const c1 = apiCalls[0];
 assert.equal(c1.headers['x-api-key'], KEY_A, '로그인한 계정의 키 사용');
-assert.equal(c1.body.model, 'claude-opus-5-5');
+assert.equal(c1.body.model, 'claude-opus-5-6');
 assert.equal(c1.body.output_config.effort, 'high');
 assert.equal(c1.body.output_config.format.type, 'json_schema');
 assert.equal(c1.body.fallbacks, 'default');
@@ -590,15 +590,15 @@ await context.route(/generativelanguage\.googleapis\.com/, (route) => {
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.match(await panel.textContent('#ai2'), /Gemini 3 Flash · 무료/, 'Gemini 3 Flash는 무료로 표시');
-assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-5', '앞에서 Claude를 1순위로 바꿈');
-assert.equal(await panel.inputValue('#ai2'), 'gemini-3-flash-preview', '2순위 Gemini 기본은 무료 키로 되는 3 Flash');
-await panel.selectOption('#ai1', 'gemini-3-flash-preview');
+assert.match(await panel.textContent('#ai2'), /Gemini Helium · 무료/, 'Gemini Helium는 무료로 표시');
+assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-6', '앞에서 Claude를 1순위로 바꿈');
+assert.equal(await panel.inputValue('#ai2'), 'gemini-helium', '2순위 Gemini 기본은 무료 키로 되는 Helium');
+await panel.selectOption('#ai1', 'gemini-helium');
 await panel.waitForFunction(() => /Gemini 키가 없어요/.test(document.querySelector('#settingsMsg').textContent));
-assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-5', '1순위를 Gemini로 바꾸면 2순위는 Claude');
+assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '1순위를 Gemini로 바꾸면 2순위는 Claude');
 let st11 = await panel.evaluate(() => chrome.storage.local.get('settings'));
 assert.equal(st11.settings.priority, 'gemini');
-assert.equal(st11.settings.model, 'gemini-3-flash-preview', '비용 표시는 먼저 쓸 AI 모델로');
+assert.equal(st11.settings.model, 'gemini-helium', '비용 표시는 먼저 쓸 AI 모델로');
 await panel.evaluate(async (g) => { const { unlock } = await chrome.storage.session.get('unlock'); await chrome.storage.session.set({ unlock: { ...unlock, gkey: g } }); }, GKEY);
 await panel.waitForTimeout(300);
 await panel.click('#btnCloseSettings');
@@ -607,12 +607,12 @@ await fix();
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
 assert.equal(await panel.textContent('#error'), '', '한도는 오류로 멈추지 않음');
 assert.equal(geminiCalls.length, 1, 'Gemini 하루 한도는 다시 시도하지 않고 바로 넘김');
-assert.match(geminiCalls[0].url, /gemini-3-flash-preview:generateContent/);
+assert.match(geminiCalls[0].url, /gemini-helium:generateContent/);
 assert.equal(geminiCalls[0].key, GKEY);
 assert.ok(apiCalls.length > claudeBefore, 'Claude로 다시 교정');
 assert.equal(apiCalls[claudeBefore].call, 1, 'Claude는 1차 작성부터 처음부터');
 assert.equal(apiCalls[claudeBefore].headers['x-api-key'], KEY_A);
-assert.match(await panel.textContent('#notes'), /Gemini 한도에 걸려서 이 쪽은 Claude Opus 5\.5로 처음부터 다시 교정했어요/);
+assert.match(await panel.textContent('#notes'), /Gemini 한도에 걸려서 이 쪽은 Claude Opus 5\.6로 처음부터 다시 교정했어요/);
 // 같은 창에서 다음 교정: Gemini는 한도가 풀릴 때까지 건너뜀
 const claudeBefore2 = apiCalls.length;
 await fix();
@@ -620,6 +620,57 @@ await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classLi
 assert.equal(geminiCalls.length, 1, '쉬는 동안 Gemini를 부르지 않음');
 assert.ok(apiCalls.length > claudeBefore2);
 assert.match(await panel.textContent('#notes'), /Gemini가 한도에 걸려 쉬는 중이라/);
+
+// 11-2. GPT: 설정에서 키를 넣고 1순위로 고르면 GPT로 교정, 비용은 따로
+const OKEY = 'sk-proj-TESTGPTKEY_abcdefghijklmnop123';
+const gptCalls = [];
+await context.route('https://api.openai.com/**', (route) => {
+  const req = route.request();
+  const headers = { 'access-control-allow-origin': '*' };
+  if (req.headers().authorization !== `Bearer ${OKEY}`) return route.fulfill({ status: 401, contentType: 'application/json', headers, body: JSON.stringify({ error: { message: 'Incorrect API key provided' } }) });
+  if (req.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers, body: '{"data":[]}' });
+  const body = JSON.parse(req.postData());
+  gptCalls.push(body);
+  const text = body.input.at(-1).content.at(-1).text;
+  const out = /2차 검수/.test(text) ? verifyFor(lastPage) : resultFor(lastPage = Number((text.match(/작업 쪽: (\d+)/) || [])[1]));
+  return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ status: 'completed', model: body.model,
+    output: [{ type: 'reasoning', encrypted_content: 'LOCKED', summary: [] }, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(out) }] }],
+    usage: { input_tokens: 10000, output_tokens: 3000 } }) });
+});
+await panel.click('#btnOpenSettings');
+await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
+assert.equal(await panel.textContent('#gptKeyState'), '키 없음');
+await panel.click('.fold[data-fold="oKeyBox"]');
+await panel.fill('#newOKey', 'sk-proj-WRONGWRONGWRONGWRONG'); await panel.fill('#oKeyPw', '1234');
+await panel.click('#btnSaveOKey');
+await panel.waitForFunction(() => /받지 않아요/.test(document.querySelector('#settingsMsg').textContent));
+await panel.fill('#newOKey', OKEY);
+await panel.click('#btnSaveOKey');
+await panel.waitForFunction(() => document.querySelector('#gptKeyState').textContent === '키 유효');
+await panel.selectOption('#ai1', 'gpt-6.2-sol');
+await panel.waitForFunction(() => /1순위 AI를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
+assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '2순위는 그대로');
+assert.ok(!(await panel.textContent('#ai2')).includes('GPT'), '2순위에는 다른 회사 AI만');
+await panel.click('#btnCloseSettings');
+const claudeBefore3 = apiCalls.length;
+await fix();
+await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+assert.equal(await panel.textContent('#error'), '');
+assert.ok(gptCalls.length >= 1 && gptCalls.every((c) => c.model === 'gpt-6.2-sol'), 'GPT로 교정');
+assert.equal(apiCalls.length, claudeBefore3, 'Claude는 부르지 않음');
+const gptUsd = gptCalls.length * 0.05; // 입력 1만×$2 + 출력 3천×$10
+await panel.waitForFunction((t) => document.querySelector('#monthSplit').textContent.endsWith(t), `GPT $${gptUsd.toFixed(2)}`);
+assert.match(await panel.textContent('#todayCost'), /GPT 1쪽, 쪽당/);
+await panel.click('#btnOpenSettings');
+await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
+await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.waitForTimeout(600);
+if (process.env.SHOT_GPT) await panel.screenshot({ path: process.env.SHOT_GPT });
+await panel.selectOption('#ai1', 'claude-opus-5-6');
+assert.equal(await panel.inputValue('#ai2'), 'gpt-6.2-sol', '2순위였던 Claude를 1순위로 올리면 자리를 바꿈');
+await panel.click('#btnCloseSettings');
+await panel.waitForTimeout(300);
 
 // 12. 끝나면 자동 제출 (설정, 이 기기만): 마지막 쪽까지 간 뒤 검수할 쪽이 남아 있어도 간격을 기다렸다 제출 (AI 검수는 따로 안 함)
 assert.ok(!saves.some((s) => s.gubun === 'complete'), '설정을 켜기 전에는 제출하지 않음');

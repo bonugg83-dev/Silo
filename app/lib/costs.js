@@ -68,22 +68,26 @@ export function costLabel(usd, { plus = true, wonPerUsd = 1450 } = {}) {
 const wonOf = (usd) => `약 ${Math.round(usd * 1450).toLocaleString('ko-KR')}원`;
 
 /**
- * 설정창 비용 칸의 회사별 줄. Claude는 쓴 만큼, Gemini는 무료 키면 0원·유료 키면 쓴 만큼.
- * @param {{usd, pages, gusd, gpages, month, gmonth}} c  합계와 그중 Gemini 몫
- * @param {{tier: 'free'|'paid'|'unknown', hasGemini: boolean}} g  지금 Gemini 키
+ * 설정창 비용 칸의 회사별 줄. Claude와 GPT는 쓴 만큼, Gemini는 무료 키면 0원·유료 키면 쓴 만큼.
+ * @param {{usd, pages, gusd, gpages, month, gmonth, ousd?, opages?, omonth?}} c  합계와 그중 Gemini(g)·GPT(o) 몫
+ * @param {{tier: 'free'|'paid'|'unknown', hasGemini: boolean, hasGpt: boolean}} g  지금 키
  * @returns {{today: string, month: string}}
  */
-export function costSplit(c, { tier = 'unknown', hasGemini = false } = {}) {
+export function costSplit(c, { tier = 'unknown', hasGemini = false, hasGpt = false } = {}) {
+  const { ousd = 0, opages = 0, omonth = 0 } = c;
   const basis = tier === 'unknown' ? ' (유료 키 기준)' : '';
-  const cPages = Math.max(0, c.pages - c.gpages);
+  const cPages = Math.max(0, c.pages - c.gpages - opages);
   const today = [];
-  if (cPages) today.push(`Claude ${cPages}쪽, 쪽당 ${wonOf(Math.max(0, c.usd - c.gusd) / cPages)}`);
+  if (cPages) today.push(`Claude ${cPages}쪽, 쪽당 ${wonOf(Math.max(0, c.usd - c.gusd - ousd) / cPages)}`);
   if (c.gpages) today.push(`Gemini ${c.gpages}쪽, ${c.gusd > 0 ? `쪽당 ${wonOf(c.gusd / c.gpages)}${basis}` : '무료'}`);
-  let month = '';
+  if (opages) today.push(`GPT ${opages}쪽, 쪽당 ${wonOf(ousd / opages)}`);
+  const parts = [];
   if (hasGemini || c.gmonth > 0) {
     const g = c.gmonth > 0 ? `$${c.gmonth.toFixed(2)}${basis}` : tier === 'free' ? '무료' : '$0.00';
-    month = `Claude $${Math.max(0, c.month - c.gmonth).toFixed(2)} · Gemini ${g}`;
+    parts.push(`Gemini ${g}`);
   }
+  if (hasGpt || omonth > 0) parts.push(`GPT $${omonth.toFixed(2)}`);
+  const month = parts.length ? [`Claude $${Math.max(0, c.month - c.gmonth - omonth).toFixed(2)}`, ...parts].join(' · ') : '';
   return { today: today.join('\n'), month };
 }
 

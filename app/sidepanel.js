@@ -35,11 +35,12 @@ import {
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
 import { isGemini, isGeminiKey, verifyGeminiKey, geminiTierOf, isFreeTierError } from './lib/gemini.js';
-import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, providerOf, AI_NAME } from './lib/routing.js';
+import { isGpt, isGptKey, verifyGptKey } from './lib/gpt.js';
+import { aiOrder, isLimitError, limitRestMs, migrateModels, normalizeAiSettings, providerOf, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
   AVATAR_COLORS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
-  bookKey, tocKey, costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, geminiTierKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
+  bookKey, tocKey, costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, geminiTierKey, gptCostKey, gptPagesKey, gptMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
@@ -49,14 +50,17 @@ import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from '.
 const $ = (id) => document.getElementById(id);
 const TOC_VERSION = 2;
 
-// 새로 쓰는 사람의 기본값 (사용자 2026-12-18): 1순위 Gemini 3 Flash, 2순위 Claude, 한 번 더 확인·원본 전체 다시 보기·확대 끔,
+// 새로 쓰는 사람의 기본값 (사용자 2026-12-18): 1순위 Gemini(무료 키로 되는 모델), 2순위 Claude, 한 번 더 확인·원본 전체 다시 보기·확대 끔,
 // 시각자료 자동으로 잘라 넣기 켬, 끝나면 자동 제출 켬(새 계정만, NEW_ACCOUNT_AUTO_SUBMIT). 이미 쓰던 사람의 설정은 바꾸지 않는다(LEGACY_DEFAULTS).
 const DEFAULT_SETTINGS = {
   keys: [], // 예전 버전(계정 없던 때)의 평문 키. 회원가입 때 골라 쓰면 지움
-  model: 'gemini-3-flash-preview',
+  model: 'gemini-helium',
   priority: 'gemini',
-  geminiModel: 'gemini-3-flash-preview',
-  claudeModel: 'claude-opus-5-5',
+  geminiModel: 'gemini-helium',
+  second: 'claude',
+  claudeModel: 'claude-opus-5-6',
+  gptModel: 'gpt-6.2-sol',
+  modelRev: 1, // 새 Gemini 기본 모델로 바꿨음 (lib/routing.js migrateModels)
   fallback: true,
   effort: 'high',
   verify: false,
@@ -82,13 +86,13 @@ const DEFAULT_SETTINGS = {
 };
 // 0.5.22 전의 기본값: 이미 저장된 설정에 칸이 비어 있으면 새 기본값 대신 이것으로 채워, 쓰던 사람의 설정이 바뀌지 않게 한다
 // (priority가 없으면 model로 정함, routing.js normalizeAiSettings)
-const LEGACY_DEFAULTS = { model: 'claude-opus-5-5', priority: undefined, geminiModel: undefined, claudeModel: undefined, verify: true, verifyFull: false, zoom: true };
+const LEGACY_DEFAULTS = { model: 'claude-opus-5-6', priority: undefined, geminiModel: undefined, claudeModel: undefined, second: undefined, gptModel: undefined, verify: true, verifyFull: false, zoom: true };
 const NEW_ACCOUNT_AUTO_SUBMIT = true; // 새로 가입한 계정은 이 기기에서 "끝나면 자동 제출" 켬
 
 let settings = { ...DEFAULT_SETTINGS };
 const pickNewDefaults = () => {
-  const { model, priority, geminiModel, claudeModel, fallback, verify, verifyFull, zoom, autoVisuals } = DEFAULT_SETTINGS;
-  return { model, priority, geminiModel, claudeModel, fallback, verify, verifyFull, zoom, autoVisuals };
+  const { model, priority, second, geminiModel, claudeModel, gptModel, fallback, verify, verifyFull, zoom, autoVisuals } = DEFAULT_SETTINGS;
+  return { model, priority, second, geminiModel, claudeModel, gptModel, fallback, verify, verifyFull, zoom, autoVisuals };
 };
 let usedBefore = false; // 켤 때 이 기기에 계정이 있었음 (패치노트)
 let current = null;
@@ -132,10 +136,11 @@ function ask({ title, body = '', ok = '확인', danger = false }) {
 }
 // ---------- 교정자 프로필 (lib/profiles.js) ----------
 let profiles = []; // platform.storage.local "profiles"
-let unlocked = null; // {pid, key, gkey, lastUsed} (platform.storage.session "unlock"). gkey: Gemini 키 (넣었으면)
+let unlocked = null; // {pid, key, gkey, okey, lastUsed} (platform.storage.session "unlock"). gkey: Gemini 키, okey: GPT 키 (넣었으면)
 let runPid = ''; // 교정이 도는 동안 고정한 프로필과 키
 let runKey = '';
 let runGKey = '';
+let runOKey = '';
 const PANEL_ID = crypto.randomUUID();
 
 const pid = () => runPid || unlocked?.pid || '';
@@ -175,12 +180,14 @@ async function setLockState(on) {
     : { lockState: { pid: (await platform.storage.local.get('activeProfileId')).activeProfileId || '', unlocked: false, at: Date.now() } };
   await platform.storage.local.set(st);
 }
-async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = '') {
-  unlocked = { pid: p.id, key: apiKey, gkey, mpw, lastUsed: Date.now() };
+async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = '', okey = '') {
+  unlocked = { pid: p.id, key: apiKey, gkey, okey, mpw, lastUsed: Date.now() };
   siloPwHeld = siloPw; // 마이픽 계정이 없으면 바로 물어볼 때 다시 묻지 않게 (화면에만, 저장 안 함)
   mypickVerified = '';
   // Gemini 키만 있는 계정인데 Claude 모델이 골라져 있으면 Gemini로
   if (!apiKey && gkey && settings.priority !== 'gemini') settings = normalizeAiSettings({ ...settings, priority: 'gemini' });
+  // GPT 키만 있는 계정이면 GPT로
+  if (!apiKey && !gkey && okey && settings.priority !== 'gpt') settings = normalizeAiSettings({ ...settings, priority: 'gpt' });
   settings = applyTier(settings, tierOf(p)); // 일반 계정 고정값 (0.5.19부터 없음)
   await platform.storage.local.set({ settings });
   cloudSes = ses ? { ...ses, pid: p.id } : null;
@@ -693,15 +700,16 @@ function prepSignup() {
 }
 const NEED_NET = '인터넷 연결이 필요해요. 연결한 뒤 다시 해 주세요.';
 /**
- * 비밀번호로 계정의 키를 풂. Claude 키(enc)와 Gemini 키(genc) 중 하나만 있는 계정도 있음.
- * 비밀번호가 틀리면 null, 맞으면 {key, gkey} (없는 쪽은 '')
+ * 비밀번호로 계정의 키를 풂. Claude 키(enc)·Gemini 키(genc)·GPT 키(oenc) 중 하나만 있는 계정도 있음.
+ * 비밀번호가 틀리면 null, 맞으면 {key, gkey, okey} (없는 쪽은 '')
  */
 async function unlockKeys(p, pw) {
   const key = p.enc ? await decryptKey(p.enc, pw) : '';
   const gkey = p.genc ? await decryptKey(p.genc, pw) : '';
-  if (p.enc ? !key : !gkey) return null;
+  const okey = p.oenc ? await decryptKey(p.oenc, pw) : '';
+  if (p.enc ? !key : p.genc ? !gkey : !okey) return null;
   const mpw = p.menc ? await decryptKey(p.menc, pw) : '';
-  return { key: key || '', gkey: gkey || '', mpw: mpw || '' };
+  return { key: key || '', gkey: gkey || '', okey: okey || '', mpw: mpw || '' };
 }
 /** 처음 계정일 때: 계정이 없던 때의 책·비용 기록을 이 계정 것으로 */
 async function adoptLegacy(p) {
@@ -715,9 +723,10 @@ async function signup() {
   const code = $('newCode').value.trim();
   const legacy = settings.keys.find((k) => k.id === $('legacyKey').value);
   const typed = legacy ? legacy.key : $('newKey').value.trim();
-  // 키 모양으로 Claude(sk-ant-)인지 Gemini인지 가림: 둘 중 하나만 있으면 가입할 수 있음
+  // 키 모양으로 Claude(sk-ant-)인지 GPT(sk-)인지 Gemini인지 가림: 하나만 있으면 가입할 수 있음
   const apiKey = isApiKey(typed) ? typed : '';
   const geminiKey = !apiKey && isGeminiKey(typed) ? typed : '';
+  const gptKey = isGptKey(typed) ? typed : '';
   const pw = $('newPw1').value;
   const mypickId = $('newMypickId').value.trim();
   const mypickPw = $('newMypickPw').value;
@@ -727,7 +736,7 @@ async function signup() {
     : findAccount(name) ? '이 컴퓨터에 이미 있는 아이디예요. 로그인해 주세요.'
       : checkPassword(pw, $('newPw1b').value)
         || (!code ? '가입 코드를 넣어 주세요.' : '')
-        || (!apiKey && !geminiKey ? 'API 키 형식이 아니에요. Claude 키(sk-ant-…)나 Gemini 키를 띄어쓰기 없이 붙여 넣어 주세요.' : '')
+        || (!apiKey && !geminiKey && !gptKey ? 'API 키 형식이 아니에요. Claude 키(sk-ant-…), Gemini 키, GPT 키(sk-…) 중 하나를 띄어쓰기 없이 붙여 넣어 주세요.' : '')
         || (checkMypick && (!mypickId || !mypickPw) ? '마이픽 아이디와 비밀번호를 넣어 주세요.' : '');
   if (bad) { $('gateMsg').textContent = bad; return; }
   if (geminiKey) {
@@ -736,6 +745,11 @@ async function signup() {
     const v = await verifyGeminiKey(geminiKey);
     if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `구글이 이 키를 받지 않아요: ${v.reason}`; return; }
     settings = normalizeAiSettings({ ...settings, priority: 'gemini' }); // Claude 키가 없으니 처음부터 Gemini 먼저
+  }
+  if (gptKey) {
+    $('gateMsg').textContent = 'GPT 키를 확인하는 중…';
+    const v = await verifyGptKey(gptKey);
+    if (!v.ok) { $('gateMsg').textContent = v.offline ? NEED_NET : `OpenAI가 이 키를 받지 않아요: ${v.reason}`; return; }
   }
   if (checkMypick) {
     // 마이픽에 실제로 로그인해 보고 맞을 때만 가입 (오타로 엉뚱한 아이디가 묶이면 일반 계정은 못 바꿈)
@@ -750,7 +764,7 @@ async function signup() {
   // (Claude 키만 있어도 1순위는 Gemini: 키가 없는 AI는 건너뛰므로 Claude로 교정하고, 나중에 Gemini 키를 넣으면 Gemini가 먼저)
   settings = normalizeAiSettings({ ...settings, ...pickNewDefaults() });
   const first = !profiles.length;
-  const p = await makeProfile({ name, apiKey, geminiKey, password: pw, index: profiles.length });
+  const p = await makeProfile({ name, apiKey, geminiKey, gptKey, password: pw, index: profiles.length });
   if (mypickId && mypickPw) { p.mypickId = mypickId; p.menc = await encryptKey(mypickPw, pw); }
   p.displayName = displayName;
   p.avatar = pickDefaultAvatar(); // 사진을 고르기 전까지 쓸 기본 그림 (계정에 저장)
@@ -775,7 +789,7 @@ async function signup() {
   }
   for (const id of ['newDisplayName', 'newName', 'newPw1', 'newPw1b', 'newKey', 'newCode', 'newMypickId', 'newMypickPw']) $(id).value = '';
   if (geminiKey) await platform.storage.local.set({ settings });
-  await openProfile(p, apiKey, ses, geminiKey, p.mypickId ? mypickPw : '', pw);
+  await openProfile(p, apiKey, ses, geminiKey, p.mypickId ? mypickPw : '', pw, gptKey);
 }
 /** 서버의 계정 기록을 이 컴퓨터에 반영 (없으면 새로 둠) */
 function mergeCloudProfile(local, remote, uid) {
@@ -800,7 +814,7 @@ async function login(cred = null) {
       if (!local) { $('gateMsg').textContent = `${NEED_NET} (이 컴퓨터에서 처음 로그인하는 아이디예요)`; return; }
       const k = await unlockKeys(local, pw);
       if (!k) { $('gateMsg').textContent = '비밀번호가 맞지 않아요.'; $('loginPw').select(); return; }
-      await openProfile(local, k.key, null, k.gkey, k.mpw);
+      await openProfile(local, k.key, null, k.gkey, k.mpw, '', k.okey);
       msg('settingsMsg', '인터넷이 안 돼서 이 컴퓨터에 남은 기록으로 들어왔어요.');
       return;
     }
@@ -816,10 +830,10 @@ async function login(cred = null) {
   await platform.storage.local.set({ profiles });
   if (first) await adoptLegacy(p);
   if (r.settings) {
-    settings = migratePace(normalizeAiSettings({ ...settings, ...LEGACY_DEFAULTS, ...r.settings, keys: settings.keys, paceRev: r.settings.paceRev || 0 }));
+    settings = migratePace(migrateModels(normalizeAiSettings({ ...settings, ...LEGACY_DEFAULTS, ...r.settings, keys: settings.keys, paceRev: r.settings.paceRev || 0, modelRev: r.settings.modelRev || 0 })));
     await platform.storage.local.set({ settings });
   }
-  await openProfile(p, k.key, r.session, k.gkey, k.mpw, pw);
+  await openProfile(p, k.key, r.session, k.gkey, k.mpw, pw, k.okey);
 }
 /** 예전에 이 컴퓨터에만 만든 계정: 비밀번호가 맞으면 가입 코드를 받아 온라인으로 옮김 */
 async function moveOnline(p, pw) {
@@ -851,11 +865,11 @@ async function moveOnline(p, pw) {
 /** 이 컴퓨터에만 쌓인 비용 기록을 서버로 (온라인으로 옮길 때 한 번) */
 async function uploadLocalCosts(p, ses) {
   const all = await platform.storage.local.get(null);
-  const re = new RegExp(`^(cost|costpages|costg|costgpages):${p.id}:(\\d{4}-\\d{2}-\\d{2})$`);
+  const re = new RegExp(`^(cost|costpages|costg|costgpages|costo|costopages):${p.id}:(\\d{4}-\\d{2}-\\d{2})$`);
   const days = {};
   for (const [key, v] of Object.entries(all)) {
     const m = re.exec(key);
-    if (m) (days[m[2]] ||= {})[{ cost: 'usd', costpages: 'pages', costg: 'gusd', costgpages: 'gpages' }[m[1]]] = Number(v) || 0;
+    if (m) (days[m[2]] ||= {})[{ cost: 'usd', costpages: 'pages', costg: 'gusd', costgpages: 'gpages', costo: 'ousd', costopages: 'opages' }[m[1]]] = Number(v) || 0;
   }
   try {
     for (const [day, c] of Object.entries(days)) await cloud.addCost(ses, { ...c, day });
@@ -934,8 +948,11 @@ async function addCost(usd, provider = 'claude') {
   const k = costKey(pid());
   const mk = costMonthKey(pid());
   const gem = provider === 'gemini';
-  const r = await costLock(() => bumpLocal({ [k]: usd, [mk]: usd, ...(gem ? { [geminiCostKey(pid())]: usd, [geminiMonthKey(pid())]: usd } : {}) }));
-  pushCost({ usd, ...(gem ? { gusd: usd } : {}) });
+  const gpt = provider === 'gpt';
+  const r = await costLock(() => bumpLocal({ [k]: usd, [mk]: usd,
+    ...(gem ? { [geminiCostKey(pid())]: usd, [geminiMonthKey(pid())]: usd } : {}),
+    ...(gpt ? { [gptCostKey(pid())]: usd, [gptMonthKey(pid())]: usd } : {}) }));
+  pushCost({ usd, ...(gem ? { gusd: usd } : {}), ...(gpt ? { ousd: usd } : {}) });
   // 월 한도에 닿으면 자동모드는 이 쪽까지만
   if (autoRunning && overLimit(me(), r[mk] || 0)) {
     autoRunning = false;
@@ -947,12 +964,13 @@ async function addCost(usd, provider = 'claude') {
 async function logPage(entry) {
   const id = pid();
   const gem = isGemini(entry.model);
+  const gpt = isGpt(entry.model);
   await costLock(async () => {
     const { usageLog = [] } = await platform.storage.local.get('usageLog');
     const log = [...usageLog, { at: Date.now(), pid: id, ...entry }].slice(-300);
-    await bumpLocal({ [costPagesKey(id)]: 1, ...(gem ? { [geminiPagesKey(id)]: 1 } : {}) }, { usageLog: log });
+    await bumpLocal({ [costPagesKey(id)]: 1, ...(gem ? { [geminiPagesKey(id)]: 1 } : {}), ...(gpt ? { [gptPagesKey(id)]: 1 } : {}) }, { usageLog: log });
   });
-  pushCost({ pages: 1, ...(gem ? { gpages: 1 } : {}) });
+  pushCost({ pages: 1, ...(gem ? { gpages: 1 } : {}), ...(gpt ? { opages: 1 } : {}) });
   showTodayCost();
 }
 // 비용 합계는 온라인에도 (여러 컴퓨터 합계). 올리지 못한 건 모아 두었다가 다음에 올림
@@ -1006,24 +1024,26 @@ async function syncCost() {
   await platform.storage.local.set({
     [costMonthKey(id)]: pos(m.usd), [costKey(id)]: pos(day.usd), [costPagesKey(id)]: pos(day.pages),
     [geminiMonthKey(id)]: pos(m.gusd), [geminiCostKey(id)]: pos(day.gusd), [geminiPagesKey(id)]: pos(day.gpages),
+    [gptMonthKey(id)]: pos(m.ousd), [gptCostKey(id)]: pos(day.ousd), [gptPagesKey(id)]: pos(day.opages),
   });
   showTodayCost();
 }
 const won = (usd) => `약 ${Math.round(usd * 1450).toLocaleString()}원`;
 async function showTodayCost() {
   if (!pid()) return;
-  const r = await platform.storage.local.get([costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey].map((f) => f(pid())));
+  const r = await platform.storage.local.get([costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, gptCostKey, gptPagesKey, gptMonthKey].map((f) => f(pid())));
   const usd = r[costKey(pid())] || 0;
   const month = r[costMonthKey(pid())] || 0;
   $('costToday').textContent = `$${usd.toFixed(2)}`;
   $('costTodayWon').textContent = usd > 0 ? won(usd) : ''; // 0원은 적지 않음
   $('costMonth').textContent = `$${month.toFixed(2)}`;
   $('costMonthWon').textContent = month > 0 ? won(month) : '';
-  // 회사별로 나눠 보여 줌: Claude는 쓴 만큼, Gemini는 무료 키면 0원
+  // 회사별로 나눠 보여 줌: Claude와 GPT는 쓴 만큼, Gemini는 무료 키면 0원
   const split = costSplit({
     usd, month, pages: r[costPagesKey(pid())] || 0,
     gusd: r[geminiCostKey(pid())] || 0, gpages: r[geminiPagesKey(pid())] || 0, gmonth: r[geminiMonthKey(pid())] || 0,
-  }, { tier: geminiTier(), hasGemini: !!me()?.gmask });
+    ousd: r[gptCostKey(pid())] || 0, opages: r[gptPagesKey(pid())] || 0, omonth: r[gptMonthKey(pid())] || 0,
+  }, { tier: geminiTier(), hasGemini: !!me()?.gmask, hasGpt: !!me()?.omask });
   $('todayCost').textContent = split.today;
   $('monthSplit').textContent = split.month;
   const lim = Number(me()?.monthlyLimit) || 0;
@@ -1039,7 +1059,7 @@ async function loadSettings() {
   const fresh = !Object.keys(raw).length; // 이 기기에 저장된 설정이 없음 = 새로 쓰는 사람
   profiles = s.profiles || [];
   // 먼저 쓸 AI·회사별 모델 (예전 설정은 고른 모델 하나로 정함)
-  settings = normalizeAiSettings({ ...DEFAULT_SETTINGS, ...(fresh ? {} : LEGACY_DEFAULTS), ...raw });
+  settings = migrateModels(normalizeAiSettings({ ...DEFAULT_SETTINGS, ...(fresh ? {} : { ...LEGACY_DEFAULTS, modelRev: 0 }), ...raw }));
   // 예전 버전: 키 하나(apiKey) → 이름 붙은 키 목록 (프로필로 옮기기 전까지만 둠)
   if (raw.apiKey && !(raw.keys && raw.keys.length)) {
     settings.keys = [{ id: crypto.randomUUID(), name: '내 키', key: raw.apiKey }];
@@ -1059,9 +1079,9 @@ async function persist() {
   await platform.storage.local.set({ settings });
   if (me()?.uid) quietly((s) => cloud.saveSettings(s, settings));
 }
-const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 Claude 키나 Gemini 키를 넣어 주세요.');
+const needKeyMsg = () => (!unlocked ? '로그인해 주세요.' : '설정에서 AI 키를 넣어 주세요.');
 /** 지금 쓸 수 있는 키 (교정 중에는 시작할 때의 키) */
-const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey || unlocked?.gkey || '' });
+const keysNow = () => ({ claude: runKey || unlocked?.key || '', gemini: runGKey || unlocked?.gkey || '', gpt: runOKey || unlocked?.okey || '' });
 /** 한도에 걸린 AI를 쉬게 할 끝 시각 (이 창에서만 기억) */
 const limitedUntil = {};
 /** 그 AI를 왜 쉬게 했는지 (메모 문구용): '한도에 걸려서' | '답이 늦어서' | '바빠서' */
@@ -1117,6 +1137,7 @@ function renderMe() {
   if (!$('nameInline').matches(':focus')) $('nameInline').value = p.displayName || '';
   paintKeyStates();
   $('btnDelGKey').classList.toggle('hidden', !p.gmask);
+  $('btnDelOKey').classList.toggle('hidden', !p.omask);
   $('monthlyLimit').value = p.monthlyLimit || '';
   renderSavedInfo();
 }
@@ -1199,7 +1220,7 @@ async function setGeminiKey() {
   const p = me();
   const gk = $('newGKey').value.trim();
   if (!isGeminiKey(gk)) {
-    msg('settingsMsg', /^sk-ant-/.test(gk) ? '이건 Claude 키예요. 구글 AI Studio에서 받은 Gemini 키를 넣어 주세요.' : 'Gemini 키를 띄어쓰기 없이 통째로 붙여 넣어 주세요.');
+    msg('settingsMsg', /^sk-/.test(gk) ? '이건 Gemini 키가 아니에요. 구글 AI Studio에서 받은 Gemini 키를 넣어 주세요.' : 'Gemini 키를 띄어쓰기 없이 통째로 붙여 넣어 주세요.');
     return;
   }
   const pw = $('gKeyPw').value;
@@ -1222,7 +1243,7 @@ async function setGeminiKey() {
 }
 async function deleteGeminiKey() {
   const p = me();
-  if (!p.enc) { msg('settingsMsg', '키가 하나는 있어야 해요. Claude 키를 먼저 넣은 뒤 지워 주세요.'); return; }
+  if (!p.enc && !p.oenc) { msg('settingsMsg', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
   if (!(await ask({ title: 'Gemini 키를 지울까요?', body: '지우면 Gemini 모델로 교정할 수 없어요.', ok: '지우기', danger: true }))) return;
   p.genc = '';
   p.gmask = '';
@@ -1233,6 +1254,47 @@ async function deleteGeminiKey() {
   renderMe();
   msg('settingsMsg', 'Gemini 키를 지웠어요.');
 }
+/** GPT 키 넣기·바꾸기: 다른 키처럼 로그인 비밀번호로 잠가 저장 (온라인 계정에도) */
+async function setGptKey() {
+  const p = me();
+  const ok = $('newOKey').value.trim();
+  if (!isGptKey(ok)) {
+    msg('settingsMsg', /^sk-ant-/.test(ok) ? '이건 Claude 키예요. OpenAI에서 받은 키를 넣어 주세요.' : 'GPT 키 형식이 아니에요. sk- 로 시작하는 키를 붙여 넣어 주세요.');
+    return;
+  }
+  const pw = $('oKeyPw').value;
+  if (!(await unlockKeys(p, pw))) { msg('settingsMsg', '비밀번호가 맞지 않아요.'); return; }
+  // 키가 진짜 되는지 OpenAI에 물어봄 (비용 없음). 인터넷이 안 되면 일단 저장
+  msg('settingsMsg', 'GPT 키를 확인하는 중…');
+  const v = await verifyGptKey(ok);
+  if (!v.ok && !v.offline) { msg('settingsMsg', `OpenAI가 이 키를 받지 않아요: ${v.reason}`); return; }
+  p.oenc = await encryptKey(ok, pw);
+  p.omask = maskKey(ok);
+  await saveProfiles();
+  unlocked.okey = ok;
+  await platform.storage.session.set({ unlock: unlocked });
+  $('newOKey').value = '';
+  $('oKeyPw').value = '';
+  toggleBox('oKeyBox', null, false);
+  keyCheck.pid = '';
+  renderMe();
+  showTodayCost();
+  msg('settingsMsg', 'GPT 키를 넣었어요. 1순위나 2순위 AI에서 GPT를 고르면 써요.');
+}
+async function deleteGptKey() {
+  const p = me();
+  if (!p.enc && !p.genc) { msg('settingsMsg', '키가 하나는 있어야 해요. 다른 AI 키를 먼저 넣은 뒤 지워 주세요.'); return; }
+  if (!(await ask({ title: 'GPT 키를 지울까요?', body: '지우면 GPT 모델로 교정할 수 없어요.', ok: '지우기', danger: true }))) return;
+  p.oenc = '';
+  p.omask = '';
+  await saveProfiles();
+  unlocked.okey = '';
+  await platform.storage.session.set({ unlock: unlocked });
+  keyCheck.pid = '';
+  renderMe();
+  showTodayCost();
+  msg('settingsMsg', 'GPT 키를 지웠어요.');
+}
 async function changePassword() {
   const p = me();
   const ks = await unlockKeys(p, $('oldPw').value);
@@ -1242,13 +1304,14 @@ async function changePassword() {
   const encNew = ks.key ? await encryptKey(ks.key, $('newPw').value) : undefined;
   // Gemini 키도 새 비밀번호로 다시 잠금
   const gencNew = ks.gkey ? await encryptKey(ks.gkey, $('newPw').value) : '';
+  const oencNew = ks.okey ? await encryptKey(ks.okey, $('newPw').value) : '';
   // 마이픽 비밀번호도
   const mencNew = ks.mpw ? await encryptKey(ks.mpw, $('newPw').value) : '';
   if (p.uid) {
     // 온라인 계정은 서버 비밀번호도 같이 바꿔야 함 (인터넷 필요)
     if (!online()) { msg('settingsMsg', '비밀번호를 바꾸려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
     try {
-      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined, menc: mencNew || undefined });
+      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined, oenc: oencNew || undefined, menc: mencNew || undefined });
       await keepSession();
     } catch (e) {
       msg('settingsMsg', e instanceof OfflineError ? NEED_NET : e.message);
@@ -1257,6 +1320,7 @@ async function changePassword() {
   }
   if (encNew) p.enc = encNew;
   if (gencNew) p.genc = gencNew;
+  if (oencNew) p.oenc = oencNew;
   if (mencNew) p.menc = mencNew;
   await saveProfiles();
   // 이 기기에 저장해 둔 비밀번호도 새것으로
@@ -1322,16 +1386,15 @@ function fillAiSelects() {
   s1.innerHTML = '';
   for (const m of MODELS) s1.add(new Option(m.label, m.id));
   s1.value = settings.model;
-  const other = settings.priority === 'gemini' ? 'claude' : 'gemini';
   const s2 = $('ai2');
   s2.innerHTML = '';
   s2.add(new Option('없음 (1순위만 씀)', ''));
-  for (const m of MODELS.filter((x) => providerOf(x.id) === other)) s2.add(new Option(m.label, m.id));
-  s2.value = settings.fallback === false ? '' : settings[`${other}Model`];
+  for (const m of MODELS.filter((x) => providerOf(x.id) !== settings.priority)) s2.add(new Option(m.label, m.id));
+  s2.value = settings.fallback === false ? '' : settings[`${settings.second}Model`];
 }
 // 키 상태: 키 글자 대신 "키 유효 / 키 없음"만. 유효한지는 로그인한 뒤 한 번 회사에 물어봄 (비용 없음)
-const keyCheck = { pid: '', claude: '', gemini: '' }; // '', 'checking', 'ok', 'bad', 'unknown'
-const KEY_LABEL = { '': '키 있음', checking: '확인하는 중…', ok: '키 유효', bad: '키가 맞지 않아요', unknown: '키 있음 (확인 못 함)' };
+const keyCheck = { pid: '', claude: '', gemini: '', gpt: '' }; // '', 'checking', 'ok', 'bad', 'unknown'
+const KEY_LABEL = { '': '키 있음', checking: '확인하는 중…', ok: '키 유효', bad: '키가 맞지 않아요', unknown: '키 있음 (확인 못 함)', lost: '키를 다시 넣어 주세요' };
 function paintKeyStates() {
   const p = me();
   if (!p) return;
@@ -1341,6 +1404,8 @@ function paintKeyStates() {
   };
   one('claudeKeyState', !!p.mask, keyCheck.claude);
   one('geminiKeyState', !!p.gmask, keyCheck.gemini);
+  // GPT 칸을 모르는 예전 앱에서 비밀번호를 바꾸면 GPT 키만 옛 비밀번호로 잠긴 채 남아 못 풂
+  one('gptKeyState', !!p.omask, unlocked && !unlocked.okey ? 'lost' : keyCheck.gpt);
   if (p.gmask && keyCheck.gemini === 'ok') $('geminiKeyState').textContent += { free: ' · 무료 키', paid: ' · 유료 키' }[geminiTier()] || '';
   if (keyCheck.pid !== p.id) checkKeys();
 }
@@ -1358,14 +1423,16 @@ async function verifyClaudeKey(key) {
 async function checkKeys() {
   const p = me();
   if (!p || !unlocked) return;
-  Object.assign(keyCheck, { pid: p.id, claude: unlocked.key ? 'checking' : '', gemini: unlocked.gkey ? 'checking' : '' });
+  Object.assign(keyCheck, { pid: p.id, claude: unlocked.key ? 'checking' : '', gemini: unlocked.gkey ? 'checking' : '', gpt: unlocked.okey ? 'checking' : '' });
   paintKeyStates();
-  const [c, g] = await Promise.all([
+  const state = (v) => (v.ok ? 'ok' : v.offline ? 'unknown' : 'bad');
+  const [c, g, o] = await Promise.all([
     unlocked.key ? verifyClaudeKey(unlocked.key) : '',
-    unlocked.gkey ? verifyGeminiKey(unlocked.gkey).then((v) => (v.ok ? 'ok' : v.offline ? 'unknown' : 'bad')) : '',
+    unlocked.gkey ? verifyGeminiKey(unlocked.gkey).then(state) : '',
+    unlocked.okey ? verifyGptKey(unlocked.okey).then(state) : '',
   ]);
   if (keyCheck.pid !== p.id) return;
-  Object.assign(keyCheck, { claude: c, gemini: g });
+  Object.assign(keyCheck, { claude: c, gemini: g, gpt: o });
   paintKeyStates();
   if (g === 'ok') checkGeminiTier(p, unlocked.gkey).catch((e) => console.warn('Gemini 키 종류 확인 실패', e));
 }
@@ -2708,6 +2775,7 @@ async function startRun() {
   runPid = unlocked.pid;
   runKey = unlocked.key;
   runGKey = unlocked.gkey || '';
+  runOKey = unlocked.okey || '';
   const beat = () => platform.storage.session.set({ [lockKey]: { owner: PANEL_ID, at: Date.now() } });
   await beat();
   const beatTimer = setInterval(() => { beat(); touch(); }, 20000);
@@ -2746,6 +2814,7 @@ async function startRun() {
     runPid = '';
     runKey = '';
     runGKey = '';
+    runOKey = '';
     running = false;
     autoRunning = false;
     stopReq = false;
@@ -3021,6 +3090,9 @@ async function maybeShowNotes() {
 $('btnSaveGKey').addEventListener('click', setGeminiKey);
 $('gKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGeminiKey(); });
 $('btnDelGKey').addEventListener('click', deleteGeminiKey);
+$('btnSaveOKey').addEventListener('click', setGptKey);
+$('oKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') setGptKey(); });
+$('btnDelOKey').addEventListener('click', deleteGptKey);
 $('btnSaveKey').addEventListener('click', changeKey);
 $('changeKeyPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') changeKey(); });
 $('btnSavePw').addEventListener('click', changePassword);
@@ -3073,19 +3145,21 @@ platform.storage.onChanged.addListener((ch, area) => {
 $('ai1').addEventListener('change', async () => {
   const v = $('ai1').value;
   const prov = providerOf(v);
-  settings = normalizeAiSettings({ ...settings, priority: prov, [`${prov}Model`]: v });
+  // 2순위였던 AI를 1순위로 올리면 둘이 자리를 바꿈
+  const second = settings.second === prov ? settings.priority : settings.second;
+  settings = normalizeAiSettings({ ...settings, priority: prov, second, [`${prov}Model`]: v });
   await persist();
   fillAiSelects();
   paintKeyStates();
-  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
+  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey, gpt: !!unlocked?.okey };
   msg('settingsMsg', has[prov] ? '1순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
 });
 $('ai2').addEventListener('change', async () => {
   const v = $('ai2').value;
   const prov = v ? providerOf(v) : '';
-  settings = normalizeAiSettings({ ...settings, fallback: !!v, ...(v ? { [`${prov}Model`]: v } : {}) });
+  settings = normalizeAiSettings({ ...settings, fallback: !!v, ...(v ? { second: prov, [`${prov}Model`]: v } : {}) });
   await persist();
-  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey };
+  const has = { claude: !!unlocked?.key, gemini: !!unlocked?.gkey, gpt: !!unlocked?.okey };
   msg('settingsMsg', !v ? '2순위 AI를 없앴어요. 1순위가 한도에 걸리면 멈춰요.' : has[prov] ? '2순위 AI를 바꿨어요.' : `${AI_NAME[prov]} 키가 없어요. 아래에서 키를 넣어 주세요.`);
 });
 

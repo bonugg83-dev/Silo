@@ -118,7 +118,7 @@ assert.ok(!(await panel.isVisible('#nameDlg')), '이름이 있는 계정은 묻�
 const again = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(again.profiles.length, 1);
 assert.equal(again.profiles[0].monthlyLimit, 1, '월 한도도 따라옴');
-assert.equal(again.settings.model, 'gemini-3-flash-preview', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
+assert.equal(again.settings.model, 'gemini-helium', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
 assert.equal(again.settings.verify, false, '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
@@ -233,7 +233,7 @@ const dayNow = new Date().toLocaleDateString('sv');
 await panel.evaluate(({ id, day }) => chrome.storage.local.set({
   [`cost:${id}:${day}`]: 0.34, [`costmonth:${id}:${day.slice(0, 7)}`]: 0.34, [`costpages:${id}:${day}`]: 5,
   [`cloudpending:${id}`]: [{ usd: 0.34, pages: 5, day }],
-  usageLog: [...Array(2).fill({ at: Date.now(), pid: id, model: 'gemini-3-flash-preview', usd: 0.02 }), ...Array(3).fill({ at: Date.now(), pid: id, model: 'claude-opus-5-5', usd: 0.1 })],
+  usageLog: [...Array(2).fill({ at: Date.now(), pid: id, model: 'gemini-helium', usd: 0.02 }), ...Array(3).fill({ at: Date.now(), pid: id, model: 'claude-opus-5-6', usd: 0.1 })],
 }), { id: gp.id, day: dayNow });
 for (let i = 0; i < 2; i++) { // 두 번 켜도 한 번만 뺌
   await panel.reload();
@@ -262,6 +262,47 @@ gst = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.match(gst.settings.model, /^gemini-/, '다른 컴퓨터에서도 Gemini 모델');
 assert.equal((await panel.evaluate(() => chrome.storage.session.get('unlock'))).unlock.gkey, GKEY, 'Gemini 키가 풀림');
 
+// GPT 키만으로 가입 → GPT 모델로 시작, 비밀번호를 바꿔도 다른 컴퓨터에서 키가 풀림
+const OKEY = 'sk-proj-TESTGPTKEY_abcdefghijklmnop123';
+await context.route('https://api.openai.com/**', (route) => {
+  const ok = route.request().headers().authorization === `Bearer ${OKEY}`;
+  return route.fulfill({ status: ok ? 200 : 401, contentType: 'application/json', body: JSON.stringify(ok ? { data: [] } : { error: { message: 'Incorrect API key provided' } }) });
+});
+await panel.click('#btnOpenSettings');
+await panel.waitForTimeout(500);
+await panel.click('.set-tab[data-tab="setAcct"]');
+await panel.click('#btnLogout');
+await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
+await panel.click('#toSignup');
+await panel.waitForFunction(() => document.activeElement?.id === 'newDisplayName', null, { timeout: 3000 }).catch(() => {});
+await panel.fill('#newDisplayName', '박지피'); await panel.fill('#newName', 'gpt'); await panel.fill('#newPw1', 'oooo'); await panel.fill('#newPw1b', 'oooo');
+await panel.fill('#newCode', 'TESTCODE');
+await panel.fill('#newKey', OKEY);
+await panel.click('#btnSignup');
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
+gst = await panel.evaluate(() => chrome.storage.local.get(null));
+gp = gst.profiles.find((p) => p.name === 'gpt');
+assert.ok(!gp.enc && !gp.genc && gp.oenc && gp.omask, 'GPT 키만 잠가 저장');
+assert.match(gst.settings.model, /^gpt-/, 'GPT 모델로 시작');
+assert.ok(!JSON.stringify([...fb.docs.values()]).includes(OKEY), '서버에도 잠긴 키만');
+await panel.click('#btnOpenSettings');
+await panel.waitForTimeout(500);
+await panel.click('.set-tab[data-tab="setAcct"]');
+await panel.click('.fold[data-fold="privBox"]');
+await panel.click('.fold[data-fold="changePwBox"]');
+await panel.fill('#oldPw', 'oooo'); await panel.fill('#newPw', 'pppp'); await panel.fill('#newPw2', 'pppp');
+await panel.click('#btnSavePw');
+await panel.waitForFunction(() => /비밀번호를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
+await panel.click('#btnLogout');
+await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
+await panel.evaluate(() => chrome.storage.local.clear());
+await panel.reload();
+await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
+await panel.fill('#loginId', 'gpt'); await panel.fill('#loginPw', 'pppp');
+await panel.click('#btnLogin');
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
+assert.equal((await panel.evaluate(() => chrome.storage.session.get('unlock'))).unlock.okey, OKEY, '새 비밀번호로 GPT 키가 풀림');
+
 assert.deepEqual(errors, []);
-console.log('통과: 예전 키·기록 옮기기, 가입 코드, 월 한도, 로그아웃, 다른 컴퓨터 로그인, 오프라인 로그인, 예전 계정 옮기기, 계정 지우기, Gemini 키만으로 가입');
+console.log('통과: 예전 키·기록 옮기기, 가입 코드, 월 한도, 로그아웃, 다른 컴퓨터 로그인, 오프라인 로그인, 예전 계정 옮기기, 계정 지우기, Gemini 키만으로 가입, GPT 키만으로 가입');
 await context.close();

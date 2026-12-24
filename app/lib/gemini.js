@@ -7,9 +7,9 @@ const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const isGemini = (model) => /^gemini-/.test(model || '');
 /**
  * Gemini 키처럼 보이는지만 가볍게 본다 (키 모양은 구글이 바꾸므로 앞글자로 거르지 않음).
- * 띄어쓰기 없는 20자 이상, Claude 키(sk-ant-)는 아님. 진짜 되는지는 verifyGeminiKey 로 구글에 물어봄
+ * 띄어쓰기 없는 20자 이상, Claude·GPT 키(sk-)는 아님. 진짜 되는지는 verifyGeminiKey 로 구글에 물어봄
  */
-export const isGeminiKey = (k) => /^[A-Za-z0-9._\-]{20,}$/.test(k || '') && !/^sk-ant-/.test(k);
+export const isGeminiKey = (k) => /^[A-Za-z0-9._\-]{20,}$/.test(k || '') && !/^sk-/.test(k);
 
 /**
  * 키가 실제로 되는지 구글에 물어봄 (모델 목록 한 줄만, 비용 없음).
@@ -55,11 +55,11 @@ function parseDataUrl(dataUrl, ErrorClass) {
   return { mimeType: m[1], data: m[2] };
 }
 
-/** 한 번 부를 때 기다리는 최대 시간. 보통 쪽은 6~30초 (2026-12-01 무료 키 시험) */
-export const GEMINI_TIMEOUT_MS = 60000;
+/** 한 번 부를 때 기다리는 최대 시간. 3 Flash는 보통 쪽에 6~30초 (2026-12-01 무료 키 시험). 새 모델은 아직 재 보지 못해 넉넉히 */
+export const geminiTimeoutMs = (model) => (/^gemini-3-flash/.test(model) ? 60000 : 120000);
 
 /** 바깥 signal(사용자 멈춤)과 시간 제한을 합친 signal */
-function withTimeout(outer, ms) {
+export function withTimeout(outer, ms) {
   const ctl = new AbortController();
   let timedOut = false;
   const onAbort = () => ctl.abort(outer.reason ?? new DOMException('Aborted', 'AbortError'));
@@ -72,7 +72,7 @@ function withTimeout(outer, ms) {
   };
 }
 
-function sleep(ms, signal) {
+export function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason ?? new DOMException('Aborted', 'AbortError')); return; }
     const t = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
@@ -107,7 +107,7 @@ export function usageFromGemini(u = {}) {
  */
 export async function callGemini(params, ErrorClass) {
   const { apiKey, model, effort, imageDataUrl, userText, signal, schema, system, bookBlock = '', prior = null,
-    onWait = null, timeoutMs = GEMINI_TIMEOUT_MS } = params;
+    onWait = null, timeoutMs = geminiTimeoutMs(model) } = params;
   const images = params.images || (imageDataUrl ? [imageDataUrl] : []);
   if (!apiKey) throw new ErrorClass('설정에서 Gemini 키를 넣어 주세요.');
   const userParts = [

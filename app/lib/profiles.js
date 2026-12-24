@@ -59,14 +59,15 @@ export function checkPassword(pw, pw2) {
   return '';
 }
 
-/** 새 프로필 기록 (키는 암호화해서). Claude 키(apiKey)와 Gemini 키(geminiKey) 중 하나만 있어도 됨 */
-export async function makeProfile({ name, apiKey = '', geminiKey = '', password, index = 0, iter }) {
+/** 새 프로필 기록 (키는 암호화해서). Claude(apiKey)·Gemini(geminiKey)·GPT(gptKey) 키 중 하나만 있어도 됨 */
+export async function makeProfile({ name, apiKey = '', geminiKey = '', gptKey = '', password, index = 0, iter }) {
   return {
     id: crypto.randomUUID(),
     name: name.trim(),
     color: index % AVATAR_COLORS.length,
     ...(apiKey ? { enc: await encryptKey(apiKey, password, iter), mask: maskKey(apiKey) } : {}),
     ...(geminiKey ? { genc: await encryptKey(geminiKey, password, iter), gmask: maskKey(geminiKey) } : {}),
+    ...(gptKey ? { oenc: await encryptKey(gptKey, password, iter), omask: maskKey(gptKey) } : {}),
     lockAfterMin: 30,
     monthlyLimit: 0,
     createdAt: Date.now(),
@@ -86,6 +87,10 @@ export const geminiCostKey = (pid, day = today()) => `costg:${pid}:${day}`;
 export const geminiPagesKey = (pid, day = today()) => `costgpages:${pid}:${day}`;
 export const geminiMonthKey = (pid, month = thisMonth()) => `costgmonth:${pid}:${month}`;
 export const geminiTierKey = (pid) => `costgtier:${pid}:key`;
+// 그중 GPT 몫
+export const gptCostKey = (pid, day = today()) => `costo:${pid}:${day}`;
+export const gptPagesKey = (pid, day = today()) => `costopages:${pid}:${day}`;
+export const gptMonthKey = (pid, month = thisMonth()) => `costomonth:${pid}:${month}`;
 export const costMonthKey = (pid, month = thisMonth()) => `costmonth:${pid}:${month}`;
 export const runLockKey = (pid) => `runlock:${pid}`;
 
@@ -114,7 +119,7 @@ export function legacyMigration(all, pid) {
 
 /** 이 프로필의 기록 키 (프로필을 지울 때) */
 export function profileDataKeys(all, pid) {
-  const re = new RegExp(`^(book|cost|costpages|costmonth|costg|costgpages|costgmonth|costgtier):${pid}:`);
+  const re = new RegExp(`^(book|cost|costpages|costmonth|costg|costgpages|costgmonth|costgtier|costo|costopages|costomonth):${pid}:`);
   return Object.keys(all || {}).filter((k) => re.test(k));
 }
 
