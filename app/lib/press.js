@@ -1,6 +1,6 @@
 // 누르는 효과 "빛 번짐": 손가락이 닿은 곳에서 빛이 퍼지고, 떼면 사라진다. 색은 글자색 그대로라 흰 버튼에서는 어둡게 퍼진다.
 // 실행은 원래대로 click이 하고, 여기서는 그림만 그린다(일이 움직임을 기다리지 않음).
-const BUTTONS = '.pill, .icon, .review-bar, .wake-del, .seg button';
+const BUTTONS = '.pill, .icon, .review-bar, .wake-del, .tb, .seg button';
 const ROWS = '.menu-row, .saved-go, .rv-row'; // 밀어서 넘기는 목록: 살짝 기다려 밀기가 아닐 때만
 const GROW = 360;
 const FADE = 220;
