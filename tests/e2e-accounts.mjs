@@ -123,7 +123,7 @@ assert.equal(again.settings.model, 'gemini-helium', '설정도 따라옴 (새 �
 assert.equal(again.settings.verify, false, '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
-assert.notEqual(await panel.textContent('#claudeKeyState'), '키 없음');
+assert.notEqual(await panel.textContent('#claudeKeyState'), '없음');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
 
@@ -222,7 +222,7 @@ assert.match(gst.settings.model, /^gemini-/, 'Gemini 모델로 시작');
 assert.ok(!JSON.stringify([...fb.docs.values()]).includes(GKEY), '서버에도 잠긴 키만');
 await panel.click('#btnOpenSettings');
 await panel.waitForTimeout(500);
-assert.equal(await panel.textContent('#claudeKeyState'), '키 없음');
+assert.equal(await panel.textContent('#claudeKeyState'), '없음');
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.click('.fold[data-fold="moreBox"]'); // 키는 세부 설정 안에
 await panel.click('.fold[data-fold="gKeyBox"]');
@@ -241,12 +241,12 @@ for (let i = 0; i < 2; i++) { // 두 번 켜도 한 번만 뺌
   await panel.waitForFunction(() => document.querySelector('#costToday').textContent === '$0.30' && /Gemini 2쪽, 무료/.test(document.querySelector('#todayCost').textContent));
   await panel.waitForTimeout(700);
 }
-assert.equal(await panel.textContent('#todayCost'), 'Claude 3쪽, 쪽당 약 145원\nGemini 2쪽, 무료');
+assert.equal(await panel.textContent('#todayCost'), 'Claude 3쪽, 쪽당 약 145원 · Gemini 2쪽, 무료');
 assert.equal(await panel.textContent('#costMonth'), '$0.30');
-assert.equal(await panel.textContent('#monthSplit'), 'Claude $0.30 · Gemini 무료');
+assert.equal(await panel.textContent('#monthSplit'), '');
 await panel.click('#btnOpenSettings');
 await panel.click('.set-tab[data-tab="setCheck"]');
-if (process.env.SHOT) { await panel.locator('#monthSplit').scrollIntoViewIfNeeded(); await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT }); }
+if (process.env.SHOT) { await panel.locator('#costMonth').scrollIntoViewIfNeeded(); await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT }); }
 await panel.click('.set-tab[data-tab="setAcct"]');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));

@@ -3,7 +3,7 @@
 // 움직임: 버튼에서 아래로 펼쳐짐 → 줄이 차례로 나타남 → 고르면 밝은 판이 그 줄로 미끄러짐 → 닫히면서 버튼 글자가 바뀜
 
 const CHEVRON = '<svg class="pick-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>';
-const CHECK = '<svg class="menu-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 5"/></svg>';
+export const CHECK = '<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 5"/></svg>';
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
 
@@ -88,7 +88,7 @@ function openMenu(select, btn, title) {
   const h = menu.offsetHeight;
   const up = r.bottom + 4 + h > innerHeight - 8 && r.top > innerHeight - r.bottom;
   menu.classList.toggle('up', up);
-  menu.style.left = `${Math.max(8, Math.min(r.right + 12, innerWidth - 8) - menu.offsetWidth)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right, innerWidth - 8) - menu.offsetWidth)}px`;
   menu.style.top = `${Math.max(8, up ? r.top - 4 - h : Math.min(r.bottom + 4, innerHeight - 8 - h))}px`;
 
   const moveGlow = (row) => {

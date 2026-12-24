@@ -21,7 +21,7 @@ import { alignHeadings } from './lib/headings.js';
 import { fixPageKind, tableFlags, hasSubscriptNote } from './lib/special.js';
 import { parseTables } from './lib/tables.js';
 import { latestBook, isDoneTodayNotice } from './lib/mypage.js';
-import { pickMenu } from './lib/menu.js';
+import { pickMenu, CHECK } from './lib/menu.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
@@ -591,8 +591,8 @@ function askMypick() {
   if (dlg.open || !p) return;
   const basic = tierOf(p) === 'basic';
   $('mypickBody').textContent = basic
-    ? '일반 계정은 여기서 연결한 마이픽 계정으로만 교정할 수 있고, 연결한 뒤에는 바꿀 수 없어요. 본인 마이픽 아이디와 비밀번호를 넣어 주세요. 마이픽에 로그인해 맞는지 확인해요.'
-    : '연결해 두면 Silo에 로그인할 때 마이픽도 같이 로그인해요. 마이픽에 로그인해 맞는지 확인해요.';
+    ? '연결한 마이픽 계정으로만 교정할 수 있고, 나중에 다른 계정으로 바꿀 수 없어요.'
+    : '연결해 두면 Silo에 로그인할 때 마이픽도 같이 로그인해요.';
   // 예전 버전에서 이 기기에 저장해 둔 마이픽 아이디가 있으면 미리 채움
   const old = findSaved(saved, p.name)?.mypick;
   $('mypickDlgId').value = old?.id || '';
@@ -624,6 +624,8 @@ function renderMypickInfo() {
       : '다른 마이픽 계정으로 바꾸거나, 마이픽 비밀번호를 바꿨을 때 넣어 주세요.';
   if (!$('mypickId').matches(':focus')) $('mypickId').value = p.mypickId || '';
   const lockId = basic && !!p.mypickId;
+  // 일반 계정은 아이디를 못 바꿈
+  document.querySelector('[data-fold="mypickAcctBox"] .when-closed').textContent = lockId ? '비밀번호 바꾸기' : p.mypickId ? '바꾸기' : '연결';
   $('mypickId').disabled = lockId;
   $('mypickId').classList.toggle('locked', lockId);
   $('mypickPw').placeholder = p.mypickId ? '마이픽 비밀번호 (바꿀 때만)' : '마이픽 비밀번호';
@@ -655,11 +657,14 @@ function paintTierLocks() {
 }
 
 // 로그인 · 회원가입 화면 (로그인해야 앱을 쓸 수 있음)
+$('loginPw').addEventListener('input', () => { if ($('loginPw').hasAttribute('aria-invalid')) gateSay(''); });
 const findAccount = (id) => profiles.find((p) => p.name.toLowerCase() === (id || '').trim().toLowerCase());
 /** 로그인·가입 버튼 바로 위 한 줄: 진행 중(…)이면 회색, 아니면 빨강 */
 function gateSay(text) {
   $('gateMsg').textContent = text;
-  $('gateMsg').classList.toggle('busy', /…|몇 초 걸려요/.test(text));
+  const busy = /…|몇 초 걸려요/.test(text);
+  $('gateMsg').classList.toggle('busy', busy);
+  $('loginPw').toggleAttribute('aria-invalid', !busy && /비밀번호가 맞지 않/.test(text));
 }
 function gateStep(step) {
   $('gateLogin').classList.toggle('hidden', step !== 'login');
@@ -1029,7 +1034,7 @@ async function showTodayCost() {
     usd, month, pages: r[costPagesKey(pid())] || 0,
     gusd: r[geminiCostKey(pid())] || 0, gpages: r[geminiPagesKey(pid())] || 0, gmonth: r[geminiMonthKey(pid())] || 0,
     ousd: r[gptCostKey(pid())] || 0, opages: r[gptPagesKey(pid())] || 0, omonth: r[gptMonthKey(pid())] || 0,
-  }, { tier: geminiTier(), hasGemini: !!me()?.gmask, hasGpt: !!me()?.omask });
+  }, { tier: geminiTier() });
   $('todayCost').textContent = split.today;
   $('monthSplit').textContent = split.month;
 }
@@ -1185,7 +1190,7 @@ async function changeKey() {
   const apiKey = $('newKeyValue').value.trim();
   if (!isApiKey(apiKey)) { fieldErr('changeKeyBox', 'API 키 형식이 아니에요. sk-ant- 로 시작하는 키를 붙여 넣어 주세요.'); return; }
   const pw = $('changeKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { fieldErr('changeKeyBox', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('changeKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   const had = !!p.mask;
   p.enc = await encryptKey(apiKey, pw);
   p.mask = maskKey(apiKey);
@@ -1208,7 +1213,7 @@ async function setGeminiKey() {
     return;
   }
   const pw = $('gKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { fieldErr('gKeyBox', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('gKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   // 키가 진짜 되는지 구글에 물어봄 (비용 없음). 인터넷이 안 되면 일단 저장
   msg('settingsMsg', 'Gemini 키를 확인하는 중…');
   const v = await verifyGeminiKey(gk);
@@ -1247,7 +1252,7 @@ async function setGptKey() {
     return;
   }
   const pw = $('oKeyPw').value;
-  if (!(await unlockKeys(p, pw))) { fieldErr('oKeyBox', '비밀번호가 맞지 않아요.'); return; }
+  if (!(await unlockKeys(p, pw))) { fieldErr('oKeyBox', 'Silo 비밀번호가 맞지 않아요.'); return; }
   // 키가 진짜 되는지 OpenAI에 물어봄 (비용 없음). 인터넷이 안 되면 일단 저장
   msg('settingsMsg', 'GPT 키를 확인하는 중…');
   const v = await verifyGptKey(ok);
@@ -1393,12 +1398,13 @@ $('btnNeedKey').addEventListener('click', () => {
 });
 // 키 상태: 키 글자 대신 "키 유효 / 키 없음"만. 유효한지는 로그인한 뒤 한 번 회사에 물어봄 (비용 없음)
 const keyCheck = { pid: '', claude: '', gemini: '', gpt: '' }; // '', 'checking', 'ok', 'bad', 'unknown'
-const KEY_LABEL = { '': '키 있음', checking: '확인하는 중…', ok: '키 유효', bad: '키가 맞지 않아요', unknown: '키 있음 (확인 못 함)', lost: '키를 다시 넣어 주세요' };
+const KEY_LABEL = { '': '있음', checking: '확인하는 중…', ok: '유효', bad: '맞지 않아요', unknown: '있음 (확인 못 함)', lost: '다시 넣어 주세요' };
 function paintKeyStates() {
   const p = me();
   if (!p) return;
   const one = (el, has, st) => {
-    $(el).textContent = has ? KEY_LABEL[st] : '키 없음';
+    $(el).textContent = has ? KEY_LABEL[st] : '없음';
+    $(el).nextElementSibling.querySelector('.when-closed').textContent = has ? '바꾸기' : '넣기';
     $(el).dataset.state = has ? (st || 'has') : 'none';
   };
   one('claudeKeyState', !!p.mask, keyCheck.claude);
@@ -1476,15 +1482,18 @@ function msg(id, text) {
 function fieldErr(box, text) {
   const el = $('settingsMsg');
   clearTimeout(msg.settingsMsg);
+  clearFieldErr();
   el.textContent = text;
   el.className = 'err-line';
   $(box).querySelector('.adv-in').append(el);
+  $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])')?.setAttribute('aria-invalid', 'true');
 }
 function clearFieldErr() {
   const el = $('settingsMsg');
   if (el.className !== 'err-line') return;
   el.textContent = '';
   el.className = 'set-msg';
+  for (const i of $('setBody').querySelectorAll('[aria-invalid]')) i.removeAttribute('aria-invalid');
   $('advancedMsg').before(el);
 }
 $('setBody').addEventListener('input', clearFieldErr);
@@ -3219,7 +3228,8 @@ async function renderReview() {
     const ok = document.createElement('button');
     ok.type = 'button';
     ok.className = 'pill sm rv-ok';
-    ok.textContent = rec.reviewed ? '✓ 확인됨' : '확인';
+    ok.textContent = rec.reviewed ? '확인함' : '확인';
+    if (rec.reviewed) ok.insertAdjacentHTML('afterbegin', CHECK);
     ok.setAttribute('aria-pressed', String(!!rec.reviewed));
     ok.addEventListener('click', async (e) => {
       e.stopPropagation();

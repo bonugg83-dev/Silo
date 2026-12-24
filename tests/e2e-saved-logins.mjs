@@ -128,7 +128,7 @@ assert.equal(await panel.inputValue('#paceMinSec'), '30');
 assert.equal(await panel.inputValue('#paceMaxSec'), '55');
 await panel.click('.set-tab[data-tab="setAcct"]');
 assert.match(await panel.textContent('#meSub'), /일반 계정/);
-assert.equal(await panel.textContent('#claudeKeyState'), '키 유효', '키 글자 대신 상태만');
+assert.equal(await panel.textContent('#claudeKeyState'), '유효', '키 글자 대신 상태만');
 assert.ok(!(await panel.textContent('#settings')).includes('TESTKEY'));
 for (const id of ['changePwBox', 'nameBox', 'saveDeviceBox', 'deleteBox']) assert.ok(!(await panel.evaluate((x) => document.getElementById(x).classList.contains('open'), id)), `${id}는 접혀 있음`);
 assert.ok(!(await panel.textContent('#settings')).includes('한 쪽에 약'), '옵션별 비용 안내 없음');

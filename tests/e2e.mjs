@@ -223,7 +223,7 @@ await panel.waitForFunction(() => document.body.classList.contains('settings-ope
 assert.equal(await panel.textContent('#meName'), '홍길동', '이름이 먼저 보임');
 assert.match(await panel.textContent('#meSub'), /특별 계정/, '계정 칸에는 이름·등급만');
 assert.equal(all.profiles[0].displayName, '홍길동', '가입할 때 넣은 이름');
-await panel.waitForFunction(() => document.querySelector('#claudeKeyState').textContent === '키 유효');
+await panel.waitForFunction(() => document.querySelector('#claudeKeyState').textContent === '유효');
 assert.ok(!(await panel.textContent('#settings')).includes('sk-ant-a…'), '키 글자는 안 보임');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open') && !document.body.classList.contains('settings-open'));
@@ -657,14 +657,14 @@ await context.route('https://api.openai.com/**', (route) => {
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.equal(await panel.textContent('#gptKeyState'), '키 없음');
+assert.equal(await panel.textContent('#gptKeyState'), '없음');
 await panel.click('.fold[data-fold="oKeyBox"]');
 await panel.fill('#newOKey', 'sk-proj-WRONGWRONGWRONGWRONG'); await panel.fill('#oKeyPw', '1234');
 await panel.click('#btnSaveOKey');
 await panel.waitForFunction(() => /받지 않아요/.test(document.querySelector('#settingsMsg').textContent));
 await panel.fill('#newOKey', OKEY);
 await panel.click('#btnSaveOKey');
-await panel.waitForFunction(() => document.querySelector('#gptKeyState').textContent === '키 유효');
+await panel.waitForFunction(() => document.querySelector('#gptKeyState').textContent === '유효');
 await panel.selectOption('#ai1', 'gpt-6.2-sol');
 await panel.waitForFunction(() => /1순위 AI를 바꿨어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '2순위는 그대로');
