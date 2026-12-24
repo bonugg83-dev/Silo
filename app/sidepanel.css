@@ -153,17 +153,34 @@ input.tg:checked::after { transform: translateX(20px); background: #121212; }
 .pg input[type=text] { width: 52px; height: var(--h-sm); min-height: 0; padding: 0 4px; background: transparent; text-align: right; font-variant-numeric: tabular-nums; }
 .pg input[type=text]:hover, .pg input[type=text]:focus { background: var(--field); }
 #work:has(#result:not([data-state="done"])) .pg-wrap { display: none; }
-/* 아래 고정 칸: 검수 / 교정하기 · 붙여넣기 / 이 쪽만 */
+/* 아래 고정 칸: 검수 / 교정하기|이 쪽만 · 붙여넣기 */
 #workMain { flex: 1; }
-.dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 10px 20px 8px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.dock { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 10px 20px 18px; background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
 .acts { display: flex; gap: 10px; }
 .acts .pill { flex: 1 1 0; min-height: 48px; font-size: var(--fs-lg); }
-/* 이 쪽만 교정하기: 교정하기 아래 작은 글자. 교정 중엔 그 자리에 다음 쪽까지 남은 초 */
-.under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: var(--h-sm); }
-#btnOne { min-height: var(--h-sm); padding: 0 12px; font-size: var(--fs-sm); color: var(--sub); }
-#btnOne:hover { color: var(--fg); }
-#btnOne:disabled { color: var(--hint); cursor: default; }
-#work:has(#btnAnalyze.on) #btnOne { display: none; }
+/* 교정하기 | 이 쪽만: 알약 하나를 두 칸으로 나눔. 교정 중엔 오른쪽 칸이 없어지고 버튼 하나로 */
+.split { display: flex; flex: 1 1 32px; min-width: 0; }
+.split #btnAnalyze { min-width: 0; padding: 0 8px 0 14px; }
+.split #btnAnalyze:not(.on) { border-radius: 999px 0 0 999px; }
+.split #btnAnalyze:active { transform: none; }
+.split #btnAnalyze.on { padding: 0 16px; }
+#btnOne { position: relative; flex: none; width: 72px; padding: 2px 6px 0 0; font-size: var(--fs-sm); white-space: nowrap; color: var(--fg); background: var(--btn); border-radius: 0 999px 999px 0; transition: background var(--fast); }
+#btnOne::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: currentColor; opacity: .22; }
+#btnAnalyze.white + #btnOne { color: #000; background: #fff; }
+#btnOne:disabled, #btnAnalyze.paced + #btnOne { opacity: .45; cursor: default; }
+#btnAnalyze.on + #btnOne { display: none; }
+/* 확인함까지 셋이면 나뉜 버튼에 자리를 더 줌 */
+.acts:has(#btnReviewed:not(.hidden)) { gap: 8px; }
+.acts:has(#btnReviewed:not(.hidden)) .split { flex: 0 0 156px; }
+.acts:has(#btnReviewed:not(.hidden)) > .pill { padding: 0 6px; }
+.acts:has(#btnReviewed:not(.hidden)) #btnOne { width: 62px; }
+@media (max-width: 380px) {
+  .acts:has(#btnReviewed:not(.hidden)) .pill { font-size: 14px; }
+  .acts:has(#btnReviewed:not(.hidden)) .split { flex-basis: 140px; }
+}
+/* 다음 쪽까지 남은 초: 기다릴 때만 줄이 생김 */
+.under { display: flex; align-items: center; justify-content: center; min-height: var(--h-sm); }
+.under:has(#wait[hidden]) { display: none; }
 #work:has(#result:not([data-state="done"])) :is(#btnApply, #btnReviewed), #work:has(#btnAnalyze.on) :is(#btnApply, #btnReviewed) { display: none; }
 /* 검수: 교정이 끝나면 맨 위에 길고 크게 */
 .review-bar { width: 100%; min-height: 48px; border-radius: var(--r-m); background: #fff; color: #000; font-weight: 700; font-size: var(--fs-lg); display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform var(--fast); }

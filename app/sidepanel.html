@@ -53,12 +53,15 @@
     <div class="dock">
       <button type="button" id="btnReview" class="review-bar hidden">검수 <span id="reviewBadge" class="badge hidden"></span></button>
       <div class="acts">
-        <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
+        <!-- 한 버튼을 둘로 나눔: 왼쪽은 끝까지, 오른쪽 칸은 지금 쪽만 (0.5.24, 자동모드 스위치 대신) -->
+        <div class="split">
+          <button type="button" id="btnAnalyze" class="pill fix"><span class="halo"></span><span class="ring"></span>교정하기</button>
+          <button type="button" id="btnOne" aria-label="이 쪽만 교정하기">이 쪽만</button>
+        </div>
         <button type="button" id="btnApply" class="pill copy">붙여넣기<span class="over" aria-hidden="true">성공</span></button>
         <button type="button" id="btnReviewed" class="pill hidden">확인함</button>
       </div>
-      <!-- 교정하기는 끝까지, 이 글자를 누르면 지금 쪽만 (0.5.24, 자동모드 스위치 대신) -->
-      <div class="under"><button type="button" id="btnOne">이 쪽만 교정하기</button><span id="wait" class="wait" hidden></span></div>
+      <div class="under"><span id="wait" class="wait" hidden></span></div>
     </div>
   </section>
 
