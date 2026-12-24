@@ -2,14 +2,19 @@
 // 압축 해제 확장 프로그램은 빌드 단계가 없어 SDK 대신 fetch로 REST API를 호출한다.
 import { SYSTEM_PROMPT, RESULT_SCHEMA } from './prompt.js';
 import { callGemini, isGemini } from './gemini.js';
+import { callGpt, isGpt } from './gpt.js';
 
 export const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · 권장', inPrice: 4, outPrice: 20, cacheRead: 0.2 },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · 저렴', inPrice: 2, outPrice: 10, cacheRead: 0.1 },
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 · 가장 정확', inPrice: 8, outPrice: 40, cacheRead: 0.2 },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 · 권장', inPrice: 4, outPrice: 20, cacheRead: 0.2 },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 · 저렴', inPrice: 2, outPrice: 10, cacheRead: 0.1 },
   // 구글 Gemini: 설정에서 Gemini 키를 따로 넣어야 씀 (lib/gemini.js)
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 무료 키 가능', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro · 유료 키만', inPrice: 2, outPrice: 12, cacheRead: 0.2, provider: 'gemini' },
+  { id: 'gemini-helium', label: 'Gemini Helium · 무료 키 가능', inPrice: 1.5, outPrice: 7.5, cacheRead: 0.075, provider: 'gemini' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon · 유료 키만', inPrice: 4, outPrice: 20, cacheRead: 0.2, provider: 'gemini' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 이전 모델, 무료 키 가능', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
+  // OpenAI GPT: 설정에서 GPT 키를 따로 넣어야 씀 (lib/gpt.js). 값은 2026-12 공식 가격
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol · 기본', inPrice: 2, outPrice: 10, cacheRead: 0.1, provider: 'gpt' },
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra · 최고 성능', inPrice: 8, outPrice: 40, cacheRead: 0.4, provider: 'gpt' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna · 가장 저렴', inPrice: 0.1, outPrice: 0.5, cacheRead: 0.01, provider: 'gpt' },
 ];
 
 export class ClaudeError extends Error {
@@ -48,13 +53,16 @@ export async function callClaude(params) {
   if (isGemini(params.model)) {
     return callGemini({ schema: RESULT_SCHEMA, system: SYSTEM_PROMPT, ...params }, ClaudeError);
   }
+  if (isGpt(params.model)) {
+    return callGpt({ schema: RESULT_SCHEMA, system: SYSTEM_PROMPT, ...params }, ClaudeError);
+  }
   const { apiKey, model, effort, imageDataUrl, userText, signal, useFallbacks = true,
     schema = RESULT_SCHEMA, system = SYSTEM_PROMPT, bookBlock = '', prior = null, cacheUser = false } = params;
   const images = params.images || (imageDataUrl ? [imageDataUrl] : []);
   if (!apiKey) throw new ClaudeError('설정에서 Claude API 키를 넣어 주세요.');
   const body = {
     model,
-    max_tokens: 20000,
+    max_tokens: 32000,
     thinking: { type: 'adaptive' },
     output_config: {
       effort,
@@ -128,6 +136,9 @@ export async function callClaude(params) {
   }
   if (json.stop_reason === 'refusal') {
     throw new ClaudeError('Claude가 이 쪽 처리를 거절했어요. 이 쪽은 직접 교정해 주세요.');
+  }
+  if (json.stop_reason === 'schema_enforcement_failed') { // 5.6부터: 형식을 끝내 못 맞춘 답 (글이 중간에 끊겨 있을 수 있어 버림)
+    throw new ClaudeError('응답이 정해진 형식에 맞지 않아요. 다시 시도해 주세요.', { retryable: true });
   }
   if (json.stop_reason === 'max_tokens') {
     throw new ClaudeError('응답이 너무 길어 잘렸어요. 다시 시도해 주세요.', { retryable: true });

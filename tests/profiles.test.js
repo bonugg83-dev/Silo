@@ -64,6 +64,12 @@ test('자동 로그아웃, 월 한도, 다른 창 실행', () => {
   assert.ok(!runLockedByOther({ owner: 'x', at: now - 61000 }, 'me', now));
 });
 
+test('GPT 키만으로 프로필 만들기', async () => {
+  const p = await makeProfile({ name: 'gpt', gptKey: 'sk-proj-TESTGPTKEY_abcdefghijklmnop', password: 'abcd', iter: 1000 });
+  assert.ok(!('enc' in p) && !('genc' in p) && p.omask);
+  assert.equal(await decryptKey(p.oenc, 'abcd'), 'sk-proj-TESTGPTKEY_abcdefghijklmnop');
+});
+
 test('Gemini 키만으로 프로필 만들기 (Claude 키 칸 없음)', async () => {
   const p = await makeProfile({ name: 'gem', geminiKey: 'AIzaSyTESTGEMINIKEY_abcdefghijklmnop', password: 'abcd', iter: 1000 });
   assert.ok(!('enc' in p) && !('mask' in p));

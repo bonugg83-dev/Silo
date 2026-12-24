@@ -72,10 +72,10 @@ export const fromFields = (f) => Object.fromEntries(Object.entries(f || {}).map(
 
 /** 계정 문서에 올리는 칸 (책 진행·풀린 키는 절대 넣지 않음) */
 // name: 아이디, displayName: 사람 이름 (관리자가 콘솔에서 누구 계정인지 알아보게)
-// genc·gmask: Gemini 키(잠금). tier: 계정 등급(premium·basic, 가입 때 서버가 가입 코드로 정함. 없으면 특별 계정)
+// genc·gmask: Gemini 키(잠금). oenc·omask: GPT 키(잠금). tier: 계정 등급(premium·basic, 가입 때 서버가 가입 코드로 정함. 없으면 특별 계정)
 // photo: 프로필 사진(작은 data URL), avatar: 기본 그림 파일 이름 (lib/avatars.js). 따로 올림(setPhoto)
 // mypickId·menc: 이 계정에 묶인 마이픽 아이디와 (Silo 비밀번호로 잠근) 마이픽 비밀번호. 일반 계정은 한 번 묶으면 아이디를 못 바꿈(서버 규칙)
-export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier', 'photo', 'avatar', 'mypickId', 'menc'];
+export const PROFILE_FIELDS = ['name', 'displayName', 'color', 'enc', 'mask', 'genc', 'gmask', 'oenc', 'omask', 'lockAfterMin', 'monthlyLimit', 'createdAt', 'tier', 'photo', 'avatar', 'mypickId', 'menc'];
 export const pickProfile = (p) => Object.fromEntries(PROFILE_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 /** 사람 이름: 앞뒤 빈칸을 없애고 1~20자 */
 export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
@@ -180,11 +180,14 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       // 등급(tier)은 가입할 때 서버가 정한 것: 올리지 않는다 (서버 규칙도 바꾸기를 막음)
       // 사진은 클 수 있어서 바뀔 때만 따로 올림 (setPhoto)
       // 마이픽 계정은 바뀔 때만 따로 (setMypick)
-      const { genc, gmask, tier, photo, avatar, mypickId, menc, ...base } = pickProfile(p);
+      const { genc, gmask, oenc, omask, tier, photo, avatar, mypickId, menc, ...base } = pickProfile(p);
       await patch(s, '', base);
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 나머지 저장은 되게)
       if (genc !== undefined || gmask !== undefined) {
         await patch(s, '', { genc: genc || '', gmask: gmask || '' }).catch((e) => console.warn('Gemini 키 온라인 저장 실패', e));
+      }
+      if (oenc !== undefined || omask !== undefined) {
+        await patch(s, '', { oenc: oenc || '', omask: omask || '' }).catch((e) => console.warn('GPT 키 온라인 저장 실패', e));
       }
     },
     /** 이름 넣기·바꾸기: 계정 문서와 로그인 계정 둘 다 */
@@ -198,17 +201,18 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
     setMypick: (s, { mypickId, menc }) => patch(s, '', { mypickId, menc }),
     saveSettings: (s, settings) => patch(s, '', { settings: JSON.stringify(pickSettings(settings)) }),
     /** 비밀번호 바꾸기 (로그인 비밀번호와 키 잠금을 같이) */
-    async changePassword(s, { id, password, enc, genc, menc }) {
+    async changePassword(s, { id, password, enc, genc, oenc, menc }) {
       await fresh(s);
       const r = await auth('update', { idToken: s.idToken, password: await authPassword(id, password), returnSecureToken: true });
       Object.assign(s, toSession({ ...r, localId: s.uid }));
       if (enc) await patch(s, '', { enc }); // Gemini 키만 있는 계정은 Claude 키 칸이 없음
       // Gemini 키는 따로 (서버가 이 칸을 받지 않아도 비밀번호 바꾸기는 끝나게)
       if (genc) await patch(s, '', { genc }).catch((e) => console.warn('Gemini 키 온라인 저장 실패', e));
+      if (oenc) await patch(s, '', { oenc }).catch((e) => console.warn('GPT 키 온라인 저장 실패', e));
       if (menc) await patch(s, '', { menc }).catch((e) => console.warn('마이픽 비밀번호 온라인 저장 실패', e));
     },
     /** 비용 더하기: 여러 컴퓨터에서 동시에 더해도 안 섞이게 서버에서 더한다 */
-    async addCost(s, { usd = 0, pages = 0, gusd = 0, gpages = 0, day }) {
+    async addCost(s, { usd = 0, pages = 0, gusd = 0, gpages = 0, ousd = 0, opages = 0, day }) {
       await fresh(s);
       const month = day.slice(0, 7);
       const dd = day.slice(8, 10);
@@ -220,10 +224,13 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       // 그중 Gemini 몫
       if (gusd) t.push(inc('gusd', gusd), inc(`g${dd}`, gusd));
       if (gpages) t.push(inc(`q${dd}`, gpages));
+      // 그중 GPT 몫
+      if (ousd) t.push(inc('ousd', ousd), inc(`o${dd}`, ousd));
+      if (opages) t.push(inc(`r${dd}`, opages));
       if (!t.length) return;
       await call(`${DOCS}:commit`, json('POST', { writes: [{ transform: { document: name, fieldTransforms: t } }] }, s.idToken));
     },
-    /** 한 달 비용 {usd, gusd, days: {dd: {usd, pages, gusd, gpages}}} (gusd·gpages: 그중 Gemini) */
+    /** 한 달 비용 {usd, gusd, ousd, days: {dd: {usd, pages, gusd, gpages, ousd, opages}}} (g: 그중 Gemini, o: 그중 GPT) */
     async monthCost(s, month) {
       const d = await getDoc(s, `/cost/${month}`);
       return monthFromDoc(d);
@@ -290,12 +297,12 @@ async function sha256Hex(s) {
 function safeParse(t) { try { return JSON.parse(t); } catch { return null; } }
 
 export function monthFromDoc(d) {
-  const out = { usd: Number(d?.usd) || 0, gusd: Number(d?.gusd) || 0, days: {} };
-  const NAME = { u: 'usd', p: 'pages', g: 'gusd', q: 'gpages' };
+  const out = { usd: Number(d?.usd) || 0, gusd: Number(d?.gusd) || 0, ousd: Number(d?.ousd) || 0, days: {} };
+  const NAME = { u: 'usd', p: 'pages', g: 'gusd', q: 'gpages', o: 'ousd', r: 'opages' };
   for (const [k, v] of Object.entries(d || {})) {
-    const m = /^([upgq])(\d\d)$/.exec(k);
+    const m = /^([upgqor])(\d\d)$/.exec(k);
     if (!m) continue;
-    const day = (out.days[m[2]] ||= { usd: 0, pages: 0, gusd: 0, gpages: 0 });
+    const day = (out.days[m[2]] ||= { usd: 0, pages: 0, gusd: 0, gpages: 0, ousd: 0, opages: 0 });
     day[NAME[m[1]]] = Number(v) || 0;
   }
   return out;

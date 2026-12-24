@@ -16,6 +16,7 @@
     "http://www.mypickebook.org/*",
     "http://mypickebook.org/*",
     "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",
     "https://firestore.googleapis.com/*"

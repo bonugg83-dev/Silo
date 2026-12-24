@@ -10,7 +10,7 @@ const IMG = 'data:image/jpeg;base64,/9j/AAAA';
 const reply = (obj, { finishReason = 'STOP', usage = { promptTokenCount: 5000, cachedContentTokenCount: 3000, candidatesTokenCount: 800, thoughtsTokenCount: 1200 } } = {}) =>
   new Response(JSON.stringify({
     candidates: [{ finishReason, content: { role: 'model', parts: [{ text: '생각', thought: true }, { text: JSON.stringify(obj), thoughtSignature: 'SIG' }] } }],
-    usageMetadata: usage, modelVersion: 'gemini-3.1-pro-preview',
+    usageMetadata: usage, modelVersion: 'gemini-4-carbon',
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 
 async function withFetch(f, run) {
@@ -20,21 +20,21 @@ async function withFetch(f, run) {
 }
 
 test('모델·키 알아보기', () => {
-  assert.ok(isGemini('gemini-3.1-pro-preview'));
-  assert.ok(!isGemini('claude-opus-5-5'));
+  assert.ok(isGemini('gemini-4-carbon'));
+  assert.ok(!isGemini('claude-opus-5-6'));
   assert.ok(isGeminiKey(KEY));
   assert.ok(isGeminiKey('AQ.Ab8RN6Kz_newStyleKey-1234567890abcdef'), '앞글자가 AIza가 아닌 새 모양 키도 받음');
   assert.ok(!isGeminiKey('sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxx'), 'Claude 키는 아님');
   assert.ok(!isGeminiKey('짧은키'));
   assert.ok(!isGeminiKey('abc def ghi jkl mno pqr stu'), '띄어쓰기 섞인 것은 아님');
-  assert.ok(MODELS.some((m) => m.id === 'gemini-3.1-pro-preview' && m.provider === 'gemini'));
+  assert.ok(MODELS.some((m) => m.id === 'gemini-4-carbon' && m.provider === 'gemini'));
 });
 
 test('1차 교정: 키는 x-goog-api-key, 지시문+책 정보는 systemInstruction, 응답 형식은 JSON 스키마', async () => {
   let req;
   const r = await withFetch(async (url, init) => { req = { url, init, body: JSON.parse(init.body) }; return reply({ text: '고친 글' }); },
-    () => callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', effort: 'high', images: [IMG], userText: '이 쪽', system: '지침', bookBlock: '책 정보' }));
-  assert.match(req.url, /models\/gemini-3\.1-pro-preview:generateContent$/);
+    () => callClaude({ apiKey: KEY, model: 'gemini-4-carbon', effort: 'high', images: [IMG], userText: '이 쪽', system: '지침', bookBlock: '책 정보' }));
+  assert.match(req.url, /models\/gemini-4-carbon:generateContent$/);
   assert.equal(req.init.headers['x-goog-api-key'], KEY);
   assert.equal(req.body.systemInstruction.parts[0].text, '지침\n\n책 정보');
   assert.deepEqual(req.body.generationConfig.responseJsonSchema, RESULT_SCHEMA);
@@ -43,35 +43,35 @@ test('1차 교정: 키는 x-goog-api-key, 지시문+책 정보는 systemInstruct
   assert.equal(r.result.text, '고친 글');
   // 사용량은 Claude 이름으로: 캐시된 3000은 따로, 생각 토큰은 출력에
   assert.deepEqual(r.usage, { input_tokens: 2000, cache_read_input_tokens: 3000, cache_creation_input_tokens: 0, output_tokens: 2000 });
-  // 비용: 2000×$2 + 3000×$0.2 + 2000×$12 (100만 토큰당)
-  assert.equal(Math.round(estimateCostUsd('gemini-3.1-pro-preview', r.usage) * 1e6), 2000 * 2 + 3000 * 0.2 + 2000 * 12);
+  // 비용: 2000×$4 + 3000×$0.2 + 2000×$20 (100만 토큰당)
+  assert.equal(Math.round(estimateCostUsd('gemini-4-carbon', r.usage) * 1e6), 2000 * 4 + 3000 * 0.2 + 2000 * 20);
 });
 
 test('2차 검증은 앞 대화에 이어서: 모델 답(생각 서명 포함)을 그대로 돌려 보냄', async () => {
   const first = await withFetch(async () => reply({ text: '초안' }),
-    () => callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', effort: 'high', images: [IMG], userText: '1차' }));
+    () => callClaude({ apiKey: KEY, model: 'gemini-4-carbon', effort: 'high', images: [IMG], userText: '1차' }));
   let body;
   await withFetch(async (_u, init) => { body = JSON.parse(init.body); return reply({ fixes: [], flags: [] }); },
-    () => callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', effort: 'high', prior: first.turn, images: [], userText: '2차', schema: VERIFY_SCHEMA }));
+    () => callClaude({ apiKey: KEY, model: 'gemini-4-carbon', effort: 'high', prior: first.turn, images: [], userText: '2차', schema: VERIFY_SCHEMA }));
   assert.deepEqual(body.contents.map((c) => c.role), ['user', 'model', 'user']);
   assert.equal(body.contents[1].parts.at(-1).thoughtSignature, 'SIG');
   assert.deepEqual(body.generationConfig.responseJsonSchema, VERIFY_SCHEMA);
 });
 
 test('오류: 키 없음, 틀린 키, 저작권 반복 막힘, 잘림', async () => {
-  await assert.rejects(callClaude({ apiKey: '', model: 'gemini-3.1-pro-preview', userText: 'x' }), /Gemini 키를 넣어/);
+  await assert.rejects(callClaude({ apiKey: '', model: 'gemini-4-carbon', userText: 'x' }), /Gemini 키를 넣어/);
   await withFetch(async () => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 }),
-    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', userText: 'x' }), /Gemini 키가 올바르지/));
+    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-4-carbon', userText: 'x' }), /Gemini 키가 올바르지/));
   await withFetch(async () => reply({}, { finishReason: 'RECITATION' }),
-    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', userText: 'x' }), (e) => e instanceof ClaudeError && e.retryable && /그대로 옮기는/.test(e.message)));
+    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-4-carbon', userText: 'x' }), (e) => e instanceof ClaudeError && e.retryable && /그대로 옮기는/.test(e.message)));
   await withFetch(async () => reply({}, { finishReason: 'MAX_TOKENS' }),
-    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', userText: 'x' }), /잘렸어요/));
+    () => assert.rejects(callClaude({ apiKey: KEY, model: 'gemini-4-carbon', userText: 'x' }), /잘렸어요/));
 });
 
 test('연결이 잠깐 끊겨도 다시 시도', async () => {
   let n = 0;
   const r = await withFetch(async () => { if (n++ === 0) throw new TypeError('Failed to fetch'); return reply({ text: 'ok' }); },
-    () => callClaude({ apiKey: KEY, model: 'gemini-3.1-pro-preview', userText: 'x' }));
+    () => callClaude({ apiKey: KEY, model: 'gemini-4-carbon', userText: 'x' }));
   assert.equal(r.result.text, 'ok');
   assert.equal(n, 2);
 });
@@ -95,7 +95,7 @@ test('답이 너무 늦으면 시간 제한에서 끊고 504(다음 AI로 넘길
   const { isLimitError } = await import('../app/lib/routing.js');
   const hang = (_u, init) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))));
   const t0 = Date.now();
-  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50 })).catch((e) => e);
+  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-helium', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50 })).catch((e) => e);
   assert.ok(err instanceof ClaudeError);
   assert.equal(err.status, 504);
   assert.ok(isLimitError(err), '2순위 AI로 넘김');
@@ -108,7 +108,7 @@ test('한 번 늦으면 바로 새로 보내고, 두 번째에 되면 그 답을
   const f = (_u, init) => (++n === 1
     ? new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))))
     : Promise.resolve(reply({ text: '고친 글' })));
-  const r = await withFetch(f, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50, onWait: (m) => waits.push(m) }));
+  const r = await withFetch(f, () => callClaude({ apiKey: KEY, model: 'gemini-helium', effort: 'high', images: [IMG], userText: '이 쪽', timeoutMs: 50, onWait: (m) => waits.push(m) }));
   assert.equal(n, 2);
   assert.equal(r.result.text, '고친 글');
   assert.match(waits[0], /새로 보내는 중/);
@@ -118,7 +118,7 @@ test('사용자가 멈추면 시간 제한 오류가 아니라 그대로 멈춤'
   const ctl = new AbortController();
   const hang = (_u, init) => new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('x', 'AbortError'))));
   setTimeout(() => ctl.abort(), 20);
-  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', signal: ctl.signal, timeoutMs: 5000 })).catch((e) => e);
+  const err = await withFetch(hang, () => callClaude({ apiKey: KEY, model: 'gemini-helium', effort: 'high', images: [IMG], userText: '이 쪽', signal: ctl.signal, timeoutMs: 5000 })).catch((e) => e);
   assert.equal(err.name, 'AbortError');
 });
 
@@ -126,7 +126,7 @@ test('바쁨(503)은 한 번만 다시 보내고, 기다리는 동안 알림', a
   let n = 0;
   const waits = [];
   const err = await withFetch(async () => { n++; return new Response(JSON.stringify({ error: { message: 'overloaded' } }), { status: 503 }); },
-    () => callClaude({ apiKey: KEY, model: 'gemini-3-flash-preview', effort: 'high', images: [IMG], userText: '이 쪽', onWait: (m) => waits.push(m) })).catch((e) => e);
+    () => callClaude({ apiKey: KEY, model: 'gemini-helium', effort: 'high', images: [IMG], userText: '이 쪽', onWait: (m) => waits.push(m) })).catch((e) => e);
   assert.equal(n, 2);
   assert.equal(err.status, 503);
   assert.equal(waits.length, 1);
@@ -142,6 +142,6 @@ test('무료 키와 유료 키 가리기, 무료 키는 0원', async () => {
   assert.equal(await tier(503, {}), 'unknown');
   assert.equal(await withFetch(async () => { throw new TypeError('Failed to fetch'); }, () => geminiTierOf(KEY)), 'unknown');
   const u = { input_tokens: 1e6, output_tokens: 1e6 };
-  assert.equal(estimateCostUsd('gemini-3-flash-preview', u), 3.5);
-  assert.equal(estimateCostUsd('gemini-3-flash-preview', u, { free: true }), 0);
+  assert.equal(estimateCostUsd('gemini-helium', u), 9);
+  assert.equal(estimateCostUsd('gemini-helium', u, { free: true }), 0);
 });

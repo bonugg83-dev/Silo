@@ -26,9 +26,10 @@ test('평문 키, 책 진행은 올리지 않음', () => {
 });
 
 test('한 달 비용 문서 읽기', () => {
-  assert.deepEqual(monthFromDoc({ usd: 0.75, u26: 0.75, p26: 3 }), { usd: 0.75, gusd: 0, days: { 26: { usd: 0.75, pages: 3, gusd: 0, gpages: 0 } } });
-  assert.deepEqual(monthFromDoc({ usd: 0.75, u26: 0.75, p26: 5, gusd: 0.25, g26: 0.25, q26: 2 }), { usd: 0.75, gusd: 0.25, days: { 26: { usd: 0.75, pages: 5, gusd: 0.25, gpages: 2 } } }, 'Gemini 몫');
-  assert.deepEqual(monthFromDoc(null), { usd: 0, gusd: 0, days: {} });
+  assert.deepEqual(monthFromDoc({ usd: 0.75, u26: 0.75, p26: 3 }), { usd: 0.75, gusd: 0, ousd: 0, days: { 26: { usd: 0.75, pages: 3, gusd: 0, gpages: 0, ousd: 0, opages: 0 } } });
+  assert.deepEqual(monthFromDoc({ usd: 0.75, u26: 0.75, p26: 5, gusd: 0.25, g26: 0.25, q26: 2 }), { usd: 0.75, gusd: 0.25, ousd: 0, days: { 26: { usd: 0.75, pages: 5, gusd: 0.25, gpages: 2, ousd: 0, opages: 0 } } }, 'Gemini 몫');
+  assert.deepEqual(monthFromDoc({ usd: 0.5, u26: 0.5, p26: 4, ousd: 0.3, o26: 0.3, r26: 1 }), { usd: 0.5, gusd: 0, ousd: 0.3, days: { 26: { usd: 0.5, pages: 4, gusd: 0, gpages: 0, ousd: 0.3, opages: 1 } } }, 'GPT 몫');
+  assert.deepEqual(monthFromDoc(null), { usd: 0, gusd: 0, ousd: 0, days: {} });
 });
 
 const res = (status, body) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
