@@ -310,7 +310,7 @@ function renderSavedList() {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'icon saved-del';
-    del.textContent = '×';
+    del.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13"/></svg>';
     del.setAttribute('aria-label', `${e.name || e.id} 저장 지우기`);
     del.addEventListener('click', () => forgetSaved(e));
     row.append(go, del);

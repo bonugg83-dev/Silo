@@ -161,7 +161,7 @@
             <span class="note warn" id="wakeWarn"></span>
           </div>
           <div class="srow one col"><label for="autoSubmit" class="opt"><span class="opt-t"><span>끝나면 자동 제출</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>마지막 쪽까지 끝나면 8분쯤(7~9분) 기다린 뒤 &quot;제출하기&quot;까지 눌러요. 제출하면 되돌릴 수 없어요. 이 기기에서만 켜져요.</span></button></span><input type="checkbox" id="autoSubmit" class="tg"></label></div>
-          <div class="srow one"><span class="opt-t">세부 설정</span><button type="button" class="fold tb" data-fold="moreBox" aria-expanded="false" aria-controls="moreBox" aria-label="세부 설정"><span class="when-closed">펼치기</span><span class="when-open">접기</span></button></div>
+          <div class="srow one"><span class="opt-t">세부 설정</span><button type="button" class="fold tb" data-fold="moreBox" aria-expanded="false" aria-controls="moreBox" aria-label="세부 설정"><svg class="pick-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></button></div>
           <div id="moreBox" class="adv"><div class="adv-in">
             <label for="zoom" class="opt"><span class="opt-t"><span>작은 글씨 확대해서 보기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>글자가 작거나 흐린 쪽만 확대한 이미지로 다시 봐요. 비용이 더 들어요.</span></button></span><input type="checkbox" id="zoom" class="tg"></label>
             <label for="pacing" class="opt"><span class="opt-t"><span>쪽마다 기다리기</span><button type="button" class="info" aria-label="설명 보기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><span class="info-txt" hidden>다음 쪽으로 넘어가기 전에 정한 초 사이에서 무작위로 기다려요.</span></button></span><input type="checkbox" id="pacing" class="tg"></label>
@@ -176,9 +176,9 @@
             <div class="sval">
               <div class="sline"><span id="claudeKeyState" class="key-state"></span><button type="button" class="fold tb" data-fold="changeKeyBox" aria-expanded="false" aria-controls="changeKeyBox" aria-label="Claude 키 넣기·바꾸기"><span class="when-closed">바꾸기</span><span class="when-open">취소</span></button></div>
               <div id="changeKeyBox" class="adv"><div class="adv-in">
-                <div class="r gap6">
-                  <input type="text" id="newKeyValue" placeholder="새 키 sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="새 API 키">
-                  <input type="password" id="changeKeyPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
+                <div class="r keyset">
+                  <label class="fld">새 키<input type="text" id="newKeyValue" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="새 API 키"></label>
+                  <label class="fld">Silo 비밀번호<input type="password" id="changeKeyPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
                   <button type="button" id="btnSaveKey" class="pill">저장</button>
                 </div>
               </div></div>
@@ -189,9 +189,9 @@
             <div class="sval">
               <div class="sline"><span id="geminiKeyState" class="key-state"></span><button type="button" class="fold tb" data-fold="gKeyBox" aria-expanded="false" aria-controls="gKeyBox" aria-label="Gemini 키 넣기·바꾸기"><span class="when-closed">바꾸기</span><span class="when-open">취소</span></button></div>
               <div id="gKeyBox" class="adv"><div class="adv-in">
-                <div class="r gap6">
-                  <input type="text" id="newGKey" placeholder="새 키" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API 키">
-                  <input type="password" id="gKeyPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
+                <div class="r keyset">
+                  <label class="fld">새 키<input type="text" id="newGKey" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API 키"></label>
+                  <label class="fld">Silo 비밀번호<input type="password" id="gKeyPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
                   <button type="button" id="btnSaveGKey" class="pill">저장</button>
                 </div>
                 <div class="r"><button type="button" id="btnDelGKey" class="tb danger hidden">키 지우기</button></div>
@@ -203,9 +203,9 @@
             <div class="sval">
               <div class="sline"><span id="gptKeyState" class="key-state"></span><button type="button" class="fold tb" data-fold="oKeyBox" aria-expanded="false" aria-controls="oKeyBox" aria-label="GPT 키 넣기·바꾸기"><span class="when-closed">바꾸기</span><span class="when-open">취소</span></button></div>
               <div id="oKeyBox" class="adv"><div class="adv-in">
-                <div class="r gap6">
-                  <input type="text" id="newOKey" placeholder="새 키 sk-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="GPT API 키">
-                  <input type="password" id="oKeyPw" placeholder="Silo 비밀번호" autocomplete="current-password" aria-label="Silo 비밀번호">
+                <div class="r keyset">
+                  <label class="fld">새 키<input type="text" id="newOKey" placeholder="sk-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="GPT API 키"></label>
+                  <label class="fld">Silo 비밀번호<input type="password" id="oKeyPw" autocomplete="current-password" aria-label="Silo 비밀번호"></label>
                   <button type="button" id="btnSaveOKey" class="pill">저장</button>
                 </div>
                 <div class="r"><button type="button" id="btnDelOKey" class="tb danger hidden">키 지우기</button></div>
