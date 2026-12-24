@@ -628,6 +628,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 .keyset .fld { flex: 1; min-width: 0; }
 .keyset .fld:first-child { flex-basis: 100%; }
 .keyset .pill { min-height: 44px; }
+.keyset .err-line { flex-basis: 100%; }
 /* 빛은 숫자 배지, 안쪽 버튼 밑으로 지나감. 검수 줄은 화면 양 끝까지 */
 .review-bar .badge, .rv-row .rv-ok { position: relative; z-index: 1; }
 .rv-row > .rip { inset: 0 -16px; }

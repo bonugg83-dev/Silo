@@ -239,6 +239,7 @@ await panel.fill('#newKeyValue', 'nope');
 await panel.press('#changeKeyPw', 'Enter');
 await panel.waitForFunction(() => /키 형식이 아니에요/.test(document.querySelector('#settingsMsg').textContent));
 await seen('#settingsMsg');
+assert.ok(await panel.evaluate(() => document.querySelector('#newKeyValue').closest('.fld').nextElementSibling?.id === 'settingsMsg' && document.activeElement.id === 'newKeyValue'), '키 오류는 키 칸 바로 밑에, 초점도 키 칸으로');
 if (process.env.SHOT_ERR) { await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT_ERR }); }
 await panel.click('.fold[data-fold="changeKeyBox"]');
 if (wasView) await panel.setViewportSize(wasView);

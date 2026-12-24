@@ -1498,8 +1498,11 @@ function fieldErr(box, text) {
   clearFieldErr();
   el.textContent = text;
   el.className = 'err-line';
-  $(box).querySelector('.adv-in').append(el);
-  $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])')?.setAttribute('aria-invalid', 'true');
+  const bad = $(box).querySelector(/비밀번호/.test(text) ? 'input[type=password]' : 'input:not([type=checkbox])');
+  bad?.setAttribute('aria-invalid', 'true');
+  const keyFld = bad?.closest('.keyset > .fld:first-child');
+  if (keyFld) { keyFld.after(el); bad.focus({ preventScroll: true }); } // 키가 틀리면 비밀번호 칸 밑이 아니라 키 칸 바로 밑에
+  else $(box).querySelector('.adv-in').append(el);
   el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 function clearFieldErr() {
