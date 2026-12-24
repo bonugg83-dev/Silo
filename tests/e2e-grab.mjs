@@ -218,6 +218,44 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 await panel.waitForFunction(() => /책 찾는 중 · 편집 화면이 열려 있어 10분 뒤 다시/.test(document.querySelector('#grabLine').textContent), null, { timeout: 40000 });
 assert.equal((await sess())?.state, 'active', '알람으로 켜지면 그날 찾기를 시작함');
 
+// 찾기가 남아 있을 때 (사용자 2026-12-24: 껐는데도 다시 켜면 책을 다시 찾음)
+const openCheck = async () => {
+  await panel.click('#btnOpenSettings');
+  await panel.waitForTimeout(500);
+  await panel.click('.set-tab[data-tab="setCheck"]');
+};
+const reopen = async () => {
+  await panel.evaluate(() => chrome.storage.local.remove('__testWakeLaunched'));
+  await panel.reload();
+  await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 40000 });
+};
+// 1) 직접 교정하기를 누르면 그날 찾기는 끝
+await reopen();
+await panel.waitForFunction(() => /책 찾는 중/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
+await panel.evaluate(() => window.__siloPaceReset());
+await panel.click('#btnAnalyze');
+await panel.waitForFunction(() => document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+await panel.waitForFunction(() => document.querySelector('#grabLine').classList.contains('hidden'), null, { timeout: 10000 });
+assert.equal((await sess()).state, 'done', '직접 교정을 시작하면 오늘 찾기 끝');
+// 2) 정한 시각에 켜기를 끄면 돌던 찾기도 멈추고, 편집 화면을 닫고 다시 켜도 찾지 않음
+await panel.evaluate(() => chrome.storage.local.get(null).then((all) => {
+  const k = Object.keys(all).find((x) => x.startsWith('grabSess:'));
+  return chrome.storage.local.set({ [k]: { ...all[k], state: 'active' } });
+}));
+await reopen();
+await panel.waitForFunction(() => /책 찾는 중/.test(document.querySelector('#grabLine').textContent), null, { timeout: 20000 });
+await openCheck();
+assert.equal(await panel.isChecked('#wakeGrab'), true);
+await panel.click('#wakeGrab');
+await panel.waitForFunction(() => /켜기를 껐어요/.test(document.querySelector('#advancedMsg').textContent));
+assert.equal(await sess(), null, '끄면 찾기 기록도 지움');
+for (const p of context.pages()) if (/make_book/.test(p.url())) await p.close();
+claims.length = 0;
+views.length = 0;
+await reopen();
+await sleep(12000);
+assert.deepEqual([claims, views, await panel.isVisible('#grabLine')], [[], [], false], '끈 뒤 다시 켜도 찾지 않음');
+
 // 패치노트: 버튼은 최근 3개 버전 + 이전 버전 보기, 업데이트 뒤 처음엔 지난번 본 버전 뒤로 바뀐 것만
 const notes = await panel.evaluate(async () => {
   const { PATCH_NOTES } = await import('./lib/patchnotes.js');

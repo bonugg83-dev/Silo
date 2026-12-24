@@ -2653,6 +2653,7 @@ async function startRun() {
   await beat();
   const beatTimer = setInterval(() => { beat(); touch(); }, 20000);
   running = true;
+  endGrab('직접 교정을 시작했어요').catch(() => {}); // 찾기가 남아 있으면 끝 (가져온 책을 앱이 교정할 때는 이미 끝나 있음)
   stopReq = false;
   setError('');
   setProgress('');
@@ -3441,6 +3442,7 @@ $('btnFeedback').addEventListener('click', async () => {
 // 한 번 찾기 = 그날의 "찾기"(이 기기·이 계정, local grabSess:<계정 id> = {day, state, why}):
 //   마이페이지에 작업중·완료요청인 책이 있음 → 새 책을 못 받으니 오늘은 끝
 //   책을 가져옴 → 오늘은 끝
+//   찾는 중에 사용자가 직접 교정을 시작함 → 오늘은 끝. 정한 시각에 찾기를 끔 → 찾기 기록을 지움 (사용자 2026-12-24)
 //   가져올 책이 없음(다 0% 등)·실패·편집 화면이 열려 있음 → 10분 뒤 다시 (그날 안에서만)
 // 그 밖에 앱을 켤 때(예: 교정을 끝내고 21시에 켬)는 찾지 않는다. 날이 바뀌면 찾기도 끝.
 // 찾을 때는 마이픽 창을 입력자원봉사 목록으로 옮겨 책을 보고, 고르는 기준(lib/bookpick.js)에 맞는 책이 있으면
@@ -3467,6 +3469,18 @@ async function startGrab() {
   grab.failed = {};
   grabSchedule(3000);
 }
+/** 오늘의 찾기 끝 (사용자가 직접 교정을 시작함): 다시 켜도 이어서 찾지 않게 */
+async function endGrab(why) {
+  if ((await grabSess())?.state !== 'active') return;
+  await setGrabSess('done', why);
+  grabSchedule();
+}
+/** 정한 시각에 찾기를 끔: 이 기기에서 돌던 찾기도 모두 멈춤 (어느 계정 것이든) */
+async function cancelGrabs() {
+  const keys = Object.keys(await platform.storage.local.get(null)).filter((k) => k.startsWith('grabSess:'));
+  if (keys.length) await platform.storage.local.remove(keys);
+  grabSchedule();
+}
 const MYPICK_LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
 const isEditorUrl = (u) => /mypickebook\.org\/making\/make_book\.html/.test(u || '');
 const grab = { timer: null, busy: false, limits: {}, failed: {}, line: '', claimed: false };
@@ -3490,6 +3504,7 @@ async function grabTick() {
   grab.busy = true;
   let out = 'retry';
   try { out = await grabOnce(); } catch (e) { paintGrab(`확인 실패: ${e.message} (${hhmm()}, 10분 뒤 다시)`); } finally { grab.busy = false; }
+  if ((await grabSess())?.state !== 'active') { grab.claimed = false; paintGrab(); return; } // 보는 사이에 끄거나 직접 교정을 시작함
   if (out && out !== 'retry') {
     await setGrabSess('done', out);
     paintGrab();
@@ -3565,15 +3580,17 @@ async function grabOnce() {
   if (!t) { paintGrab(`마이픽 창이 없어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
   // 마이페이지에 작업중·완료요청인 책이 있으면 새 책을 받을 수 없음 (완료가 떠야 다음 책): 목록을 보지 않고 쉼
   const my = await runInPageNow(t.id, pageMyBooks).catch(() => null);
-  if (my && !my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
-  const busy = my ? unfinishedBooks(my.html) : [];
+  // 못 읽으면 이미 받은 책이 있는지 모르니 새 책을 잡지 않음
+  if (!my) { paintGrab(`마이페이지를 읽지 못했어요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  if (!my.loggedIn) { paintGrab(`마이픽에 로그인되어 있지 않아요 (${hhmm()}, 10분 뒤 다시)`); return 'retry'; }
+  const busy = unfinishedBooks(my.html);
   if (busy.length) {
     const why = `「${busy[0].title}」이 ${busy[0].result}이라 오늘은 새 책을 받을 수 없어요`;
     setProgress(`${why}. 책 찾기를 마쳤어요.`);
     return why;
   }
   // 하루 한 권: 오늘 등록한 책이 이미 있으면 "계속 진행"을 눌러도 WP517 "작업 요청 완료한 도서"가 뜸
-  const todays = my ? booksStartedOn(my.html, kstDay()) : [];
+  const todays = booksStartedOn(my.html, kstDay());
   if (todays.length) {
     const why = `오늘은 이미 「${todays[0].title}」을 받아서 새 책을 받을 수 없어요`;
     setProgress(`${why}. 책 찾기를 마쳤어요.`);
@@ -3605,8 +3622,8 @@ async function grabOnce() {
   const withH = books.map((b) => ({ ...b, hours: grab.limits[b.idx] ?? null }));
   const { pick, why } = decidePick(withH, { skip });
   if (!pick) { paintGrab(`${why} (${hhmm()} 확인, 10분 뒤 다시)`); return 'retry'; }
-  if (running) return 'retry';
   await humanNap(2000, 4000);
+  if (running || (await grabSess())?.state !== 'active') return 'retry'; // 그사이 끄거나 직접 교정을 시작함
   const what = explainPick(withH, pick);
   paintGrab(`${what} 참여하는 중…`);
   let c;
@@ -3701,7 +3718,7 @@ if (wakeApi) {
     }
     await wakeApi.set({ on, ...wakeTimeValue() });
     if (on) await platform.storage.local.set({ [WAKE_KEY]: { account: me().name } });
-    else await platform.storage.local.remove(WAKE_KEY);
+    else { await platform.storage.local.remove(WAKE_KEY); await cancelGrabs(); }
     msg('advancedMsg', on ? (webWake ? `평일 ${$('wakeTime').value}에 Silo 창이 켜져 있으면 책을 가져올게요.` : `평일 ${$('wakeTime').value}에 Silo를 켜서 책을 가져올게요.`) : '정한 시각에 켜기를 껐어요.');
     paintWake();
   });

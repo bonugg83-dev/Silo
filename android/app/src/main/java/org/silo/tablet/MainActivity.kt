@@ -197,7 +197,9 @@ class MainActivity : Activity() {
         main.postDelayed(every, 10_000)
         noticeUpdated()
         if (WakeAlarm.isOn(this)) WakeAlarm.schedule(this) // 알람이 빠져 있어도 다시
-        if (intent?.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false) == true) onWake()
+        // 알람으로 새로 켜졌을 때만. 최근 앱 목록에서 다시 열거나 시스템이 화면을 되살리면 지난 알람의 인텐트가 그대로 다시 온다
+        val again = savedInstanceState != null || ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!again && intent?.getBooleanExtra(WakeAlarm.EXTRA_WAKE, false) == true) onWake()
     }
 
     // ---------------------------------------------------------------- 평일 19시에 Silo 켜기 (WakeAlarm.kt)
