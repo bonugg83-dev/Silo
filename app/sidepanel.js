@@ -5,6 +5,7 @@ import {
   buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
 } from './lib/prompt.js';
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
+import { costSplit, settleGemini } from './lib/costs.js';
 import {
   pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
   pageFetchMyFeedback, pageMypickState, pageMypickLogin, pageOpenUrl, pageMypickLogout, pageMypickWho,
@@ -33,12 +34,12 @@ import {
   parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
-import { isGemini, isGeminiKey, verifyGeminiKey } from './lib/gemini.js';
+import { isGemini, isGeminiKey, verifyGeminiKey, geminiTierOf, isFreeTierError } from './lib/gemini.js';
 import { aiOrder, isLimitError, limitRestMs, normalizeAiSettings, providerOf, AI_NAME } from './lib/routing.js';
 import { playSplash } from './lib/splash.js';
 import {
   AVATAR_COLORS, makeProfile, encryptKey, decryptKey, isApiKey, maskKey, checkPassword,
-  bookKey, tocKey, costKey, costPagesKey, costMonthKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
+  bookKey, tocKey, costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey, geminiTierKey, runLockKey, today, thisMonth, legacyMigration, profileDataKeys, overLimit, runLockedByOther,
 } from './lib/profiles.js';
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
@@ -850,11 +851,11 @@ async function moveOnline(p, pw) {
 /** 이 컴퓨터에만 쌓인 비용 기록을 서버로 (온라인으로 옮길 때 한 번) */
 async function uploadLocalCosts(p, ses) {
   const all = await platform.storage.local.get(null);
-  const re = new RegExp(`^(cost|costpages):${p.id}:(\\d{4}-\\d{2}-\\d{2})$`);
+  const re = new RegExp(`^(cost|costpages|costg|costgpages):${p.id}:(\\d{4}-\\d{2}-\\d{2})$`);
   const days = {};
   for (const [key, v] of Object.entries(all)) {
     const m = re.exec(key);
-    if (m) (days[m[2]] ||= { usd: 0, pages: 0 })[m[1] === 'cost' ? 'usd' : 'pages'] = Number(v) || 0;
+    if (m) (days[m[2]] ||= {})[{ cost: 'usd', costpages: 'pages', costg: 'gusd', costgpages: 'gpages' }[m[1]]] = Number(v) || 0;
   }
   try {
     for (const [day, c] of Object.entries(days)) await cloud.addCost(ses, { ...c, day });
@@ -870,22 +871,73 @@ async function monthUsd(id = pid()) {
   const k = costMonthKey(id);
   return (await platform.storage.local.get(k))[k] || 0;
 }
+// 비용 기록 읽고-더하고-쓰기는 한 번에 하나씩 (목차 비용·쪽 비용·무료 키 맞추기가 겹쳐도 빠지지 않게)
 let costChain = Promise.resolve();
-async function addCost(usd) {
+function costLock(fn) {
+  const job = costChain.then(fn);
+  costChain = job.catch(() => {});
+  return job;
+}
+/** 저장소에서 넣은 값만큼 더함 (0보다 작아지지 않게). 돌려주는 것: 새 값 */
+async function bumpLocal(adds, extra = {}) {
+  const r = await platform.storage.local.get(Object.keys(adds));
+  const set = Object.fromEntries(Object.entries(adds).filter(([, n]) => n).map(([k, n]) => [k, Math.max(0, (r[k] || 0) + n)]));
+  await platform.storage.local.set({ ...set, ...extra });
+  return { ...r, ...set };
+}
+// Gemini 키가 무료인지 유료인지 (계정마다 이 기기에 적어 둠). 모르면 유료 값으로 계산
+const gTier = { pid: '', mask: '', tier: 'unknown', at: 0 };
+const geminiTier = () => (gTier.pid === pid() && gTier.mask === me()?.gmask ? gTier.tier : 'unknown');
+async function setGeminiTier(tier, p = me()) {
+  if (!p?.gmask) return;
+  const rec = { mask: p.gmask, tier, at: Date.now() };
+  await platform.storage.local.set({ [geminiTierKey(p.id)]: rec });
+  if (pid() !== p.id) return;
+  Object.assign(gTier, { pid: p.id, ...rec });
+  await settleGeminiCost(p.id, tier);
+  paintKeyStates();
+  showTodayCost();
+}
+/** 키 종류 알아보기: 유료로 확인된 키는 7일에 한 번, 나머지는 로그인할 때마다 (중간에 결제를 연결할 수 있어서) */
+async function checkGeminiTier(p, key) {
+  const old = (await platform.storage.local.get(geminiTierKey(p.id)))[geminiTierKey(p.id)];
+  if (old?.mask === p.gmask) {
+    if (pid() === p.id) Object.assign(gTier, { pid: p.id, ...old });
+    if (old.tier === 'paid' && Date.now() - old.at < 7 * 86400e3) { await settleGeminiCost(p.id, old.tier); paintKeyStates(); showTodayCost(); return; }
+  }
+  const tier = await geminiTierOf(key);
+  // 확인하지 못하면(인터넷·구글 과부하) 전에 알던 것을 그대로
+  await setGeminiTier(tier === 'unknown' && old?.mask === p.gmask ? old.tier : tier, p);
+}
+/** 이번 달 쪽 기록을 키 종류에 맞춤: 무료 키인데 유료 값으로 더한 비용은 빼고, 나누기 전 기록은 Gemini 몫으로 */
+async function settleGeminiCost(id, tier) {
+  const changed = await costLock(async () => {
+    if (pid() !== id) return {};
+    const { usageLog = [] } = await platform.storage.local.get('usageLog');
+    const { log, days } = settleGemini(usageLog, { pid: id, tier, month: thisMonth(), dayOf: (at) => today(new Date(at)) });
+    if (!Object.keys(days).length) return days;
+    const adds = {};
+    const plus = (k, n) => { adds[k] = (adds[k] || 0) + n; };
+    for (const [day, d] of Object.entries(days)) {
+      plus(costKey(id, day), d.usd); plus(costMonthKey(id), d.usd);
+      plus(geminiCostKey(id, day), d.gusd); plus(geminiMonthKey(id), d.gusd); plus(geminiPagesKey(id, day), d.gpages);
+    }
+    await bumpLocal(adds, { usageLog: log });
+    return days;
+  });
+  if (!Object.keys(changed).length) return;
+  await Promise.all(Object.entries(changed).map(([day, d]) => pushCost({ ...d, day })));
+  if (online()) await syncCost(); // 로그인하면서 받아 온 예전 합계가 덮어썼을 수 있어 다시 받음
+}
+async function addCost(usd, provider = 'claude') {
   if (!usd || !pid()) return;
   const k = costKey(pid());
   const mk = costMonthKey(pid());
-  // 읽고-더하고-쓰기를 한 번에 하나씩 (목차 비용과 쪽 비용이 겹쳐도 빠지지 않게)
-  let r;
-  const job = costChain.then(async () => {
-    r = await platform.storage.local.get([k, mk]);
-    await platform.storage.local.set({ [k]: (r[k] || 0) + usd, [mk]: (r[mk] || 0) + usd });
-  });
-  costChain = job.catch(() => {});
-  await job;
-  pushCost({ usd });
+  const gem = provider === 'gemini';
+  const r = await costLock(() => bumpLocal({ [k]: usd, [mk]: usd, ...(gem ? { [geminiCostKey(pid())]: usd, [geminiMonthKey(pid())]: usd } : {}) }));
+  pushCost({ usd, ...(gem ? { gusd: usd } : {}) });
   // 월 한도에 닿으면 자동모드는 이 쪽까지만
-  if (autoRunning && overLimit(me(), (r[mk] || 0) + usd)) {
+  if (autoRunning && overLimit(me(), r[mk] || 0)) {
     autoRunning = false;
     setProgress(`이번 달 한도($${me().monthlyLimit})에 닿아서 이 쪽까지만 하고 멈춰요.`);
   }
@@ -893,11 +945,14 @@ async function addCost(usd) {
 }
 /** 쪽 하나 교정이 끝날 때: 쪽당 평균과 토큰 기록 (비용 비교용, 최근 300쪽) */
 async function logPage(entry) {
-  const day = costPagesKey(pid());
-  const r = await platform.storage.local.get([day, 'usageLog']);
-  const log = [...(r.usageLog || []), { at: Date.now(), pid: pid(), ...entry }].slice(-300);
-  await platform.storage.local.set({ [day]: (r[day] || 0) + 1, usageLog: log });
-  pushCost({ pages: 1 });
+  const id = pid();
+  const gem = isGemini(entry.model);
+  await costLock(async () => {
+    const { usageLog = [] } = await platform.storage.local.get('usageLog');
+    const log = [...usageLog, { at: Date.now(), pid: id, ...entry }].slice(-300);
+    await bumpLocal({ [costPagesKey(id)]: 1, ...(gem ? { [geminiPagesKey(id)]: 1 } : {}) }, { usageLog: log });
+  });
+  pushCost({ pages: 1, ...(gem ? { gpages: 1 } : {}) });
   showTodayCost();
 }
 // 비용 합계는 온라인에도 (여러 컴퓨터 합계). 올리지 못한 건 모아 두었다가 다음에 올림
@@ -908,7 +963,7 @@ function pushCost(c) {
   const id = pid();
   if (!me()?.uid) return Promise.resolve();
   const k = pendKey(id);
-  const entry = { ...c, day: today() };
+  const entry = { day: today(), ...c };
   const job = pendChain.then(async () => {
     const list = [...((await platform.storage.local.get(k))[k] || []), entry];
     await platform.storage.local.set({ [k]: list });
@@ -944,23 +999,33 @@ async function syncCost() {
   if ((((await platform.storage.local.get(pendKey(id)))[pendKey(id)]) || []).length) return; // 못 올린 게 남으면 덮어쓰지 않음
   let m;
   if (!(await quietly(async (s) => { m = await cloud.monthCost(s, thisMonth()); }))) return;
-  if (!m.usd) return; // 이번 달에 아직 쓴 게 없음
+  if (!Object.keys(m.days).length) return; // 이번 달에 아직 쓴 게 없음 (무료 Gemini만 썼으면 비용은 0, 쪽 수만 있음)
   const dd = today().slice(8, 10);
-  await platform.storage.local.set({ [costMonthKey(id)]: m.usd, [costKey(id)]: m.days[dd]?.usd || 0, [costPagesKey(id)]: m.days[dd]?.pages || 0 });
+  const day = m.days[dd] || {};
+  const pos = (n) => Math.max(0, n || 0);
+  await platform.storage.local.set({
+    [costMonthKey(id)]: pos(m.usd), [costKey(id)]: pos(day.usd), [costPagesKey(id)]: pos(day.pages),
+    [geminiMonthKey(id)]: pos(m.gusd), [geminiCostKey(id)]: pos(day.gusd), [geminiPagesKey(id)]: pos(day.gpages),
+  });
   showTodayCost();
 }
 const won = (usd) => `약 ${Math.round(usd * 1450).toLocaleString()}원`;
 async function showTodayCost() {
   if (!pid()) return;
-  const r = await platform.storage.local.get([costKey(pid()), costPagesKey(pid()), costMonthKey(pid())]);
+  const r = await platform.storage.local.get([costKey, costPagesKey, costMonthKey, geminiCostKey, geminiPagesKey, geminiMonthKey].map((f) => f(pid())));
   const usd = r[costKey(pid())] || 0;
-  const pages = r[costPagesKey(pid())] || 0;
   const month = r[costMonthKey(pid())] || 0;
   $('costToday').textContent = `$${usd.toFixed(2)}`;
   $('costTodayWon').textContent = usd > 0 ? won(usd) : ''; // 0원은 적지 않음
   $('costMonth').textContent = `$${month.toFixed(2)}`;
   $('costMonthWon').textContent = month > 0 ? won(month) : '';
-  $('todayCost').textContent = pages ? `오늘 ${pages}쪽, 쪽당 ${won(usd / pages)}` : '';
+  // 회사별로 나눠 보여 줌: Claude는 쓴 만큼, Gemini는 무료 키면 0원
+  const split = costSplit({
+    usd, month, pages: r[costPagesKey(pid())] || 0,
+    gusd: r[geminiCostKey(pid())] || 0, gpages: r[geminiPagesKey(pid())] || 0, gmonth: r[geminiMonthKey(pid())] || 0,
+  }, { tier: geminiTier(), hasGemini: !!me()?.gmask });
+  $('todayCost').textContent = split.today;
+  $('monthSplit').textContent = split.month;
   const lim = Number(me()?.monthlyLimit) || 0;
   $('limitBar').classList.toggle('hidden', !lim);
   $('limitBar').classList.toggle('over', overLimit(me(), month));
@@ -1032,6 +1097,7 @@ async function withAi(task, { onSwitch } = {}) {
     try {
       return await task(ai);
     } catch (e) {
+      if (ai.provider === 'gemini' && e?.status === 429 && isFreeTierError(e.message)) setGeminiTier('free').catch(() => {}); // 무료 한도에 걸렸으니 무료 키
       if (!isLimitError(e) || i === plan.length - 1) throw e;
       limitedUntil[ai.provider] = Date.now() + limitRestMs(e);
       restWhy[ai.provider] = switchWhy(e);
@@ -1275,6 +1341,7 @@ function paintKeyStates() {
   };
   one('claudeKeyState', !!p.mask, keyCheck.claude);
   one('geminiKeyState', !!p.gmask, keyCheck.gemini);
+  if (p.gmask && keyCheck.gemini === 'ok') $('geminiKeyState').textContent += { free: ' · 무료 키', paid: ' · 유료 키' }[geminiTier()] || '';
   if (keyCheck.pid !== p.id) checkKeys();
 }
 async function verifyClaudeKey(key) {
@@ -1300,6 +1367,7 @@ async function checkKeys() {
   if (keyCheck.pid !== p.id) return;
   Object.assign(keyCheck, { claude: c, gemini: g });
   paintKeyStates();
+  if (g === 'ok') checkGeminiTier(p, unlocked.gkey).catch((e) => console.warn('Gemini 키 종류 확인 실패', e));
 }
 function fillForms() {
   fillAiSelects();
@@ -1706,7 +1774,7 @@ async function ensureToc(tab, info, book, signal) {
         images: imgs, userText: buildTocMessage(info.bookInfo, toc.text), signal, onWait: status,
         system: TOC_SYSTEM_PROMPT, schema: TOC_SCHEMA,
       });
-      addCost(estimateCostUsd(ai.model, r.usage));
+      addCost(estimateCostUsd(ai.model, r.usage, { free: ai.provider === 'gemini' && geminiTier() === 'free' }), ai.provider);
       return r;
     }, { onSwitch: (a, b, e) => status(`${AI_NAME[a.provider]} ${switchWhy(e)} 목차를 ${AI_NAME[b.provider]}로 다시 읽는 중`) });
     if (!/@@/.test(rt.result.toc || '')) throw new Error('정리 결과에 단계 표시가 없음');
@@ -1794,6 +1862,8 @@ async function analyze() {
     });
 
     let cost = 0;
+    const tier = ai.provider === 'gemini' ? geminiTier() : undefined; // 이 쪽은 처음에 안 키 종류로 끝까지
+    const costOf = (usage) => estimateCostUsd(ai.model, usage, { free: tier === 'free' });
     stepper.reach('send');
     stepper.aiFrom = Date.now();
     // 2차 검증을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
@@ -1801,9 +1871,9 @@ async function analyze() {
     stepper.aiFrom = 0;
     stepper.reach('foot');
     // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
-    const c1 = estimateCostUsd(ai.model, r1.usage);
+    const c1 = costOf(r1.usage);
     cost += c1;
-    addCost(c1);
+    addCost(c1, ai.provider);
     const result = r1.result;
     const ruleOpts = { dashSpacing: settings.dashSpacing, unitSymbols: settings.unitSymbols, allowBlankLines: !!result.has_poem_or_quote };
     let checked = applyRules(result.text, ruleOpts);
@@ -1832,9 +1902,9 @@ async function analyze() {
             full: !!settings.verifyFull, zoomed: zoomImgs.length > 0, unsure: unsure.map((f) => f.quote || f.message).filter(Boolean),
           }),
         });
-        const c2 = estimateCostUsd(ai.model, r2.usage);
+        const c2 = costOf(r2.usage);
         cost += c2;
-        addCost(c2);
+        addCost(c2, ai.provider);
         r2usage = r2.usage;
         // 2차가 원본(확대본)으로 다시 본 곳은 1차 표시를 떼고, 2차가 여전히 모르겠다고 한 것만 남긴다
         for (const f of unsure) checkedByVerify.add(f);
@@ -1899,7 +1969,7 @@ async function analyze() {
       in: a.in + (u.input_tokens || 0), cw: a.cw + (u.cache_creation_input_tokens || 0),
       cr: a.cr + (u.cache_read_input_tokens || 0), out: a.out + (u.output_tokens || 0),
     }), { in: 0, cw: 0, cr: 0, out: 0 });
-    logPage({ model: ai.model, usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0, verifyFull: !!settings.verifyFull,
+    logPage({ model: ai.model, ...(tier ? { tier } : {}), usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0, verifyFull: !!settings.verifyFull,
       ...sumUsage(r1.usage, r2usage) });
 
     // 다른 쪽에 걸친 각주: 모델이 알려 준 것 + 결과 글에서 직접 찾은 것 (모델마다 알려 주는 정도가 달라서)

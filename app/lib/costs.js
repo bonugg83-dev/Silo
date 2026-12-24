@@ -1,6 +1,7 @@
 // 상세 설정의 옵션마다 한 쪽에 더 드는 비용 (설정창에 보여 주기용)
 // 처음에는 추정값(아래 토큰 수 × 모델 값), 교정한 쪽 기록(usageLog)이 쌓이면 실제 평균으로 바꾼다.
 import { MODELS } from './claude.js';
+import { isGemini } from './gemini.js';
 
 // 한 쪽(1188×2000 스캔, 본문 약 800자, 꼼꼼함 높음) 기준 대략적인 토큰 수
 //   in: 캐시 안 된 입력, cr: 캐시에서 다시 읽는 입력(지시문·책 정보·앞 질문), out: 출력(생각 포함)
@@ -62,4 +63,50 @@ export function optionCosts(modelId, opts = {}, log = []) {
 export function costLabel(usd, { plus = true, wonPerUsd = 1450 } = {}) {
   const won = Math.round((usd * wonPerUsd) / 10) * 10;
   return `${plus ? '+' : ''}$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)} (약 ${won.toLocaleString('ko-KR')}원)`;
+}
+
+const wonOf = (usd) => `약 ${Math.round(usd * 1450).toLocaleString('ko-KR')}원`;
+
+/**
+ * 설정창 비용 칸의 회사별 줄. Claude는 쓴 만큼, Gemini는 무료 키면 0원·유료 키면 쓴 만큼.
+ * @param {{usd, pages, gusd, gpages, month, gmonth}} c  합계와 그중 Gemini 몫
+ * @param {{tier: 'free'|'paid'|'unknown', hasGemini: boolean}} g  지금 Gemini 키
+ * @returns {{today: string, month: string}}
+ */
+export function costSplit(c, { tier = 'unknown', hasGemini = false } = {}) {
+  const basis = tier === 'unknown' ? ' (유료 키 기준)' : '';
+  const cPages = Math.max(0, c.pages - c.gpages);
+  const today = [];
+  if (cPages) today.push(`Claude ${cPages}쪽, 쪽당 ${wonOf(Math.max(0, c.usd - c.gusd) / cPages)}`);
+  if (c.gpages) today.push(`Gemini ${c.gpages}쪽, ${c.gusd > 0 ? `쪽당 ${wonOf(c.gusd / c.gpages)}${basis}` : '무료'}`);
+  let month = '';
+  if (hasGemini || c.gmonth > 0) {
+    const g = c.gmonth > 0 ? `$${c.gmonth.toFixed(2)}${basis}` : tier === 'free' ? '무료' : '$0.00';
+    month = `Claude $${Math.max(0, c.month - c.gmonth).toFixed(2)} · Gemini ${g}`;
+  }
+  return { today: today.join('\n'), month };
+}
+
+/**
+ * 키 종류를 알게 되면 이번 달 쪽 기록을 맞춘다: 무료 키인데 유료 값으로 더한 것은 빼고, 나누기 전 기록은 Gemini 몫으로 옮긴다.
+ * 기록의 tier: 없음(나누기 전) · unknown(종류를 모를 때) · free · paid(맞춰진 것, 다시 안 건드림)
+ * @returns {{log, days: {[day]: {usd, gusd, gpages}}}} 새 기록과 날짜별로 더할 값
+ */
+export function settleGemini(log, { pid, tier, month, dayOf }) {
+  const days = {};
+  if (tier !== 'free' && tier !== 'paid') return { log, days };
+  const out = (log || []).map((e) => {
+    if (e?.pid !== pid || !isGemini(e.model) || e.tier === 'free' || e.tier === 'paid') return e;
+    const day = dayOf(e.at);
+    if (!day.startsWith(month)) return e;
+    const usd = Number(e.usd) || 0;
+    const d = (days[day] ||= { usd: 0, gusd: 0, gpages: 0 });
+    if (tier === 'free') d.usd -= usd;
+    if (e.tier === 'unknown') { if (tier === 'free') d.gusd -= usd; } else {
+      d.gpages += 1;
+      if (tier === 'paid') d.gusd += usd;
+    }
+    return { ...e, tier, usd: tier === 'free' ? 0 : usd };
+  });
+  return { log: out, days };
 }

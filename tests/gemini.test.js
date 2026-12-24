@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { callClaude, ClaudeError, MODELS, estimateCostUsd } from '../app/lib/claude.js';
-import { isGemini, isGeminiKey, usageFromGemini, verifyGeminiKey } from '../app/lib/gemini.js';
+import { isGemini, isGeminiKey, usageFromGemini, verifyGeminiKey, geminiTierOf } from '../app/lib/gemini.js';
 import { RESULT_SCHEMA, VERIFY_SCHEMA } from '../app/lib/prompt.js';
 
 const KEY = 'AIzaSyTESTKEY_abcdefghijklmnopqrstuvwx';
@@ -131,4 +131,17 @@ test('바쁨(503)은 한 번만 다시 보내고, 기다리는 동안 알림', a
   assert.equal(err.status, 503);
   assert.equal(waits.length, 1);
   assert.match(waits[0], /바빠서/);
+});
+
+test('무료 키와 유료 키 가리기, 무료 키는 0원', async () => {
+  const quota = { error: { code: 429, message: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-3.1-pro' } };
+  const tier = (status, body) => withFetch(async () => new Response(JSON.stringify(body), { status }), () => geminiTierOf(KEY));
+  assert.equal(await tier(429, quota), 'free');
+  assert.equal(await tier(200, { candidates: [] }), 'paid');
+  assert.equal(await tier(429, { error: { message: 'Quota exceeded for paid tier' } }), 'unknown');
+  assert.equal(await tier(503, {}), 'unknown');
+  assert.equal(await withFetch(async () => { throw new TypeError('Failed to fetch'); }, () => geminiTierOf(KEY)), 'unknown');
+  const u = { input_tokens: 1e6, output_tokens: 1e6 };
+  assert.equal(estimateCostUsd('gemini-3-flash-preview', u), 3.5);
+  assert.equal(estimateCostUsd('gemini-3-flash-preview', u, { free: true }), 0);
 });

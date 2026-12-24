@@ -197,6 +197,10 @@ let geminiChecks = 0;
 await context.route(/generativelanguage\.googleapis\.com/, (route) => {
   geminiChecks++;
   const ok = route.request().headers()['x-goog-api-key'] === GKEY;
+  // 키 종류 확인: 무료 키는 3.1 Pro 한도가 0
+  if (ok && /3\.1-pro-preview:generateContent/.test(route.request().url())) {
+    return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: { code: 429, message: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0' } }) });
+  }
   return route.fulfill({ status: ok ? 200 : 400, contentType: 'application/json', body: JSON.stringify(ok ? { models: [] } : { error: { message: 'API key not valid' } }) });
 });
 await panel.click('#toSignup');
@@ -223,6 +227,25 @@ await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.click('.fold[data-fold="gKeyBox"]');
 await panel.click('#btnDelGKey');
 await panel.waitForFunction(() => /하나는 있어야/.test(document.querySelector('#settingsMsg').textContent));
+// 무료 키로 확인되면 유료 값으로 적혀 있던 예전 Gemini 비용을 한 번 빼고, 회사별로 나눠 보여 줌
+await panel.waitForFunction(() => /무료 키/.test(document.querySelector('#geminiKeyState').textContent));
+const dayNow = new Date().toLocaleDateString('sv');
+await panel.evaluate(({ id, day }) => chrome.storage.local.set({
+  [`cost:${id}:${day}`]: 0.34, [`costmonth:${id}:${day.slice(0, 7)}`]: 0.34, [`costpages:${id}:${day}`]: 5,
+  [`cloudpending:${id}`]: [{ usd: 0.34, pages: 5, day }],
+  usageLog: [...Array(2).fill({ at: Date.now(), pid: id, model: 'gemini-3-flash-preview', usd: 0.02 }), ...Array(3).fill({ at: Date.now(), pid: id, model: 'claude-opus-5-5', usd: 0.1 })],
+}), { id: gp.id, day: dayNow });
+for (let i = 0; i < 2; i++) { // 두 번 켜도 한 번만 뺌
+  await panel.reload();
+  await panel.waitForFunction(() => document.querySelector('#costToday').textContent === '$0.30' && /Gemini 2쪽, 무료/.test(document.querySelector('#todayCost').textContent));
+  await panel.waitForTimeout(700);
+}
+assert.equal(await panel.textContent('#todayCost'), 'Claude 3쪽, 쪽당 약 145원\nGemini 2쪽, 무료');
+assert.equal(await panel.textContent('#costMonth'), '$0.30');
+assert.equal(await panel.textContent('#monthSplit'), 'Claude $0.30 · Gemini 무료');
+await panel.click('#btnOpenSettings');
+await panel.click('.set-tab[data-tab="setCheck"]');
+if (process.env.SHOT) { await panel.locator('#monthSplit').scrollIntoViewIfNeeded(); await panel.waitForTimeout(500); await panel.screenshot({ path: process.env.SHOT }); }
 await panel.click('.set-tab[data-tab="setAcct"]');
 await panel.click('#btnLogout');
 await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
