@@ -222,9 +222,16 @@ async function phoneFlow() {
   const at = placed.at(-1);
   assert.ok(at.show && at.x === 0 && at.w === 360 && at.h > 350, `마이픽이 화면 폭을 다 씀 ${JSON.stringify(at)}`);
   assert.match(siteScript, /siloPhoneCss/);
-  assert.equal(await editor.evaluate(() => document.documentElement.dataset.silo), 'photo', '편집 화면을 세로 폭에 맞춤');
+  assert.equal(await editor.evaluate(() => document.documentElement.dataset.silo), 'both', '편집 화면을 세로 폭에 맞춤');
   await panel.click('#phTools .ph-view [data-view="text"]');
   await editor.waitForFunction(() => document.documentElement.dataset.silo === 'text');
+  await panel.click('#phTools .ph-view [data-view="both"]');
+  // 원본과 글이 위아래로 같이 보임
+  await editor.setViewportSize({ width: 360, height: 420 });
+  await editor.waitForFunction(() => {
+    const a = document.querySelector('.lfImg').getBoundingClientRect(), b = document.querySelector('.rtEdit').getBoundingClientRect();
+    return a.height > 150 && b.height > 150 && a.bottom <= b.top + 1 && b.bottom <= innerHeight + 1;
+  });
   // 책 고르기 ↔ 교정
   await panel.click('.ph-tabs button:nth-child(1)');
   await phase('book');

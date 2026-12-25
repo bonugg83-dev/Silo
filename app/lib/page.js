@@ -549,10 +549,10 @@ export async function pageMyBooks() {
 
 // ---------- 핸드폰: 편집 화면을 세로 화면 폭에 맞춤 ----------
 /**
- * 핸드폰 앱에서만. 마이픽 편집 화면은 PC 폭(1200px 넘게)이라 세로 화면에는 원본 사진과 글 칸 가운데 하나만 꽉 채워 보인다.
+ * 핸드폰 앱에서만. 마이픽 편집 화면은 PC 폭(1200px 넘게)이라 세로 화면에는 원본 사진을 위, 글 칸을 아래에 나눠 보이거나(both) 하나만 꽉 채운다.
  * 쪽의 내용은 건드리지 않고 스타일만 얹는다: 저장, 넣기 같은 다른 함수는 그대로 돈다.
  * 앱은 쪽이 그려지기 전에 이 함수를 한 번 돌리고(문서 시작 스크립트, opts 없음 → 마지막에 정한 모습), 바꿀 때마다 opts로 다시 부른다.
- * @param {{view: 'photo'|'text', bar?: boolean, at?: 'top'|'bottom'}|null} opts bar: 사이트의 쪽 이동 줄과 저장 버튼도 보임
+ * @param {{view: 'both'|'photo'|'text', bar?: boolean, at?: 'top'|'bottom'}|null} opts bar: 사이트의 쪽 이동 줄과 저장 버튼도 보임
  */
 export function pagePhone(opts) {
   if (!/\/making\/make_book\.html$/.test(location.pathname)) return { ok: false };
@@ -562,10 +562,10 @@ export function pagePhone(opts) {
     if (o) sessionStorage.setItem(KEY, JSON.stringify({ ...o, at: 'top' }));
     else o = JSON.parse(sessionStorage.getItem(KEY) || 'null');
   } catch (e) { /* 저장소가 막혀 있으면 기본 모습 */ }
-  o = o || { view: 'photo' };
+  o = o || { view: 'both' };
   const root = document.documentElement;
   if (!root) return { ok: false };
-  root.setAttribute('data-silo', o.view === 'text' ? 'text' : 'photo');
+  root.setAttribute('data-silo', o.view);
   root.setAttribute('data-silo-bar', o.bar ? '1' : '0');
   const css = `
     html[data-silo], html[data-silo] body { margin: 0 !important; height: 100% !important; overflow: hidden !important; background: #fff !important; }
@@ -582,6 +582,8 @@ export function pagePhone(opts) {
     #makeBook .lfImg > #book_img { width: 114% !important; }
     #makeBook .rtEdit { overflow: hidden !important; background: #fff !important; }
     html[data-silo="photo"] #makeBook .rtEdit, html[data-silo="text"] #makeBook .lfImg { visibility: hidden !important; }
+    html[data-silo="both"] #makeBook .lfImg { bottom: 50% !important; height: 50% !important; }
+    html[data-silo="both"] #makeBook .rtEdit { top: 50% !important; height: 50% !important; border-top: 4px solid #030303 !important; }
     #makeBook .rtEdit > textarea, #makeBook .rtEdit .cke { width: 100% !important; height: 100% !important; box-sizing: border-box !important; border: 0 !important; }
     #makeBook .rtEdit .cke_inner { display: flex !important; flex-direction: column !important; height: 100% !important; }
     #makeBook .rtEdit .cke_top { flex: none !important; padding: 4px !important; overflow-x: auto !important; overflow-y: hidden !important; }
@@ -589,6 +591,7 @@ export function pagePhone(opts) {
     #makeBook .rtEdit .cke_toolbar { flex: none !important; }
     #makeBook .rtEdit .cke_toolbar_break, #makeBook .rtEdit .cke_bottom { display: none !important; }
     #makeBook .rtEdit .cke_contents { flex: 1 1 auto !important; height: auto !important; min-height: 0 !important; }
+    html[data-silo="both"] #makeBook .rtEdit .cke_top { display: none !important; }
     html[data-silo-bar="1"] #makeBook .makeTop { display: block !important; position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 72px !important; padding: 4px 0 0 !important; text-align: center !important; border-bottom: 1px solid #ddd !important; }
     html[data-silo-bar="1"] #makeBook .makeTop .contral { margin: 0 0 6px !important; }
     html[data-silo-bar="1"] #makeBook .makeTop .contral button { width: 72px !important; height: 40px !important; }
