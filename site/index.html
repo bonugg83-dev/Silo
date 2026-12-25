@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Silo · 마이픽 전자도서 교정 도우미</title>
-<meta name="description" content="책 사진을 직접 보고, OCR 글을 「전자도서제작안내서」 규칙에 맞춰 다시 쓰는 마이픽 전자도서 교정 도우미. 윈도 앱과 갤럭시 탭 앱.">
+<meta name="description" content="책 사진을 직접 보고, OCR 글을 「전자도서제작안내서」 규칙에 맞춰 다시 쓰는 마이픽 전자도서 교정 도우미. 윈도 앱과 안드로이드 앱.">
 <meta name="theme-color" content="#0b0b0b">
 <meta property="og:title" content="Silo">
 <meta property="og:description" content="보이지 않는 독자에게 책을 보내는 가장 조용한 방법.">
@@ -230,10 +230,10 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
       <p class="lead">책 사진을 직접 보고, OCR 글을 「전자도서제작안내서」 규칙에 맞춰 처음부터 다시 쓰는 마이픽 전자도서 교정 도우미.</p>
       <div class="cta">
         <a class="pill lg white" data-os="win" data-dl="exe" href="https://github.com/bonugg83-dev/Silo/releases/latest">윈도용 다운로드</a>
-        <a class="pill lg" data-os="android" data-dl="apk" href="https://github.com/bonugg83-dev/Silo/releases/latest">태블릿용 받기</a>
+        <a class="pill lg" data-os="android" data-dl="apk" href="https://github.com/bonugg83-dev/Silo/releases/latest">안드로이드용 다운로드</a>
         <a class="pill lg" data-os="ipad" id="ctaIpad" href="#install">아이패드에서 쓰기</a>
       </div>
-      <p class="files">윈도 10·11용 <span data-size="exe">78MB</span>. 갤럭시 탭용 <span data-size="apk">4MB</span>. 아이패드는 사파리에서 바로.</p>
+      <p class="files">윈도 10·11용 <span data-size="exe">78MB</span>. 안드로이드용 <span data-size="apk">4MB</span>. 아이패드는 사파리에서 바로.</p>
     </div>
     <div class="shot">
       <img class="book" src="book-page.webp" width="900" height="1340" alt="예시 책 쪽 사진. 엘 그레코의 그림 〈눈먼 사람을 고치심〉과 실로암을 설명하는 글이 있는 쪽.">
@@ -318,7 +318,7 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
       <div class="after">
         <div class="chips" role="group" aria-label="기기 고르기">
           <button type="button" class="chip" id="chipWin" aria-pressed="true">윈도</button>
-          <button type="button" class="chip" id="chipTab" aria-pressed="false">갤럭시 탭</button>
+          <button type="button" class="chip" id="chipTab" aria-pressed="false">안드로이드</button>
           <button type="button" class="chip" id="chipIpad" aria-pressed="false">아이패드</button>
         </div>
         <p>로그인에 필요한 것은 관리자에게 받은 <b>가입 코드</b>와 내 <b>API 키</b>, 이 두 가지.</p>
@@ -341,17 +341,17 @@ footer .copy { margin-left: auto; font-size: 11px; color: var(--hint); }
         </div></div>
       </div>
       <div class="ipanel" id="ipTab" hidden>
-        <h3>태블릿 앱</h3><p class="spec">갤럭시 탭 · 가로 화면</p>
-        <a class="pill lg white" data-dl="apk" href="https://github.com/bonugg83-dev/Silo/releases/latest">태블릿용 다운로드</a>
+        <h3>안드로이드 앱</h3><p class="spec">안드로이드 10 이상 · 가로 화면</p>
+        <a class="pill lg white" data-dl="apk" href="https://github.com/bonugg83-dev/Silo/releases/latest">안드로이드용 다운로드</a>
         <span class="file" data-file="apk">Silo-0.4.7.apk · 4MB</span>
         <button type="button" class="pill howbtn" aria-expanded="false" aria-controls="howTab"><span>설치 방법 보기</span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 4.5l5 5 5-5"/></svg></button>
         <div class="how" id="howTab"><div>
           <ol>
-            <li><b>설정 → 보안 및 개인정보 보호 → 보안 위험 자동 차단</b>을 꺼요.<small>켜져 있으면 설치가 막혀요.</small></li>
-            <li>탭에서 이 페이지를 열고 위의 <b>태블릿용 다운로드</b>를 눌러요.<small>“유해한 파일일 수 있음”이 뜨면 <b>무시하고 다운로드</b>.</small></li>
+            <li>갤럭시라면 <b>설정 → 보안 및 개인정보 보호 → 보안 위험 자동 차단</b>을 꺼요.<small>켜져 있으면 설치가 막혀요.</small></li>
+            <li>안드로이드 기기에서 이 페이지를 열고 위의 <b>안드로이드용 다운로드</b>를 눌러요.<small>“유해한 파일일 수 있음”이 뜨면 <b>무시하고 다운로드</b>.</small></li>
             <li>알림이나 <b>내 파일 → 다운로드</b>에서 <b>Silo</b>로 시작하는 파일을 눌러요.</li>
             <li>“출처를 알 수 없는 앱” 안내가 뜨면 <b>설정 → 이 출처 허용</b>을 켜고, 뒤로 돌아와 <b>설치</b>를 눌러요.</li>
-            <li><b>열기</b>를 누르고 탭을 가로로 놓고 써요.</li>
+            <li><b>열기</b>를 누르고 기기를 가로로 놓고 써요.</li>
           </ol>
           <p class="tail">새 버전이 나오면 앱 위쪽의 <b>새 버전 · 설치</b> 버튼을 눌러요. 자동 차단을 다시 켜 두었다면 이때도 잠시 꺼요.</p>
         </div></div>
