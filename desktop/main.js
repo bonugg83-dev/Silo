@@ -255,6 +255,8 @@ ipcMain.handle('tabs:get', (_e, id) => {
 });
 ipcMain.handle('tabs:getCurrent', (e) => (tabs.has(e.sender.id) ? tabInfo(e.sender) : undefined));
 function openPracticeWindow(url) {
+  const open = [...tabs.values()].find((wc) => !wc.isDestroyed() && /\/practice\/practice\.html/.test(wc.getURL()));
+  if (open) { windowOf(open)?.focus(); return open; } // 두 개 열리면 어느 것을 교정할지 모름
   const w = new BrowserWindow({ width: 1360, height: 920, autoHideMenuBar: true, title: 'Silo 테스트', backgroundColor: '#030303',
     icon: path.join(EXT_DIR, 'icon128.png'), webPreferences: shimPrefs });
   registerTab(w.webContents, null);
@@ -479,7 +481,7 @@ ipcMain.on('bar:cmd', (_e, cmd, arg) => {
   if (cmd === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
   if (cmd === 'reload') wc.reload();
   if (cmd === 'home') { showPopup(null); siteView.webContents.loadURL(SITE_HOME); }
-  if (cmd === 'practice') openPracticeWindow('silo://ext/practice/practice.html?idx=0&book_page=1'); // 위쪽 막대 버튼은 0.5.8에 없앰 (테스트에서만)
+  if (cmd === 'practice') openPracticeWindow('silo://ext/practice/practice.html?idx=0&book_page=1'); // 위쪽 막대 버튼은 테스트 앱에만 보임
   if (cmd === 'notes') panelView.webContents.executeJavaScript('window.__siloOpenNotes && window.__siloOpenNotes()').catch(() => {});
   if (cmd === 'togglePanel') { panelHidden = !panelHidden; layout(); }
   if (cmd === 'showSite') showPopup(null);

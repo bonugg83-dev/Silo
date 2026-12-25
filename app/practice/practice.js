@@ -2,32 +2,32 @@
 // 사이트로는 아무것도 보내지 않는다. 저장·그림 올리기·목차는 이 컴퓨터 안에서 흉내 낸다.
 // 도우미 패널은 실제 사이트에서 쓰는 함수(lib/page.js)를 이 페이지 안에서 그대로 실행한다.
 import platform from '../lib/platform.js';
+import { tocKey } from '../lib/profiles.js';
+import { EXAMPLES, EXAMPLE_BOOK } from './examples/examples.js';
 import {
-  pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto,
+  pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto, pageSubmit, pagePhone,
 } from '../lib/page.js';
 
 const $ = (id) => document.getElementById(id);
-const FNS = { pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto };
+const FNS = { pageRead, pageFetchImage, pageFetchToc, pageFetchOriginal, pageUploadCrop, pageApply, pageSave, pageGoto, pageSubmit };
 const BOOK_IDX = '0';
 const K_SAVED = 'practice:saved';
 const K_CUSTOM = 'practice:custom';
 const K_DEADLINE = 'practice:deadline';
 
-async function loadSamples() {
-  try {
-    const m = await import('./samples/samples.js');
-    return m.SAMPLES.map((s) => ({ ...s, src: platform.runtime.getURL(`practice/samples/${s.file}`) }));
-  } catch {
-    return []; // 예시 쪽이 없는 설치본
-  }
-}
 
 const store = {
   async get(key, def) { const r = await platform.storage.local.get(key); return r[key] ?? def; },
   async set(key, val) { await platform.storage.local.set({ [key]: val }); },
 };
 
+const escHtml = (l) => String(l).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const samples = EXAMPLES.map((s) => ({
+  ...s, src: platform.runtime.getURL(`practice/examples/${s.file}`), ocr: s.ocr.map(escHtml).join('<br>'), book: EXAMPLE_BOOK,
+}));
+
 const params = new URLSearchParams(location.search);
+const START = params.has('start'); // 핸드폰: 예시를 고르고 시작하는 첫 화면
 let pages = [];
 let pageNo = 1;
 let page = null;
@@ -56,6 +56,11 @@ function showPreview() {
   $('content').value = html;
 }
 $('content').addEventListener('input', () => { window.CKEDITOR.instances.content._data = $('content').value; showPreview(); });
+// 진짜 편집기처럼 글을 눌러 바로 고침
+$('preview').addEventListener('input', () => { window.CKEDITOR.instances.content._data = $('preview').innerHTML; $('content').value = $('preview').innerHTML; });
+
+// 사이트의 쪽 이동 막대(슬라이더): 맡은 쪽이 몇 쪽부터 몇 쪽까지인지 lib/page.js 가 여기서 읽음
+window.jQuery = () => ({ slider: (_, k) => (k === 'min' ? 1 : Math.max(1, pages.length)), off() {} });
 
 // ---------- 사이트 주소 흉내 ----------
 const realFetch = window.fetch.bind(window);
@@ -80,7 +85,7 @@ window.fetch = async (input, init = {}) => {
 const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
 
 function makeTocImage() {
-  const lines = ['차례 (연습용)', '', '06. 대지와 민중을 사랑한 국민시인 휘트먼 ········ 140', '07. 미국적 기독교 신앙의 구현자 호손 ············ 154'];
+  const lines = ['차례', '', '1부 느린 강 ···································· 149', '    1. 강가의 작은 도서관 ···················· 151', '2부 목소리를 모으는 사람들 ·········· 155'];
   const c = document.createElement('canvas');
   c.width = 900;
   c.height = 80 + lines.length * 48;
@@ -97,7 +102,6 @@ function makeTocImage() {
 
 // ---------- 저장 흉내 ----------
 window.saveGo = function saveGo(gubun) {
-  if (gubun !== 'temp' && gubun !== 'next') { alert('테스트 화면에는 제출하기가 없어요.'); return false; }
   window.CKEDITOR.instances.content.updateElement();
   const v = $('content').value;
   if (v.indexOf('&gt;') > -1 || v.indexOf('&lt;') > -1) { alert('산괄호(</>), 부등호 기호는 유니코드를 사용해 주세요.'); return false; }
@@ -107,8 +111,11 @@ window.saveGo = function saveGo(gubun) {
     const saved = await store.get(K_SAVED, {});
     saved[pageNo] = { content: v, pageNum: $('page_num').value, none: $('none_page').checked, at: Date.now() };
     await store.set(K_SAVED, saved);
-    if (gubun === 'next') goTo(pageNo + 1);
-    else alert('저장 되었습니다.');
+    if (gubun === 'next') {
+      // lib/page.js pageSave 는 쪽이 넘어갈 때(pagehide) 답하는데, 앱에서는 넘어가며 보낸 답이 사라질 수 있어 조금 먼저 알림
+      window.dispatchEvent(new Event('pagehide'));
+      setTimeout(() => goTo(pageNo + 1), 150);
+    } else alert(gubun === 'complete' ? '제출 되었습니다. (테스트라 마이픽으로는 보내지 않았어요)' : '저장 되었습니다.');
   }, 300);
   return undefined;
 };
@@ -172,7 +179,6 @@ $('btnAddCustom').addEventListener('click', async () => {
 });
 // ---------- 테스트 묶음 가져오기 ----------
 // 파일 모양: { type: 'silo-test-pack', version: 1, name, pages: [{ label, pageNum, image: 'data:image/…', ocr: ['줄', …], book?: { title, author, publisher } }] }
-const escHtml = (l) => String(l).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function packToPages(pack) {
   if (!pack || pack.type !== 'silo-test-pack' || !Array.isArray(pack.pages)) throw new Error('Silo 테스트 묶음 파일이 아니에요.');
   const name = String(pack.name || '테스트 묶음');
@@ -198,7 +204,6 @@ $('btnImportPack').addEventListener('click', async () => {
     await store.set(K_CUSTOM, [...keep, ...add]);
     // 가져온 첫 쪽으로 넘어가면(페이지를 다시 읽음) 안내를 다시 보여 줌
     try { sessionStorage.setItem('packMsg', `${add.length}쪽을 가져왔어요.`); } catch {}
-    const samples = await loadSamples();
     goTo(samples.length + keep.length + 1);
   } catch (e) {
     $('packMsg').textContent = `가져오지 못했어요: ${e.message}`;
@@ -248,37 +253,56 @@ function renderCustomList(samplesCount, custom) {
 }
 $('btnReset').addEventListener('click', async () => {
   if (!confirm('테스트로 저장한 내용과 남은 시간, Silo가 기억한 테스트 책 기록을 지울까요? (넣은 쪽 이미지는 남아요)')) return;
-  // 도우미의 책 기록은 계정마다 book:<계정 id>:<책 번호>
-  const books = Object.keys(await platform.storage.local.get(null)).filter((k) => k.startsWith('book:') && k.endsWith(`:${BOOK_IDX}`));
-  await platform.storage.local.remove([K_SAVED, K_DEADLINE, `book:${BOOK_IDX}`, ...books]);
+  await forget();
   goTo(1);
 });
+async function forget() {
+  // 도우미의 책 기록은 계정마다 book:<계정 id>:<책 번호>
+  const books = Object.keys(await platform.storage.local.get(null)).filter((k) => k.startsWith('book:') && k.endsWith(`:${BOOK_IDX}`));
+  await platform.storage.local.remove([K_SAVED, K_DEADLINE, `book:${BOOK_IDX}`, tocKey(BOOK_IDX), ...books]);
+}
 
 // ---------- 쪽 열기 ----------
-async function init(first = true) {
-  const samples = await loadSamples();
+async function init(first = !START) {
   const custom = await store.get(K_CUSTOM, []);
   pages = [...samples, ...custom];
   renderCustomList(samples.length, custom);
+  if (START) await showStart();
   $('pageCount').textContent = String(Math.max(1, pages.length));
   if (!first) return;
-  if (!pages.length) {
-    $('pageLabel').textContent = '예시 쪽이 없어요. 아래에서 내 원본 이미지를 넣어 주세요.';
-    return;
-  }
   pageNo = Math.min(Math.max(1, parseInt(params.get('book_page') || '1', 10) || 1), pages.length);
   page = pages[pageNo - 1];
+  // 저장된 글까지 다 읽은 뒤에 한꺼번에: 쪽 번호가 먼저 보이면 Silo가 빈 글을 읽어 감
+  const saved = (await store.get(K_SAVED, {}))[pageNo];
   $('curr_page').value = String(pageNo);
   $('curr_page').setAttribute('curr-page', String(pageNo));
   $('pageLabel').textContent = page.label || '';
   showBookInfo(page.book);
   $('book_img').src = page.src;
-  const saved = (await store.get(K_SAVED, {}))[pageNo];
   $('page_num').value = saved ? saved.pageNum : (page.pageNum || '');
   $('none_page').checked = !!(saved && saved.none);
   window.CKEDITOR.instances.content._data = saved ? saved.content : (page.ocr || '');
   showPreview();
   document.title = `테스트 ${pageNo}쪽 - Silo`;
+}
+
+// ---------- 첫 화면 (핸드폰) ----------
+async function showStart() {
+  document.body.classList.add('start');
+  document.title = '테스트 - Silo';
+  const saved = await store.get(K_SAVED, {});
+  $('startPages').replaceChildren(...pages.map((p, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const img = Object.assign(document.createElement('img'), { src: p.src, alt: '' });
+    const t = document.createElement('span');
+    t.textContent = `${i + 1}. ${p.label}`;
+    if (saved[i + 1]) t.append(Object.assign(document.createElement('small'), { textContent: '저장함' }));
+    b.append(img, t);
+    b.addEventListener('click', () => goTo(i + 1));
+    return b;
+  }));
+  $('btnFresh').onclick = async () => { await forget(); goTo(1); };
 }
 
 // ---------- 도우미 패널과 연결 ----------
@@ -295,5 +319,9 @@ platform.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 try { const m = sessionStorage.getItem('packMsg'); if (m) { $('packMsg').textContent = m; sessionStorage.removeItem('packMsg'); } } catch {}
 tocImage = makeTocImage();
-await init(true);
-await startTimer();
+await init();
+if (!START) {
+  // 핸드폰: 진짜 편집 화면처럼 세로 폭에 맞춤 (원본과 글 가운데 하나만)
+  if (platform.phone?.on) pagePhone(null);
+  await startTimer();
+}

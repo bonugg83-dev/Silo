@@ -50,14 +50,15 @@ await panel.click('#btnSignup');
 await panel.waitForFunction(() => !document.body.classList.contains('auth-open'));
 
 // 버튼 이름은 "테스트"
-assert.equal(await bar.$('#practice'), null, '테스트 버튼은 0.5.8에 없앰');
+assert.equal(await bar.isVisible('#practice'), false, '테스트 버튼은 테스트 앱에만');
 assert.equal((await bar.textContent('#notes')).trim(), '패치노트');
 await bar.evaluate(() => window.silo.cmd('practice'));
 const pv = await find(/practice\/practice\.html/);
 await pv.waitForLoadState();
 assert.match(await pv.title(), /테스트/);
-const before = Number(await pv.textContent('#pageCount')) || 0;
-const samples = await pv.evaluate(() => import('./samples/samples.js').then((m) => m.SAMPLES.length, () => 0));
+await pv.waitForFunction(() => document.querySelector('#book_img').naturalWidth > 0);
+const samples = Number(await pv.textContent('#pageCount'));
+assert.equal(samples, 5, '예시 쪽');
 
 // 가져오기 → 묶음 첫 쪽으로 감
 await pv.setInputFiles('#packFile', packFile);
@@ -92,6 +93,5 @@ await pv.setInputFiles('#packFile', bad);
 await pv.click('#btnImportPack');
 await pv.waitForFunction(() => /테스트 묶음 파일이 아니에요/.test(document.querySelector('#packMsg').textContent));
 console.log('✓ 묶음 파일이 아니면 안내');
-void before;
 await app.close();
 console.log('모두 통과');

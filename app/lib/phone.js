@@ -10,12 +10,13 @@ import { sortReview, tidyMessage } from './issues.js';
 import { displayText } from './convert.js';
 import { pagePhone, pageOpenUrl } from './page.js';
 import { APP_VERSION } from './version.js';
+import { TEST_APP, isPracticeUrl } from './practice.js';
 
 const platform = globalThis.siloPlatform; // 안드로이드 앱에만 있음 (다른 곳에서는 이 파일이 아무 일도 하지 않음)
 export const PHONE = !!platform?.phone?.on;
 
 const LIST_URL = 'https://www.mypickebook.org/making/book_list.html';
-const isEditor = (t) => /mypickebook\.org\/making\/make_book\.html/.test(t?.url || '');
+const isEditor = (t) => /mypickebook\.org\/making\/make_book\.html/.test(t?.url || '') || isPracticeUrl(t?.url);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 const button = (cls, text, onClick) => {
@@ -25,6 +26,7 @@ const button = (cls, text, onClick) => {
 };
 const svg = (d) => `<svg class="ph-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const BACK = 'M15 5l-7 7 7 7';
+const TRY = 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9';
 const RELOAD = 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5';
 const CHECK = '<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 5"/></svg>';
 
@@ -160,6 +162,8 @@ export function initPhone(app) {
   web.id = 'phWeb';
   const nb = (d, t, f) => { const b = button('', '', f); b.innerHTML = svg(d) + t; return b; };
   web.append(nb(BACK, '뒤로', () => platform.phone.back()), nb(RELOAD, '새로고침', () => platform.phone.reload()));
+  // 테스트 앱에만: 마이픽 배정 없이 예시 쪽으로 교정해 보는 화면
+  if (TEST_APP) web.append(nb(TRY, '테스트', () => platform.tabs.create({ url: platform.runtime.getURL('practice/practice.html?start=1') })));
 
   const foot = el('div');
   foot.id = 'phFoot';
@@ -217,7 +221,8 @@ export function initPhone(app) {
   }
   async function goFix() {
     if (app.reviewOpen()) await app.showReview(false);
-    const t = (await siteTabs()).find(isEditor);
+    const eds = (await siteTabs()).filter(isEditor);
+    const t = eds.find((x) => x.id === editor?.tabId) || eds.at(-1); // 테스트 화면과 진짜 편집 화면이 같이 열려 있으면 보던 것으로
     if (!t) return;
     tab = 'fix';
     sent = '';

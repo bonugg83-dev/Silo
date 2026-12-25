@@ -499,6 +499,10 @@ class MainActivity : Activity() {
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) }
         bar.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        // 테스트 앱에만: 마이픽 배정 없이 예시 쪽으로 교정해 보는 화면
+        if (BuildConfig.VERSION_NAME.contains("-test.")) {
+            bar.addView(pill("테스트") { openAppTab(PRACTICE_URL) }.apply { contentDescription = "테스트 화면 열기" }, lp())
+        }
         // 패치노트 (0.5.8, 예전 '테스트' 버튼 자리): 패널이 가운데 창으로 띄움
         bar.addView(pill("패치노트") { panel.evaluateJavascript("window.__siloOpenNotes && window.__siloOpenNotes()", null) }.apply { contentDescription = "패치노트 보기" }, lp())
         updateBtn = pill("새 버전 · 설치") { installUpdate() }.apply {
@@ -869,7 +873,11 @@ class MainActivity : Activity() {
 
     /** 테스트 화면을 왼쪽 칸의 탭으로 (이미 열려 있으면 그 탭으로) */
     private fun openAppTab(url: String): Int {
-        appViews.entries.firstOrNull { it.value != null }?.value?.let { showTab(it); return it }
+        appViews.entries.firstOrNull { it.value != null }?.let { (web, open) ->
+            if (phone && !keeping) web.loadUrl(url) // 핸드폰: 늘 예시 고르는 첫 화면부터 (교정이 도는 동안은 그대로)
+            showTab(open!!)
+            return open
+        }
         val id = nextTabId++
         val web = buildAppView(id)
         tabs[id] = web

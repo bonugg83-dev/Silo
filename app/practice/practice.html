@@ -2,16 +2,23 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>테스트 - Silo</title>
   <link rel="stylesheet" href="practice.css">
 </head>
 <body>
-  <div class="banner">테스트 화면이에요. 실제 마이픽 편집 화면처럼 동작하지만 <b>사이트로는 아무것도 보내지 않아요.</b> 저장·그림 올리기는 이 컴퓨터 안에서만 흉내 내요. Claude 호출은 실제로 하므로 비용이 들어요(패널 아래에 표시).</div>
+  <div class="banner">테스트 화면이에요. 실제 마이픽 편집 화면처럼 동작하지만 <b>사이트로는 아무것도 보내지 않아요.</b> 저장·그림 올리기는 이 컴퓨터 안에서만 흉내 내요. AI 호출은 실제로 하므로 비용이 들어요(패널 아래에 표시).</div>
+  <section id="start">
+    <h1>예시 쪽으로 교정해 보기</h1>
+    <p>쪽을 고르면 그 쪽이 열리고, 아래 <b>교정하기</b>를 누르면 돼요. 저장과 제출은 흉내만 내요. AI 비용은 실제로 들어요.</p>
+    <button type="button" id="btnFresh">처음부터 새로 시작</button>
+    <div id="startPages"></div>
+  </section>
   <div id="makeBook">
     <div class="makeTop">
       <div class="contral">
         <button type="button" id="btnPrev">이전</button>
-        <div class="paging"><input type="text" id="curr_page" value="1" curr-page="1" readonly> / <span id="pageCount">1</span></div>
+        <div class="paging"><input type="text" id="curr_page" value="" curr-page="" readonly> / <span id="pageCount">1</span></div>
         <button type="button" id="btnNext">다음</button>
       </div>
       <div id="pageLabel" class="label"></div>
@@ -20,7 +27,7 @@
     <div class="makeCon">
       <div class="lfImg"><img id="book_img" alt="원본 쪽"></div>
       <div class="rtEdit">
-        <div id="preview" class="preview"></div>
+        <div id="preview" class="preview" contenteditable="true"></div>
         <details><summary>편집기 데이터(HTML) 보기</summary><textarea id="content" spellcheck="false"></textarea></details>
       </div>
     </div>
@@ -28,10 +35,10 @@
       페이지번호 <input type="text" id="page_num" size="5">
       <label><input type="checkbox" id="none_page" value="Y"> 페이지번호 없음</label>
       <button type="button" id="btnTemp">임시저장</button>
-      <span class="muted">(제출하기 버튼은 없어요)</span>
+      <span class="muted">(제출은 Silo에서 흉내만 내요)</span>
     </div>
     <div class="makeSide">
-      <div class="makeInfor"><h2>임헌영의 미국문학기행 (테스트)</h2><ul><li>지은이 : 임헌영 지음</li><li>출판사 : 역사비평사</li></ul></div>
+      <div class="makeInfor"><h2>테스트 책</h2></div>
       <div class="makeTip"><p class="tipTit">&lt;제작 Tip&gt;</p>-</div>
     </div>
   </div>

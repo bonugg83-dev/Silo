@@ -140,7 +140,7 @@ await panel.click('#btnCloseSettings');
 for (let t = 0; t < 3000; t += 50) { bw = await silo((s) => s.bounds()); if (bw.panel.width === 420) break; await sleep(50); }
 assert.equal(bw.panel.width, 420, '닫으면 원래 패널 폭');
 // 패치노트: 위쪽 막대 버튼 → 가운데 창
-assert.equal(await bar.$('#practice'), null, '테스트 버튼은 없앰');
+assert.equal(await bar.isVisible('#practice'), false, '테스트 버튼은 테스트 앱에만');
 await bar.click('#notes');
 await panel.waitForFunction(() => document.body.classList.contains('patchNotes-open'));
 assert.match(await panel.textContent('#notesList'), /Silo \d+\.\d+\.\d+/);
