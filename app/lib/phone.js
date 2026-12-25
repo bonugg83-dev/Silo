@@ -3,7 +3,7 @@
 // 세로 화면은 좁아서 마이픽과 Silo를 나란히 두지 않고 한 번에 하나씩, 이 패널 하나가 화면 전체를 쓴다.
 //   위: 책 고르기 · 교정 · 검수   가운데: 마이픽이 보이는 자리(#phSlot)   아래: 지금 하는 일과 다음에 누를 버튼 하나
 // 마이픽 웹뷰는 앱(MainActivity.kt)이 #phSlot 자리에 얹는다: 자리가 바뀔 때마다 platform.phone.place 로 알려 준다.
-// 편집 화면은 원본 사진과 글 가운데 하나만 꽉 채운다 (lib/page.js pagePhone).
+// 편집 화면은 원본 사진(위)과 글(아래)을 같이 보이고, 하나만 크게 볼 수도 있다 (lib/page.js pagePhone).
 //
 // 화면(body[data-ph]): book 마이픽에서 책 고르기 · idle 교정 전후 · busy 교정 중 · done 한 쪽 결과 · check 원본과 대조
 import { sortReview, tidyMessage } from './issues.js';
@@ -87,7 +87,7 @@ export function initPhone(app) {
   let book = null; // 지금 책 기록
   let check = 0; // 검수에서 연 쪽
   let checkAt = 'top';
-  let view = 'photo'; // 마이픽 편집 화면에서 보이는 것: 원본 사진 | 글
+  let view = 'both'; // 마이픽 편집 화면에서 보이는 것: 둘 다 | 원본 사진 | 글
   let opened = false; // 편집 화면이 열려 있음
   let sent = ''; // 방금 제출한 책 이름
 
@@ -132,7 +132,7 @@ export function initPhone(app) {
     const g = el('div', 'ph-view');
     g.setAttribute('role', 'group');
     g.setAttribute('aria-label', '마이픽에서 볼 것');
-    for (const [v, t] of [['photo', '원본'], ['text', '글']]) {
+    for (const [v, t] of [['both', '둘 다'], ['photo', '원본'], ['text', '글']]) {
       const b = button('', t, () => { view = v; checkAt = 'top'; paint(); });
       b.dataset.view = v;
       g.append(b);
@@ -438,7 +438,7 @@ export function initPhone(app) {
     onCheck(n, tabNow, info) {
       check = n;
       editor = { tabId: tabNow.id, info };
-      view = 'photo';
+      view = 'both';
       checkAt = app.issues().some((it) => it.quote) || !app.issues().some((it) => /쪽 번호/.test(it.text)) ? 'top' : 'bottom';
       paint();
     },
@@ -465,9 +465,9 @@ export function initPhone(app) {
     },
     /** 저장한 로그인이 안 맞음: 직접 넣는 칸으로 */
     typeLogin() { body.classList.add('ph-other'); },
-    endCheck() { check = 0; view = 'photo'; paint(); },
+    endCheck() { check = 0; view = 'both'; paint(); },
     /** 붙여넣은 뒤에는 마이픽에 들어간 글을 보여 줌 */
-    onPasted() { view = 'text'; paint(); },
+    onPasted() { view = 'both'; paint(); },
     onError(text) {
       sheetErr.textContent = app.reviewOpen() ? text : '';
       if (text && sheetGo.dataset.page) sheetGo.textContent = `${sheetGo.dataset.page}쪽부터 보기`;
