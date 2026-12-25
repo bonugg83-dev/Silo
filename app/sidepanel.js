@@ -47,6 +47,7 @@ import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js
 import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
 import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
 import { PHONE, initPhone } from './lib/phone.js';
+import { TEST_APP, isPracticeUrl } from './lib/practice.js';
 import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from './lib/avatars.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1696,9 +1697,6 @@ function restoreBox() {
   $('result').dataset.state = current ? 'done' : 'empty';
 }
 
-const PRACTICE_URL = platform.runtime.getURL('practice/practice.html');
-const isPracticeUrl = (u) => String(u || '').startsWith(PRACTICE_URL);
-
 async function getEditorTab() {
   const isEditor = (t) => /mypickebook\.org\/making\/make_book\.html/.test(t?.url || '') || isPracticeUrl(t?.url);
   const [tab] = await platform.tabs.query({ active: true, currentWindow: true });
@@ -1707,7 +1705,7 @@ async function getEditorTab() {
   if (all.length === 1) return all[0];
   throw new Error(all.length > 1
     ? '편집 화면이 여러 개 열려 있어요. 작업할 편집 화면 탭을 선택한 상태에서 눌러 주세요.'
-    : `마이픽 편집 화면(make_book.html)을 열고 눌러 주세요. 시험해 보려면 “${LABEL.practice}”를 눌러 주세요.`);
+    : `마이픽 편집 화면(make_book.html)을 열고 눌러 주세요.${TEST_APP ? ` 시험해 보려면 “${LABEL.practice}”를 눌러 주세요.` : ''}`);
 }
 // 편집 화면에서 바로 끝나는 함수(읽기, 넣기, 저장, 쪽 이동)를 기다리는 최대 시간. 지나면 오류로 끝낸다.
 // 플랫폼 쪽 답이 끝내 오지 않아도 자동 모드가 한 단계(예: "편집기에 넣는 중")에서 멈춰 있지 않게 하는 안전장치.

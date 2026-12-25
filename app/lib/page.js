@@ -555,7 +555,7 @@ export async function pageMyBooks() {
  * @param {{view: 'photo'|'text', bar?: boolean, at?: 'top'|'bottom'}|null} opts bar: 사이트의 쪽 이동 줄과 저장 버튼도 보임
  */
 export function pagePhone(opts) {
-  if (!/\/making\/make_book\.html$/.test(location.pathname)) return { ok: false };
+  if (!/\/(making\/make_book|practice\/practice)\.html$/.test(location.pathname)) return { ok: false };
   const KEY = 'siloPhone';
   let o = opts || null;
   try {

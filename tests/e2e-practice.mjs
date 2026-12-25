@@ -1,6 +1,6 @@
 // 연습 페이지 흐름 테스트: 확장 안의 연습 편집 화면 + 가짜 Claude 응답. 사이트로는 아무 요청도 가지 않아야 한다.
-// 실행: node tests/e2e-practice.mjs  (예시 쪽 이미지가 app/practice/samples에 있어야 함)
-import { appForChrome, APP_DIR } from './harness.mjs';
+// 실행: node tests/e2e-practice.mjs
+import { appForChrome } from './harness.mjs';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,6 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extPath = appForChrome(); // app/을 크롬에 올릴 수 있게 복사 (tests/harness.mjs)
-if (!fs.existsSync(path.join(APP_DIR, 'practice/samples/samples.js'))) { console.log('예시 쪽이 없어 건너뜀'); process.exit(0); }
 
 const siteRequests = [];
 const apiCalls = [];
@@ -84,6 +83,8 @@ await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
 await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
+await panel.locator('#pacing').setChecked(true); // 0.5.19부터 기본 꺼짐
+await panel.locator('#autoSubmit').setChecked(false); // 0.5.22부터 기본 켜짐 (켜져 있으면 끝에 8분을 기다림)
 await panel.fill('#paceMinSec', '1');
 await panel.fill('#paceMaxSec', '2');
 await panel.press('#paceMaxSec', 'Tab'); // 칸을 벗어나면 바로 저장
@@ -102,7 +103,7 @@ await panel.click('#btnCloseSettings');
 await fix();
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'), null, { timeout: 90000 });
 console.log('자동 모드:', await panel.textContent('#progress'), await panel.textContent('#error'));
-assert.match(apiCalls[0].text, /남풍의 밤이 여- 큰 별/); // 실제 OCR 전달
+assert.match(apiCalls[0].text, /은퇴한 뱃 사공 박 씨/); // 실제 OCR 전달
 assert.equal(tocCalls, 1);
 let saved = (await panel.evaluate(() => chrome.storage.local.get('practice:saved')))['practice:saved'];
 assert.deepEqual(Object.keys(saved).sort(), ['1', '2', '3', '4', '5']);
@@ -122,8 +123,8 @@ if (process.env.SHOT2) { await panel.setViewportSize({ width: 420, height: 900 }
 
 // 이 쪽 열기 → 패널에 결과, 넣고 임시저장 → 확인함
 await panel.waitForFunction(() => document.querySelectorAll('#reviewPages .rv-row').length > 0);
-const firstTitle = await panel.textContent('#reviewPages .rv-row:first-child .rv-title');
-await panel.click('#reviewPages .rv-row:first-child .rv-main');
+const firstTitle = await panel.textContent('#reviewPages .rv-row >> nth=0 >> .rv-pg');
+await panel.locator('#reviewPages .rv-row .rv-main').first().click();
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('열었어요'), null, { timeout: 30000 });
 console.log('열기:', firstTitle, '→', await panel.inputValue('#output'));
 // 고친 뒤(쪽 번호) 확인함 → 넣고 임시저장까지
@@ -131,7 +132,7 @@ await panel.fill('#pageNum', '159');
 await panel.click('#btnReviewed');
 await panel.waitForFunction(() => document.querySelector('#progress').textContent.includes('임시저장했어요'), null, { timeout: 20000 });
 await panel.waitForFunction(() => document.body.classList.contains('review-open'));
-await panel.waitForFunction((t) => !Array.from(document.querySelectorAll('#reviewPages .rv-title')).some((h) => h.textContent === t), firstTitle);
+await panel.waitForFunction((t) => !Array.from(document.querySelectorAll('#reviewPages .rv-row:not(.done) .rv-pg')).some((h) => h.textContent === t), firstTitle);
 const pv = context.pages().find((p) => p.url().includes('practice.html'));
 saved = (await panel.evaluate(() => chrome.storage.local.get('practice:saved')))['practice:saved'];
 assert.ok(/<figure class="image"><img src="data:image\/png/.test(saved['2'].content), '다시 저장해도 그림 유지');

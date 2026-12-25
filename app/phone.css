@@ -97,7 +97,7 @@ body:not(.review-open)[data-ph="check"] #phStep { display: grid; }
 #work .fix.on::after { inset: 2px; }
 #work .fix.on::before { inset: 1px; }
 /* 마이픽에서 책 고르기: 엄지 자리에 뒤로 · 새로고침 */
-#phWeb { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: calc(4px - var(--foot)); }
+#phWeb { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: calc(4px - var(--foot)); }
 #phWeb button { min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; }
 #phWeb .ph-ic { width: 22px; height: 22px; }
 /* 화면마다 쓰는 것만 */
