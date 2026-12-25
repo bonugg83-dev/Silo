@@ -46,6 +46,7 @@ import {
 import { createCloud, OfflineError, CloudError, cleanName } from './lib/cloud.js';
 import { tierOf, applyTier, migratePace, LOCKED_INPUTS, TIER_LABEL } from './lib/tier.js';
 import { parseSaved, findSaved, upsertSaved, removeSaved, touchSaved } from './lib/saved-logins.js';
+import { PHONE, initPhone } from './lib/phone.js';
 import { pickDefaultAvatar, needsDefaultAvatar, isPhoto, photoFromFile } from './lib/avatars.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,6 +95,7 @@ const pickNewDefaults = () => {
 };
 let usedBefore = false; // 켤 때 이 기기에 계정이 있었음 (패치노트)
 let current = null;
+let phone = null; // 핸드폰 화면 (lib/phone.js). 다른 기기에서는 늘 null
 let autoRunning = false;
 let running = false; // 교정하기가 도는 중 (한 쪽 또는 자동모드)
 let appMoving = false; // 앱이 직접 쪽을 옮기는 중 (검수 열기 등) → 쪽 따라가기 안 함
@@ -116,6 +118,7 @@ function updateEmphasis() {
   $('btnAnalyze').classList.toggle('white', stage === 'fix' && !pageDone);
   $('btnApply').classList.toggle('white', stage === 'paste');
   $('btnReview').classList.toggle('sec', stage !== 'review');
+  phone?.paint();
 }
 
 /** 앱 안 확인 창. 취소가 먼저 포커스를 받고 Esc로 닫힌다. 고르면 true */
@@ -331,6 +334,7 @@ async function quickLogin(e) {
     await login({ id: e.id, pw: e.pw });
     if (!unlocked && /비밀번호|LOGIN|PASSWORD/i.test($('gateMsg').textContent)) {
       gateSay('저장한 비밀번호가 맞지 않아요. 비밀번호를 넣어 로그인한 뒤 설정에서 다시 저장해 주세요.');
+      phone?.typeLogin();
       $('loginPw').focus();
     }
   } finally {
@@ -1562,6 +1566,7 @@ $('setBody').addEventListener('input', clearFieldErr);
 function setProgress(text) {
   $('progress').classList.toggle('hidden', !text);
   $('progress').textContent = text || '';
+  phone?.paint();
 }
 function setError(text) {
   $('error').classList.toggle('hidden', !text);
@@ -1569,9 +1574,11 @@ function setError(text) {
   // 빈 칸 가운데에 뜰 때는 문장마다 한 줄
   const inBox = $('result').contains($('error'));
   $('error').textContent = inBox ? (text || '').replace(/([.!?]) /g, '$1\n') : text || '';
+  phone?.onError(text || '');
 }
 /** 오류 글 자리: 결과가 없으면 빈 칸 가운데(칸이 밀리지 않게), 있으면 칸 위 */
 function placeError() {
+  if (PHONE) return; // 핸드폰은 늘 아래 조작 줄 위
   const inBox = $('result').dataset.state === 'empty';
   if (inBox === $('result').contains($('error'))) return;
   if (inBox) $('placeholder').after($('error'));
@@ -1587,6 +1594,7 @@ function status(text) {
 function setBusy(busy) {
   for (const id of ['btnAnalyze', 'btnApply', 'btnReviewed']) $(id).disabled = busy || (running && id !== 'btnAnalyze');
   $('btnAuto').disabled = busy || running;
+  phone?.onBusy(busy);
 }
 
 // ---------- 교정 중 한 줄 표시 ----------
@@ -1818,9 +1826,11 @@ async function refreshStatus() {
     updateReviewBadge(book);
     lastStatusError = '';
     await followEditorPage(tab, info).catch(() => {});
+    phone?.onStatus({ tab, info, book });
     return { tab, info };
   } catch (e) {
     lastStatusError = e.message;
+    phone?.onStatus(null);
     return null;
   }
 }
@@ -2591,6 +2601,7 @@ async function submitAfterWait(bookIdx) {
     b.submittedAt = Date.now();
     await putBook(bookIdx, b);
     setProgress(`${head} 제출했어요.`);
+    phone?.onSent().catch(() => {});
   } else {
     setProgress(`${head} 제출하지 못했어요: ${r?.error || '이유 모름'}. 편집 화면에서 직접 제출해 주세요.`);
   }
@@ -2838,6 +2849,7 @@ $('btnAnalyze').addEventListener('click', () => {
   stopReq = true;
   autoRunning = false;
   $('btnAnalyze').classList.add('stopping');
+  phone?.paint();
 });
 $('btnAuto').addEventListener('click', () => {
   if (running || $('btnAuto').disabled) return;
@@ -2854,6 +2866,7 @@ $('btnApply').addEventListener('click', guard(async () => {
   await applyToEditor();
   pasted = true;
   updateEmphasis();
+  phone?.onPasted();
   const b = $('btnApply');
   clearTimeout(copyTimer);
   b.classList.add('full');
@@ -2865,6 +2878,7 @@ $('pacing').addEventListener('change', () => $('paceBox').classList.toggle('open
 
 // 목차: 아래로 늘어나며 펼쳐짐
 function showToc(open) {
+  if (PHONE) { $('dw').classList.toggle('open', open); $('tocPanel').classList.toggle('hidden', !open); return; }
   const dw = $('dw');
   const from = dw.getBoundingClientRect().height;
   clearTimeout(showToc.timer);
@@ -2920,6 +2934,7 @@ window.__siloWideShot = async (d) => {
 addEventListener('resize', () => { if (wideWait && isWideNow()) { const w = wideWait; wideWait = null; w(); } });
 /** 패널을 넓힘. 앱이 넓혀 줄 때까지 기다릴 게 있으면 Promise, 없으면 null */
 function goWide() {
+  if (PHONE) return null; // 패널이 이미 화면 전체
   const c = document.body.classList;
   clearTimeout(narrowTimer);
   if (c.contains('wide') && (c.contains('wide-host') || !hostWidens())) return null;
@@ -3194,6 +3209,7 @@ function updateReviewBadge(book) {
   $('reviewBadge').classList.toggle('hidden', !left);
   // 교정이 끝난 뒤, 이 책에 처리한 쪽이 있으면 긴 검수 버튼을 보여 준다
   $('btnReview').classList.toggle('hidden', running || !Object.keys(book.pages || {}).length);
+  phone?.onBook(book);
   updateEmphasis();
 }
 
@@ -3256,7 +3272,9 @@ async function renderReview() {
   const box = $('reviewPages');
   box.innerHTML = '';
   box.append(reviewSummary(reviewCounts(book.pages)));
-  const list = sortReview(book.pages, { desc: reviewDesc, showAll: reviewShowAll });
+  let list = sortReview(book.pages, { desc: reviewDesc, showAll: reviewShowAll });
+  // 핸드폰: 다 봤으면 확인한 쪽을 보여 줌 (다시 열어 볼 수 있게). 볼 것이 없던 쪽은 넣지 않음
+  if (PHONE) list = sortReview(book.pages, { desc: reviewDesc, showAll: reviewShowAll || !list.length }).filter((x) => x.rec.issues?.length);
   if (!list.length) {
     box.append(Object.assign(document.createElement('div'), { className: 'rv-empty', textContent: '확인할 쪽이 없어요' }));
   }
@@ -3312,7 +3330,9 @@ async function renderReview() {
     row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) open(); });
     row.append(main, ok);
     box.appendChild(row);
+    phone?.onRow(row, rec);
   }
+  phone?.onReview(book, info);
 }
 
 /** 편집 화면을 n쪽으로 옮긴다 (이미 그 쪽이면 그대로) */
@@ -3331,6 +3351,7 @@ async function openPageForReview(n) {
   if (running) throw new Error('교정이 끝난 뒤에 열어 주세요.');
   const tab = await getEditorTab();
   setProgress(`${n}쪽으로 가는 중…`);
+  phone?.onMoving(n);
   appMoving = true;
   let info;
   try { info = await gotoPage(tab, n); } finally { appMoving = false; }
@@ -3339,6 +3360,7 @@ async function openPageForReview(n) {
   setSettingsOpen(false);
   await showReview(false);
   setProgress(`${n}쪽을 열었어요.`);
+  phone?.onCheck(n, tab, info);
 }
 
 /** 편집기에 열린 쪽의 교정 결과를 패널에 보여 준다 (편집기 내용 기준) */
@@ -3551,7 +3573,74 @@ async function markReviewed() {
   await showReview(true);
 }
 
-
+/**
+ * 핸드폰 검수: 연 쪽을 마이픽에서 바로 고쳤거나 쪽 번호를 바꿨으면 임시저장하고 기록도 맞춘다.
+ * reviewed면 확인함으로. 고친 것이 없으면 사이트에는 아무것도 하지 않음
+ */
+async function keepChecked(reviewed) {
+  const n = current.info.currPage;
+  const tab = await getEditorTab();
+  const info = await runInPage(tab.id, pageRead);
+  if (info.currPage !== n || info.bookIdx !== current.info.bookIdx) throw new Error(`${n}쪽이 아닌 다른 쪽이 열려 있어요. 목록에서 다시 열어 주세요.`);
+  const num = $('pageNum').value.trim();
+  const renumbered = num !== String(current.page.value);
+  const edited = info.ocrHtml !== current.info.ocrHtml;
+  if (renumbered) {
+    if (!/^\d{1,4}$/.test(num)) throw new Error('쪽 번호는 숫자 1~4자리로 넣어 주세요.');
+    const r = await runInPage(tab.id, pageApply, [info.ocrHtml, num, false]);
+    if (!r?.ok) throw new Error('쪽 번호를 넣지 못했어요: ' + (r?.error || ''));
+  }
+  if (renumbered || edited) {
+    const r = await runInPage(tab.id, pageSave, ['temp']);
+    if (!r?.ok) throw new Error('임시저장 실패: ' + (r?.error || ''));
+  }
+  const book = await getBook(info.bookIdx);
+  const rec = book.pages[n];
+  if (rec) {
+    if (edited) rec.text = editorHtmlToText(info.ocrHtml);
+    if (renumbered) rec.pageNumber = num;
+    if (reviewed) rec.reviewed = true;
+    await putBook(info.bookIdx, book);
+  }
+  updateReviewBadge(book);
+  return book;
+}
+/** 핸드폰 검수: 확인하고 다음 볼 쪽으로. 더 없으면 검수 목록(제출하기)으로 */
+async function confirmChecked() {
+  if (!current?.reviewing) return;
+  const book = await keepChecked(true);
+  const next = sortReview(book.pages, { desc: reviewDesc })[0];
+  if (next) { await openPageForReview(next.n); return; }
+  await leaveChecked();
+}
+async function leaveChecked() {
+  resetBox();
+  setProgress('');
+  phone.endCheck();
+  await showReview(true);
+}
+/** 핸드폰: 검수를 마친 뒤 제출하기. 확인 창에서 고른 다음에만 마지막 쪽으로 가서 사이트의 제출을 누른다 */
+async function submitBook() {
+  const tab = await getEditorTab();
+  const info = await runInPage(tab.id, pageRead);
+  const book = await getBook(info.bookIdx);
+  if (!Number.isFinite(info.maxPage)) throw new Error('맡은 쪽이 어디까지인지 읽지 못했어요. 마이픽 화면에서 직접 제출해 주세요.');
+  let missing = 0;
+  if (Number.isFinite(info.minPage)) for (let n = info.minPage; n <= info.maxPage; n++) if (!book.pages[n]) missing++;
+  if (!(await ask({
+    title: '이 책을 제출할까요?',
+    body: `${missing ? `아직 교정하지 않은 쪽이 ${missing}쪽 있어요. ` : ''}제출하면 되돌릴 수 없어요.`,
+    ok: '제출하기',
+    danger: missing > 0,
+  }))) return;
+  appMoving = true;
+  try { await gotoPage(tab, info.maxPage); } finally { appMoving = false; }
+  const r = await runInPage(tab.id, pageSubmit).catch(() => ({ ok: true, navigating: true })); // 제출되며 쪽이 넘어가면 답이 끊김
+  if (!r?.ok) throw new Error(`제출하지 못했어요: ${r?.error || '이유 모름'}. 마이픽 화면에서 직접 제출해 주세요.`);
+  book.submittedAt = Date.now();
+  await putBook(info.bookIdx, book);
+  await phone.onSent();
+}
 
 // ---------- 책 자동 가져오기 ----------
 // 정해진 시각에만 찾는다: 태블릿은 알람이 앱을 켤 때, 그 밖의 기기는 그 시각에 창이 켜져 있을 때 ("지금 한 번 찾기"는 0.5.24에서 없앰).
@@ -3918,6 +4007,22 @@ platform.tabs.onUpdated.addListener((id, change) => {
 setInterval(() => { if (!running) refreshStatus(); }, 15000);
 setInterval(() => { if (!running) cleanupBooks(); }, 3600 * 1000);
 
+if (PHONE) {
+  phone = initPhone({
+    running: () => running,
+    current: () => current,
+    pasted: () => pasted,
+    pageDone: () => pageDone,
+    issues: allIssues,
+    reviewOpen,
+    desc: () => reviewDesc,
+    showReview,
+    openPage: (n) => guard(() => openPageForReview(n))(),
+    confirm: guard(confirmChecked),
+    leave: guard(async () => { if (current?.reviewing) await keepChecked(false); await leaveChecked(); }),
+    submit: guard(submitBook),
+  });
+}
 playSplash($('brand')).catch(() => {});
 
 (async () => {

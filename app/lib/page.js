@@ -2,7 +2,8 @@
 // chrome.scripting.executeScript({ world: 'MAIN', func }) 로 주입되므로
 // 각 함수는 바깥 변수를 쓰지 않는 독립 함수여야 한다.
 // saveGo('complete')(최종 제출)는 pageSubmit 에서만 부른다: 사용자가 설정에서 "끝나면 자동 제출"을 켰고,
-// 자동 모드가 마지막 쪽까지 끝난 뒤 쪽 넘김 간격을 기다린 다음에만 (sidepanel.js submitAfterWait).
+// 자동 모드가 마지막 쪽까지 끝난 뒤 쪽 넘김 간격을 기다린 다음(sidepanel.js submitAfterWait),
+// 또는 핸드폰에서 사용자가 "제출하기"를 누르고 확인 창에서 한 번 더 고른 다음에만 (sidepanel.js submitBook).
 
 /** 현재 쪽의 정보를 읽는다. */
 export function pageRead() {
@@ -544,4 +545,103 @@ export async function pageMyBooks() {
   const h = await res.text();
   const out = (res.redirected && /member\/login/i.test(res.url)) || (/member\/login|name="user_id"/i.test(h) && !/봉사실적|<tbody/i.test(h));
   return { loggedIn: !out, html: h };
+}
+
+// ---------- 핸드폰: 편집 화면을 세로 화면 폭에 맞춤 ----------
+/**
+ * 핸드폰 앱에서만. 마이픽 편집 화면은 PC 폭(1200px 넘게)이라 세로 화면에는 원본 사진과 글 칸 가운데 하나만 꽉 채워 보인다.
+ * 쪽의 내용은 건드리지 않고 스타일만 얹는다: 저장, 넣기 같은 다른 함수는 그대로 돈다.
+ * 앱은 쪽이 그려지기 전에 이 함수를 한 번 돌리고(문서 시작 스크립트, opts 없음 → 마지막에 정한 모습), 바꿀 때마다 opts로 다시 부른다.
+ * @param {{view: 'photo'|'text', bar?: boolean, at?: 'top'|'bottom'}|null} opts bar: 사이트의 쪽 이동 줄과 저장 버튼도 보임
+ */
+export function pagePhone(opts) {
+  if (!/\/making\/make_book\.html$/.test(location.pathname)) return { ok: false };
+  const KEY = 'siloPhone';
+  let o = opts || null;
+  try {
+    if (o) sessionStorage.setItem(KEY, JSON.stringify({ ...o, at: 'top' }));
+    else o = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+  } catch (e) { /* 저장소가 막혀 있으면 기본 모습 */ }
+  o = o || { view: 'photo' };
+  const root = document.documentElement;
+  if (!root) return { ok: false };
+  root.setAttribute('data-silo', o.view === 'text' ? 'text' : 'photo');
+  root.setAttribute('data-silo-bar', o.bar ? '1' : '0');
+  const css = `
+    html[data-silo], html[data-silo] body { margin: 0 !important; height: 100% !important; overflow: hidden !important; background: #fff !important; }
+    #makeBook { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; min-width: 0 !important; min-height: 0 !important; }
+    #makeBook .makeBox { position: static !important; width: 100% !important; height: 100% !important; padding: 0 !important; }
+    #makeBook .makeSide, #makeBook .makeContral, #makeBook .imgContral, #makeBook .zoomImg, #makeBook .makeTop .time, #makeBook .makeTop .bookmark { display: none !important; }
+    #makeBook .makeTop, #makeBook .makeBotm { display: none !important; box-sizing: border-box !important; background: #fff !important; z-index: 20 !important; }
+    #makeBook .makeCon { position: absolute !important; inset: 0 !important; display: block !important; width: auto !important; height: auto !important; border: 0 !important; }
+    #makeBook .lfImg, #makeBook .rtEdit { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; box-sizing: border-box !important; -webkit-overflow-scrolling: touch; }
+    #makeBook .lfImg { overflow: auto !important; background: #f3f2ef !important; text-align: left !important; }
+    #makeBook .lfImg::after, #makeBook .rtEdit::after { display: none !important; }
+    #makeBook .lfImg #zoom { display: block !important; position: static !important; width: 114% !important; height: auto !important; max-width: none !important; transform: none !important; overflow: visible !important; }
+    #makeBook .lfImg #book_img { display: block !important; position: static !important; width: 100% !important; max-width: none !important; height: auto !important; margin: 0 !important; transform: none !important; }
+    #makeBook .lfImg > #book_img { width: 114% !important; }
+    #makeBook .rtEdit { overflow: hidden !important; background: #fff !important; }
+    html[data-silo="photo"] #makeBook .rtEdit, html[data-silo="text"] #makeBook .lfImg { visibility: hidden !important; }
+    #makeBook .rtEdit > textarea, #makeBook .rtEdit .cke { width: 100% !important; height: 100% !important; box-sizing: border-box !important; border: 0 !important; }
+    #makeBook .rtEdit .cke_inner { display: flex !important; flex-direction: column !important; height: 100% !important; }
+    #makeBook .rtEdit .cke_top { flex: none !important; padding: 4px !important; overflow-x: auto !important; overflow-y: hidden !important; }
+    #makeBook .rtEdit .cke_toolbox { display: flex !important; flex-wrap: nowrap !important; width: max-content !important; }
+    #makeBook .rtEdit .cke_toolbar { flex: none !important; }
+    #makeBook .rtEdit .cke_toolbar_break, #makeBook .rtEdit .cke_bottom { display: none !important; }
+    #makeBook .rtEdit .cke_contents { flex: 1 1 auto !important; height: auto !important; min-height: 0 !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop { display: block !important; position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; height: 72px !important; padding: 4px 0 0 !important; text-align: center !important; border-bottom: 1px solid #ddd !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .contral { margin: 0 0 6px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .contral button { width: 72px !important; height: 40px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .contral .paging { font-size: 14px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .contral .paging input { width: 44px !important; height: 28px !important; font-size: 16px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .bar { padding: 0 52px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .bar .pg { left: 10px !important; }
+    html[data-silo-bar="1"] #makeBook .makeTop .bar .totalPg { right: 10px !important; }
+    html[data-silo-bar="1"] #makeBook .makeCon { top: 73px !important; }
+    html[data-silo-bar="1"][data-silo="text"] #makeBook .makeBotm { display: block !important; position: absolute !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100% !important; height: 100px !important; padding: 4px 10px !important; line-height: 40px !important; border-top: 1px solid #ddd !important; }
+    html[data-silo-bar="1"] #makeBook .makeBotm .btn { position: static !important; display: flex !important; gap: 8px !important; }
+    html[data-silo-bar="1"] #makeBook .makeBotm .btn input[type="button"] { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; height: 44px !important; margin: 0 !important; font-size: 15px !important; }
+    html[data-silo-bar="1"][data-silo="text"] #makeBook .makeCon { bottom: 101px !important; }`;
+  let st = document.getElementById('siloPhoneCss');
+  if (!st) { st = document.createElement('style'); st.id = 'siloPhoneCss'; st.textContent = css; }
+  if (!st.isConnected) (document.head || root).appendChild(st);
+  // 원본 사진: 책 여백을 조금 덜어 글이 화면 폭에 차게(114%), 가운데부터. 쪽 번호를 볼 때는 맨 아래부터
+  const placePhoto = () => {
+    const pane = document.querySelector('#makeBook .lfImg');
+    if (!pane) return;
+    pane.scrollLeft = (pane.scrollWidth - pane.clientWidth) / 2;
+    pane.scrollTop = o.at === 'bottom' ? pane.scrollHeight : 0;
+  };
+  const finish = () => {
+    // 손가락으로 벌려 더 크게 볼 수 있게 (사이트는 확대를 막아 둠)
+    let m = document.querySelector('meta[name="viewport"]');
+    if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }
+    const want = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes';
+    if (m.content !== want) m.content = want;
+    const img = document.querySelector('#book_img');
+    if (img && !img.complete) img.addEventListener('load', placePhoto, { once: true });
+    placePhoto();
+    // 편집기 글자를 핸드폰에서 읽을 크기로 (보이는 모습만, 저장되는 글에는 들어가지 않음)
+    const big = (ed) => {
+      try {
+        const d = ed.document && ed.document.$;
+        if (!d || !d.head || d.getElementById('siloPhoneCss')) return;
+        const s = d.createElement('style');
+        s.id = 'siloPhoneCss';
+        s.textContent = 'body{font-size:16px!important;line-height:1.8!important;margin:12px 16px 40px!important}img{max-width:100%!important;height:auto!important}';
+        d.head.appendChild(s);
+      } catch (e) { /* 편집기가 아직 준비 중 */ }
+    };
+    let left = 40;
+    const wait = () => {
+      const ed = window.CKEDITOR && window.CKEDITOR.instances && window.CKEDITOR.instances.content;
+      if (!ed) { if (left-- > 0) setTimeout(wait, 250); return; }
+      if (typeof ed.on === 'function' && !ed.siloPhone) { ed.siloPhone = true; ed.on('contentDom', () => big(ed)); }
+      big(ed);
+    };
+    wait();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', finish, { once: true });
+  else finish();
+  return { ok: true, view: o.view };
 }

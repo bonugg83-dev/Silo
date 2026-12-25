@@ -30,6 +30,9 @@
 //   onWake.addListener(f) 앱이 떠 있는 동안 알람이 울리면
 // siteDialog (없을 수 있음, 태블릿만): onDialog.addListener(f(글, 주소)) 사이트 창이 알림창(alert)을 띄우면
 //   (책 가져오기: "계속 진행" 뒤 새 창의 WP517 "작업 요청 완료한 도서" → 오늘은 그만)
+// phone (없을 수 있음, 안드로이드 핸드폰만): 세로 화면. 패널이 화면 전체를 쓰고 마이픽은 패널이 정한 자리에 얹음 (lib/phone.js)
+//   on → true     place({show, x, y, w, h}) 마이픽이 보일 자리 (패널의 CSS px)     back() 마이픽 뒤로     reload() 새로고침
+//   siteScript(소스) 마이픽 쪽이 그려지기 전에 돌릴 스크립트     install() 새 버전 설치     onUpdate.addListener(f(버전)) 새 버전을 받아 둠
 // mypickCheck (없을 수 있음) → true|false: 마이픽 계정 확인(로그아웃·로그인해 보기)을 할지. 없으면 함.
 //   테스트에서만 false (가짜 마이픽 화면이 없는 테스트가 가입·로그인할 수 있게)
 // runtime.getURL(path) → 앱 안 파일 주소

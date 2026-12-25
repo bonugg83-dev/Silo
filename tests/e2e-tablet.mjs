@@ -2,11 +2,12 @@
 // 안드로이드 쪽(MainActivity)이 하는 일은 여기서 흉내 낸다. 사이트 탭은 모의 편집 화면.
 // 2026년 웹뷰처럼, 사이트 탭이 다음 쪽으로 넘어가는 동안 보낸 실행의 답(evaluateJavascript 콜백)은 버린다 (RenderDocument).
 // 0.4.11까지는 이 답 하나를 잃으면 자동 모드가 "편집기에 넣는 중"에서 영영 멈췄다.
-// 실행: node tests/e2e-tablet.mjs  (Playwright와 Chromium 필요)
+// 핸드폰(--phone): 같은 흐름을 세로 화면(app/lib/phone.js)으로. 마이픽이 놓일 자리, 검수에서 한 쪽씩 확인, 제출까지.
+// 실행: node tests/e2e-tablet.mjs [--phone]  (Playwright와 Chromium 필요. SHOTS=폴더 면 화면을 찍음)
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { fakeFirebase } from './fake-firebase.mjs';
 import { APP_DIR } from './harness.mjs';
@@ -21,11 +22,13 @@ const APP_ORIGIN = 'https://appassets.androidplatform.net';
 const SITE_ID = 1;
 const FIRST = 151;
 const END = 153;
+const PHONE = process.argv.includes('--phone');
+const LIST_ID = 9; // 핸드폰 시험: 책 고르는 창 (편집 화면과 다른 탭)
 const TURN_MS = 400; // 다음 쪽 요청에 걸리는 시간 (이 동안 보낸 실행의 답이 버려짐)
 
 // 계정 서버(가짜)와 Claude(가짜)는 다른 주소라, 크롬의 교차 출처 검사는 끈다 (진짜 서버는 허용 머리글을 보냄)
 const browser = await chromium.launch({ args: ['--disable-web-security'] });
-const context = await browser.newContext({ viewport: { width: 420, height: 900 }, hasTouch: true });
+const context = await browser.newContext({ viewport: PHONE ? { width: 360, height: 756 } : { width: 420, height: 900 }, hasTouch: true });
 await fakeFirebase('TESTCODE').install(context);
 
 // 앱 파일: 태블릿처럼 https://appassets.androidplatform.net/assets/ 아래에서 연다 (WebViewAssetLoader)
@@ -43,7 +46,7 @@ await context.route('https://www.mypickebook.org/**', async (route) => {
   if (url.pathname === '/making/make_book.html') {
     const page = Number(url.searchParams.get('book_page') || FIRST);
     if (page !== FIRST) await new Promise((r) => setTimeout(r, TURN_MS));
-    const html = mockHtml.replaceAll('__PAGE__', String(page)).replaceAll('__END__', String(END)).replace('__OCR__', `${page}쪽 OCR 본문`);
+    const html = mockHtml.replaceAll('__PAGE__', String(page)).replaceAll('__END__', String(END)).replace('__OCR__', () => (PHONE && saves.findLast((x) => x.page === page)?.content.replaceAll('&', '&amp;')) || `${page}쪽 OCR 본문`);
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html });
   }
   if (url.pathname === '/making/file.php' || url.pathname === '/common/file.php') return route.fulfill({ status: 200, contentType: 'image/jpeg', body: pageImg });
@@ -72,7 +75,7 @@ await context.route('https://api.anthropic.com/**', async (route) => {
   const userText = body.messages.at(-1).content.at(-1).text;
   if (/2차 검수/.test(userText)) return reply({ fixes: [], flags: [] });
   const page = Number((userText.match(/작업 쪽: (\d+)/) || [])[1]);
-  return reply({ text: `@@{${page}쪽 제목\n본문 ${page}`, page_number: String(page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [], flags: [], notes: '' });
+  return reply({ text: `@@{${page}쪽 제목\n본문 ${page}`, page_number: String(page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [], flags: PHONE && page < 153 ? [{ kind: 'uncertain_text', message: '글자가 흐려요', quote: `본문 ${page}`, needs_review: page === 151 }] : [], notes: '' });
 });
 
 const errors = [];
@@ -82,13 +85,18 @@ const panel = await context.newPage(); // 오른쪽 패널
 panel.on('pageerror', (e) => errors.push('panel: ' + e.message));
 
 // ---------------------------------------------------------------- 안드로이드 쪽 흉내 (MainActivity)
+let activeTab = SITE_ID;
+const placed = []; // 핸드폰: 패널이 알려 준 마이픽 자리
+let siteScript = '';
 const store = { local: {}, session: {} };
 const nav = { pending: false, commits: 0 };
 const stats = { evals: 0, dropped: 0 };
 const toPanel = (fn, arg) => panel.evaluate(fn, arg).catch(() => {});
 const resolve = (id, ok, value) => toPanel(([i, o, v]) => window.__siloNative && window.__siloNative.resolve(i, o, v), [id, ok, value]);
 const emit = (...args) => toPanel(([n, a, b, c]) => window.__siloNative && window.__siloNative.emit(n, a, b, c), args);
-const tabInfo = () => ({ id: SITE_ID, url: editor.url(), title: '편집', status: nav.pending ? 'loading' : 'complete', active: true, windowId: SITE_ID });
+const tabInfo = () => ({ id: SITE_ID, url: editor.url(), title: '편집', status: nav.pending ? 'loading' : 'complete', active: activeTab === SITE_ID, windowId: SITE_ID });
+const listInfo = () => ({ id: LIST_ID, url: 'https://www.mypickebook.org/', title: '마이픽', status: 'complete', active: activeTab === LIST_ID, windowId: LIST_ID });
+const allTabs = () => (PHONE ? [listInfo(), tabInfo()] : [tabInfo()]);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
 
 // 사이트 탭의 쪽 이동: 요청 → (넘어감, commit: onPageStarted) → 다 열림 (onPageFinished)
@@ -143,10 +151,18 @@ const handlers = {
     ok(null);
     if (Object.keys(changes).length) emit('storage', changes, area);
   },
-  'tabs.query'(ok, [q]) { ok(q && q.active === false ? [] : [tabInfo()]); },
+  'tabs.query'(ok, [q]) { ok(allTabs().filter((t) => q?.active === undefined || t.active === q.active)); },
   'tabs.get'(ok, [id], fail) { return id === SITE_ID ? ok(tabInfo()) : fail(`No tab with id: ${id}.`); },
   'tabs.getCurrent'(ok) { ok(null); },
-  'tabs.update'(ok, [id], fail) { return id === SITE_ID ? ok(tabInfo()) : fail(`No tab with id: ${id}.`); },
+  'tabs.update'(ok, [id, p], fail) {
+    if (p?.active && allTabs().some((t) => t.id === id)) { activeTab = id; emit('activated', { tabId: id, windowId: id }); }
+    if (PHONE && id === LIST_ID) return ok(listInfo());
+    return id === SITE_ID ? ok(tabInfo()) : fail(`No tab with id: ${id}.`);
+  },
+  'site.place'(ok, [r]) { placed.push(r); ok(null); },
+  'site.back'(ok) { ok(null); },
+  'site.reload'(ok) { ok(null); },
+  'site.script'(ok, [src]) { siteScript = src; ok(null); },
   'tabs.create'(ok, a, fail) { fail('앱 안의 화면만 열 수 있어요.'); },
   'runtime.send'(ok) { ok(null); }, // 다른 앱 페이지(테스트 화면)가 없음
   // MainActivity.evalInSite: delayMs 뒤 한 번 실행, waitMs 안에 답이 없으면 {lost: true}, 늦은 답은 버림
@@ -178,8 +194,104 @@ await panel.addInitScript({
     firstLoad: () => false,
     dockShift: () => '{"dx":0,"dy":0}',
     layoutMode: () => {},
+    phone: () => ${PHONE},
   };\n${BRIDGE}`,
 });
+
+// ---------------------------------------------------------------- 핸드폰
+const shot = async (name) => { if (process.env.SHOTS) await panel.screenshot({ path: path.join(process.env.SHOTS, `phone-${name}.png`) }); };
+const phase = (p) => panel.waitForFunction((x) => document.body.dataset.ph === x, p, { timeout: 15000 });
+/** 보이는 버튼과 입력칸이 화면 안에 있고 옆으로 넘치지 않음 */
+async function fits(name) {
+  await panel.waitForTimeout(250);
+  await shot(name);
+  const bad = await panel.evaluate(() => {
+    const out = document.documentElement.scrollWidth > innerWidth ? ['옆으로 넘침'] : [];
+    for (const b of document.querySelectorAll('button, input, textarea')) {
+      const r = b.getBoundingClientRect();
+      if (!b.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !r.width || b.closest('[inert], .scroll, .rv-list, dialog:not([open])')) continue;
+      if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) out.push(`${b.id || b.textContent.trim()} 화면 밖 ${Math.round(r.top)}~${Math.round(r.bottom)}`);
+    }
+    return out;
+  });
+  assert.deepEqual(bad, [], `핸드폰 ${name}`);
+}
+async function phoneFlow() {
+  await phase('idle');
+  await fits('idle');
+  const at = placed.at(-1);
+  assert.ok(at.show && at.x === 0 && at.w === 360 && at.h > 350, `마이픽이 화면 폭을 다 씀 ${JSON.stringify(at)}`);
+  assert.match(siteScript, /siloPhoneCss/);
+  assert.equal(await editor.evaluate(() => document.documentElement.dataset.silo), 'photo', '편집 화면을 세로 폭에 맞춤');
+  await panel.click('#phTools .ph-view [data-view="text"]');
+  await editor.waitForFunction(() => document.documentElement.dataset.silo === 'text');
+  // 책 고르기 ↔ 교정
+  await panel.click('.ph-tabs button:nth-child(1)');
+  await phase('book');
+  assert.equal(activeTab, LIST_ID);
+  await fits('book');
+  assert.equal(await panel.evaluate(() => window.__siloBack()), 'site');
+  await panel.click('.ph-tabs button:nth-child(2)');
+  await phase('idle');
+  // 설정: 마이픽은 가려지고, 뒤로 가기로 닫힘
+  await panel.click('#btnOpenSettings');
+  await fits('settings');
+  assert.equal(placed.at(-1).show, false);
+  await panel.click('.set-tab[data-tab="setCheck"]');
+  await fits('settings-check');
+  assert.equal(await panel.evaluate(() => window.__siloBack()), 'done');
+  await panel.waitForFunction(() => !document.body.classList.contains('settings-open'));
+  // 검수: 두 쪽, 빨강 먼저
+  await panel.click('.ph-tabs button:nth-child(3)');
+  await panel.waitForFunction(() => document.querySelectorAll('.rv-row').length === 2);
+  await fits('review');
+  assert.equal(await panel.textContent('#phSheetFoot .ph-big'), '151쪽부터 보기');
+  await panel.click('#phSheetFoot .ph-big');
+  await phase('check');
+  await fits('check');
+  assert.equal(await panel.textContent('#phStep b'), '151쪽');
+  assert.match(await panel.textContent('#phMarks'), /본문 151.*글자가 흐려요/);
+  assert.ok(placed.at(-1).show);
+  // 편집기에서 고친 글은 확인할 때 임시저장
+  const before = saves.length;
+  await editor.evaluate(() => { CKEDITOR.instances.content._data += ' 고침'; });
+  await panel.click('#phOk');
+  await panel.waitForFunction(() => document.querySelector('#phStep b').textContent === '152쪽', null, { timeout: 15000 });
+  assert.deepEqual(saves.slice(before).map((x) => `${x.page}:${x.gubun}`), ['151:temp']);
+  assert.match(saves.at(-1).content, /고침/);
+  assert.equal(await panel.textContent('#phStep i'), '2/2');
+  await panel.waitForFunction(() => !document.querySelector('#phOk').disabled);
+  // 낮은 화면에서도
+  await panel.setViewportSize({ width: 360, height: 616 });
+  await fits('check-low');
+  await panel.setViewportSize({ width: 360, height: 756 });
+  await panel.click('#phOk');
+  await panel.waitForFunction(() => document.body.classList.contains('review-open') && document.querySelector('#phSheetFoot .ph-big').textContent === '제출하기', null, { timeout: 15000 });
+  await fits('end');
+  assert.equal(saves.length, before + 1, '고치지 않은 쪽은 다시 저장하지 않음');
+  // 제출: 묻고 나서만
+  await panel.waitForFunction(() => !document.querySelector('#phSheetFoot .ph-big').disabled);
+  await panel.click('#phSheetFoot .ph-big');
+  await panel.waitForFunction(() => document.querySelector('#askDlg').open);
+  await fits('ask');
+  await panel.click('#askCancel');
+  await panel.waitForTimeout(500);
+  assert.equal(saves.length, before + 1, '취소하면 제출하지 않음');
+  await panel.click('#phSheetFoot .ph-big');
+  await panel.waitForFunction(() => document.querySelector('#askDlg').open);
+  await panel.click('#askOk');
+  await phase('book');
+  await panel.waitForFunction(() => /제출함/.test(document.querySelector('#phLine').textContent), null, { timeout: 20000 });
+  assert.equal(`${saves.at(-1).page}:${saves.at(-1).gubun}`, '153:complete');
+  assert.equal(await panel.textContent('#error'), '');
+  await fits('sent');
+  // 로그인 화면
+  await panel.evaluate(() => { document.querySelector('#btnLogout').click(); });
+  await panel.waitForTimeout(400);
+  if (await panel.evaluate(() => document.querySelector('#askDlg').open)) await panel.click('#askOk');
+  await panel.waitForFunction(() => document.body.classList.contains('auth-open'), null, { timeout: 20000 });
+  await fits('login');
+}
 
 // ---------------------------------------------------------------- 흐름
 await editor.goto(`https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=${FIRST}`);
@@ -203,7 +315,7 @@ await panel.waitForFunction(() => !document.body.classList.contains('auth-open')
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
+if (!PHONE) await panel.evaluate(() => document.querySelector('[data-fold="moreBox"][aria-expanded="false"]')?.click()); // 세부 설정 펼치기 (0.5.24)
 assert.ok(!(await panel.isChecked('#pacing')), '쪽 넘김 간격 기본 꺼짐');
 // 새 계정 기본값 (0.5.22): 한 번 더 확인·확대 끔, 시각자료 자동, 끝나면 자동 제출 켬. 이 테스트는 제출 없이 끝까지 보므로 자동 제출만 끔
 assert.ok(!(await panel.isChecked('#zoom')), '새 계정 기본값');
@@ -222,6 +334,7 @@ await panel.evaluate(() => {
 const started = Date.now();
 await panel.click('#btnAnalyze');
 await panel.waitForFunction(() => document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 20000 });
+if (PHONE) { await phase('busy'); await panel.waitForFunction(() => /^152쪽/.test(document.querySelector('#phLine').textContent)); await fits('busy'); assert.ok(placed.at(-1).show, '교정하는 동안에도 마이픽이 보임'); }
 const finished = await panel.waitForFunction(
   () => document.querySelector('#progress').textContent.includes('마지막 쪽') || !document.querySelector('#error').classList.contains('hidden'),
   null, { timeout: 120000 },
@@ -250,34 +363,11 @@ assert.ok(stats.dropped >= END - FIRST, '쪽을 넘길 때마다 답을 잃는 �
 assert.ok(inserts.length === END - FIRST + 1 && inserts.every((s) => s < 15), '넣기 단계마다 금방 끝남');
 assert.ok(claudeCalls >= 3);
 
-// 핸드폰 (가로 780×360, 패널 304×324): 버튼이 화면 밖으로 밀리지 않는지. 태블릿(화면 높이 800)은 키보드로 낮아져도 그대로
-const phoneView = async (width, height) => {
-  await panel.setViewportSize({ width, height }); // 화면(screen) 크기도 같이 바뀜
-  await panel.waitForTimeout(500);
-};
-const inView = (sel) => panel.evaluate((q) => {
-  const r = document.querySelector(q).getBoundingClientRect();
-  return r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
-}, sel);
-await phoneView(304, 324);
-for (const q of ['#btnOpenSettings', '#btnAnalyze', '#btnAuto', '#btnApply', '#pageNum', '#btnReview']) assert.ok(await inView(q), `핸드폰에서 ${q} 가 화면 안에 보임`);
-assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), 304, '옆으로 넘치지 않음');
-await phoneView(780, 324);
-await panel.click('#btnOpenSettings');
-await panel.waitForTimeout(600);
-await phoneView(780, 324);
-assert.ok(await inView('#btnCloseSettings'));
-await panel.click('.set-tab[data-tab="setAcct"]');
-await panel.click('#btnLogout');
-await panel.waitForTimeout(400);
-if (await panel.evaluate(() => document.querySelector('#askDlg').open)) await panel.click('#askOk');
-await panel.waitForFunction(() => document.body.classList.contains('auth-open'), null, { timeout: 20000 });
-await phoneView(780, 360);
-assert.ok(await inView('#gateLogin button.block'), '핸드폰에서 로그인 버튼이 화면 안에 보임');
-const tablet = await browser.newContext({ viewport: { width: 420, height: 400 }, screen: { width: 1280, height: 800 }, hasTouch: true });
-const typing = await tablet.newPage();
-await typing.goto(pathToFileURL(path.join(APP_DIR, 'sidepanel.html')).href);
-assert.equal(await typing.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h').trim()), '44px', '태블릿은 키보드가 올라와도 태블릿 크기');
+if (!PHONE) {
+  // 다른 기기에서는 핸드폰 모양이 꺼져 있음
+  assert.equal(await panel.evaluate(() => document.querySelector('#phoneCss').media), 'not all');
+  assert.equal(await panel.evaluate(() => document.body.classList.contains('phone') || !!document.querySelector('#phHead')), false);
+} else await phoneFlow();
 assert.deepEqual(errors, []);
-console.log('\n통과: 태블릿 자동 모드가 쪽을 넘길 때 답을 잃어도 끝까지 감');
+console.log(PHONE ? '\n통과: 핸드폰 세로 화면에서 교정, 검수, 제출까지' : '\n통과: 태블릿 자동 모드가 쪽을 넘길 때 답을 잃어도 끝까지 감');
 await browser.close();
