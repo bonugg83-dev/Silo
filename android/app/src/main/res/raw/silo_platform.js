@@ -6,7 +6,7 @@
   if (window.siloPlatform || typeof SiloNative === 'undefined') return;
   let seq = 0;
   const waiting = new Map();
-  const L = { updated: [], activated: [], message: [], storage: [], wake: [], dialog: [] };
+  const L = { updated: [], activated: [], message: [], storage: [], wake: [], dialog: [], update: [] };
 
   window.__siloNative = {
     resolve(id, ok, value) {
@@ -146,6 +146,18 @@
     },
   };
   window.siloTablet = { version: 1, exec: EXEC }; // exec: 기다리는 시간 (테스트에서 줄여 씀)
+  // 핸드폰: 패널이 화면 전체, 마이픽은 패널이 정한 자리에 (app/lib/phone.js, MainActivity placeSite)
+  if (typeof SiloNative.phone === 'function' && SiloNative.phone()) {
+    window.siloPlatform.phone = {
+      on: true,
+      place: (r) => call('site.place', r),
+      back: () => call('site.back'),
+      reload: () => call('site.reload'),
+      siteScript: (src) => call('site.script', src),
+      install: () => call('update.install'),
+      onUpdate: event('update'),
+    };
+  }
 
   // ---- 시작 모션과 화면 배치 (패널에서만) ----
   if (!/\/sidepanel\.html$/.test(location.pathname)) return;

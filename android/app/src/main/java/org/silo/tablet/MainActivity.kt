@@ -3,6 +3,7 @@ package org.silo.tablet
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -15,9 +16,6 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.PixelCopy
-import android.view.RoundedCorner
-import android.view.WindowInsetsController
-import android.view.WindowManager
 import android.widget.ImageView
 import android.net.Uri
 import android.net.http.SslError
@@ -50,6 +48,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -57,13 +56,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Silo 태블릿 앱 (가로 고정)
+ * Silo 안드로이드 앱 (태블릿은 가로 고정, 핸드폰은 세로 고정)
  *
  *   위쪽 줄 ─ 뒤로, 새로고침, 열린 창(마이픽 / 편집 화면 151쪽 × / 테스트 화면 ×), 테스트, 패널 접기
  *   왼쪽     ─ 마이픽 사이트. 사이트가 여는 창(편집 화면 등)은 따로 뜨지 않고 왼쪽 칸에 겹쳐 열림
  *   오른쪽   ─ Silo 패널 (app/sidepanel.html, 모든 플랫폼이 같이 쓰는 앱 코드)
  *   로그인 화면·시작 모션 동안은 패널이 화면 전체
- *   핸드폰(짧은 쪽 600dp 미만)에서는 둘레 검은 띠(시간 표시줄·제스처 막대·카메라 자리)를 없애고 위쪽 줄과 패널을 줄임
+ *   핸드폰(짧은 쪽 600dp 미만): 세로. 위쪽 줄 없이 패널이 화면 전체이고, 마이픽은 패널이 알려 준 자리에 얹음 (placeSite, app/lib/phone.js)
  *
  * 앱 코드는 플랫폼 창구(window.siloPlatform, res/raw/silo_platform.js)로만 부탁하고, 실제 일은 이 파일이 한다.
  * 앱 페이지는 패널과 테스트 화면(왼쪽 칸에 탭으로 열림) 두 가지이고, 둘 다 창구를 받는다. 사이트 페이지는 받지 않는다.
@@ -87,6 +86,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var strip: LinearLayout
+    private lateinit var stage: FrameLayout // 앱 화면: content, 핸드폰이면 그 위에 siteArea
+    private lateinit var content: LinearLayout
     private lateinit var siteArea: FrameLayout
     private lateinit var divider: View
     private lateinit var panel: WebView
@@ -156,17 +157,16 @@ class MainActivity : Activity() {
     }
     private var wideOpen = false // 설정·패치노트 가운데 창이 떠 있음: 패널이 잠깐 화면 전체를 덮음 (0.5.8)
     private var panelHidden = false
-    private var wasPhone = false
     @Volatile private var dockShift = "{\"dx\":0,\"dy\":0}"
 
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
 
-    /** 핸드폰인지: 태블릿은 짧은 쪽이 600dp 이상. 접는 폰은 펴고 접을 때 바뀌므로 그때그때 봄 */
-    private val phone get() = resources.configuration.smallestScreenWidthDp < 600
-    private val barHeight get() = px(if (phone) 36 else 48)
-    private fun panelWidth(w: Int): Int =
-        if (phone) (w * 0.39f).toInt().coerceIn(px(300), px(340)) else (w * 0.34f).toInt().coerceIn(px(360), px(520))
+    /** 핸드폰인지: 태블릿은 짧은 쪽이 600dp 이상. 접는 폰은 펴고 접을 때 바뀌지만, 교정이 도는 동안은 바꾸지 않음 (fitDevice) */
+    @Volatile private var phone = false
+    private fun phoneSized() = resources.configuration.smallestScreenWidthDp < 600
+    private val barHeight get() = px(48)
+    private fun panelWidth(w: Int): Int = (w * 0.34f).toInt().coerceIn(px(360), px(520))
 
     // ---------------------------------------------------------------- 화면 만들기
     @SuppressLint("SetJavaScriptEnabled")
@@ -176,11 +176,12 @@ class MainActivity : Activity() {
         vault = Vault(filesDir)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
-        wasPhone = phone
+        phone = phoneSized()
+        turnScreen()
         frame = FrameLayout(this)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         topBar = buildTopBar()
-        val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         siteArea = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         divider = View(this).apply { setBackgroundColor(Color.parseColor("#2c2c2c")) }
         panel = buildAppView(null)
@@ -188,7 +189,10 @@ class MainActivity : Activity() {
         content.addView(divider, LinearLayout.LayoutParams(px(1), ViewGroup.LayoutParams.MATCH_PARENT))
         content.addView(panel, LinearLayout.LayoutParams(px(400), ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
-        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        stage = FrameLayout(this)
+        stage.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (phone) moveSiteArea()
         // 맨 바깥은 겹쳐 놓는 판: 앱 화면(root) 위에 새 버전 안내를 덮을 수 있게
         frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(frame)
@@ -249,67 +253,81 @@ class MainActivity : Activity() {
     private fun fitSystemBars() {
         if (Build.VERSION.SDK_INT < 30) return // 안드로이드 10: 시스템이 알아서 비워 줌 (adjustResize)
         window.setDecorFitsSystemWindows(false)
-        hideBarsOnPhone()
         root.setOnApplyWindowInsetsListener { v, insets ->
             val ime = insets.getInsets(WindowInsets.Type.ime())
-            if (phone) {
-                fitPhone(insets, ime.bottom)
-            } else {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-                topBar.setPadding(px(8), px(4), px(8), px(4))
-            }
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             WindowInsets.CONSUMED
         }
     }
 
-    /** 핸드폰: 시간 표시줄과 제스처 막대를 숨기고(가장자리를 쓸면 잠깐 나옴) 카메라 자리까지 그림. 태블릿은 그대로 보임 */
-    private fun hideBarsOnPhone() {
-        if (Build.VERSION.SDK_INT < 30) return
-        window.attributes = window.attributes.apply {
-            layoutInDisplayCutoutMode = if (phone) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-        }
-        val bars = window.decorView.windowInsetsController ?: return
+    // ---------------------------------------------------------------- 핸드폰 (세로)
+    private fun turnScreen() {
+        requestedOrientation = if (phone) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    }
+
+    /** 마이픽 칸을 옮김: 태블릿은 패널 왼쪽 칸, 핸드폰은 패널 위에 얹는 자리 */
+    private fun moveSiteArea() {
+        (siteArea.parent as ViewGroup).removeView(siteArea)
+        siteRect = null
         if (phone) {
-            bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            bars.hide(WindowInsets.Type.systemBars())
-        } else bars.show(WindowInsets.Type.systemBars())
+            stage.addView(siteArea, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            siteArea.translationX = 0f
+            content.addView(siteArea, 0, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
     }
 
-    /**
-     * 핸드폰의 안쪽 여백. 왼쪽(마이픽)은 카메라 구멍 옆까지 그리고, 오른쪽(패널)은 버튼이 구멍에 가리지 않게
-     * 구멍이 그쪽에 있을 때만 비운다. 위쪽 줄은 화면의 둥근 모서리에 버튼이 잘리지 않을 만큼 안으로.
-     */
-    private fun fitPhone(insets: WindowInsets, imeBottom: Int) {
-        val hole = insets.getInsets(WindowInsets.Type.displayCutout())
-        root.setPadding(0, hole.top, hole.right, maxOf(hole.bottom, imeBottom))
-        val corner = if (Build.VERSION.SDK_INT >= 31) {
-            maxOf(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
-                insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0)
-        } else px(24)
-        // 카메라 구멍이 위쪽 줄 높이에 걸리는 폰(구멍이 구석에 있음)은 뒤로 버튼을 구멍 옆으로
-        val holeOnBar = insets.displayCutout?.boundingRects?.any { it.left < hole.left && it.top < hole.top + barHeight } == true
-        val side = maxOf(px(8), corner / 2)
-        topBar.setPadding(if (holeOnBar) maxOf(side, hole.left) else side, px(2), if (hole.right > 0) px(8) else side, px(2))
+    /** 핸드폰에서 마이픽이 보일 자리 (패널이 알려 준 CSS px = dp). null이면 가려 둠 */
+    private var siteRect: JSONObject? = null
+    private fun placeSite(o: JSONObject?) {
+        if (!phone) return
+        val r = o?.takeIf { it.optBoolean("show") }
+        siteRect = r
+        if (r != null) {
+            fun at(k: String) = Math.round(r.optDouble(k, 0.0) * dp).toInt()
+            val lp = siteArea.layoutParams as FrameLayout.LayoutParams
+            lp.leftMargin = at("x"); lp.topMargin = at("y"); lp.width = at("w"); lp.height = at("h")
+            siteArea.layoutParams = lp
+        }
+        shiftSite()
     }
 
-    /** 접는 폰을 펴고 접으면 핸드폰 배치와 태블릿 배치를 오감 */
+    /** 가릴 때는 숨기지 않고 화면 밖으로 옮김: 숨기면 웹뷰가 쪽을 재워서 교정이 멈출 수 있음 */
+    private fun shiftSite() {
+        val shown = siteRect != null && !(booting || authOpen || splashOpen)
+        siteArea.translationX = if (shown) 0f else 3f * resources.displayMetrics.widthPixels
+    }
+
+    /** 마이픽 쪽이 그려지기 전에 돌릴 스크립트 (편집 화면을 세로 폭에 맞춤, app/lib/page.js pagePhone) */
+    private var siteScript = ""
+    private val siteScripts = HashMap<WebView, ScriptHandler>()
+    private fun addSiteScript(w: WebView) {
+        if (!phone || siteScript.isEmpty() || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        siteScripts.remove(w)?.remove()
+        siteScripts[w] = WebViewCompat.addDocumentStartJavaScript(w, siteScript, setOf("https://www.mypickebook.org"))
+    }
+
+    /** 접는 폰을 펴고 접으면 핸드폰 배치와 태블릿 배치를 오감. 교정이 도는 동안은 그대로 두고 끝난 뒤에 */
+    private fun fitDevice() {
+        if (phone == phoneSized() || keeping || isFinishing) return
+        phone = !phone
+        turnScreen()
+        moveSiteArea()
+        if (!phone) {
+            for ((w, h) in siteScripts) { h.remove(); w.evaluateJavascript("document.getElementById('siloPhoneCss')?.remove()", null) }
+            siteScripts.clear()
+            siteScript = ""
+        }
+        wideOpen = false
+        root.requestApplyInsets()
+        applyLayout()
+        panel.reload() // 패널은 시작할 때 핸드폰 화면인지 정함
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (phone == wasPhone) return
-        wasPhone = phone
-        // 크기가 다른 위쪽 줄을 새로 만들어 갈아 끼움
-        val update = updateBtn.text
-        val updateShown = updateBtn.visibility
-        root.removeView(topBar)
-        topBar = buildTopBar()
-        root.addView(topBar, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
-        updateBtn.text = update
-        updateBtn.visibility = updateShown
-        hideBarsOnPhone()
-        root.requestApplyInsets()
-        root.post { applyLayout() } // 새 폭을 잰 뒤에
+        root.post { fitDevice() } // 새 폭을 잰 뒤에
     }
 
     /** 업데이트 뒤 처음 켰을 때 한 번 알려 줌 */
@@ -324,6 +342,8 @@ class MainActivity : Activity() {
     private fun showUpdate(v: String) {
         updateBtn.text = "새 버전 $v · 설치"
         updateBtn.visibility = View.VISIBLE
+        readyVersion = v
+        emitAll("update", JSONObject.quote(v)) // 핸드폰: 설정의 "새 버전" 줄
         promptUpdate(v)
     }
 
@@ -331,6 +351,7 @@ class MainActivity : Activity() {
     // 다 받으면 앱 전체를 흐리게 덮고 가운데에 "확인 / 다음에 하기" (켠 동안 한 번만).
     // 다음에 하기를 눌러도 위쪽 줄의 설치 버튼은 남는다.
     private var updatePrompted = false
+    private var readyVersion = ""
     private var updateOverlay: View? = null
 
     /** 로그인·시작 모션·교정이 도는 동안은 띄우지 않고 30초 뒤에 다시 봄 */
@@ -376,7 +397,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            if (phone) setPadding(px(24), px(16), px(24), px(14)) else setPadding(px(28), px(28), px(28), px(20))
+            setPadding(px(28), px(28), px(28), px(20))
             background = GradientDrawable().apply {
                 cornerRadius = px(18).toFloat(); setColor(Color.parseColor("#1c1c1c")); setStroke(px(1), Color.parseColor("#2c2c2c"))
             }
@@ -391,8 +412,7 @@ class MainActivity : Activity() {
             setLineSpacing(0f, 1.25f)
         }
         val wrap = { top: Int -> LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(top) } }
-        // 핸드폰은 화면이 낮아 그림을 빼고 창을 넓혀, 버튼이 화면 밖으로 나가지 않게
-        if (!phone) card.addView(text("↓", 22f, "#4f9dff", bold = true).apply {
+        card.addView(text("↓", 22f, "#4f9dff", bold = true).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#264f9dff")) }
         }, LinearLayout.LayoutParams(px(48), px(48)))
         card.addView(text("새 버전이 준비됐어요", 20f, "#f1f1f1", bold = true), wrap(14))
@@ -415,10 +435,11 @@ class MainActivity : Activity() {
         }
         btns.addView(later, LinearLayout.LayoutParams(0, px(48), 1f).apply { marginEnd = px(8) })
         btns.addView(ok, LinearLayout.LayoutParams(0, px(48), 1f))
-        card.addView(btns, wrap(if (phone) 14 else 22))
-        card.addView(text("다음에 하기를 누르면 위쪽 줄의 설치 버튼으로 언제든 설치할 수 있어요.", 12f, "#9a9a9a"), wrap(12))
+        card.addView(btns, wrap(22))
+        card.addView(text(if (phone) "다음에 하기를 누르면 설정 → 계정의 새 버전에서 언제든 설치할 수 있어요."
+            else "다음에 하기를 누르면 위쪽 줄의 설치 버튼으로 언제든 설치할 수 있어요.", 12f, "#9a9a9a"), wrap(12))
 
-        val cardW = minOf(px(if (phone) 480 else 400), resources.displayMetrics.widthPixels - px(32))
+        val cardW = minOf(px(400), resources.displayMetrics.widthPixels - px(32))
         overlay.addView(card, FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         overlay.alpha = 0f
         frame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -454,11 +475,11 @@ class MainActivity : Activity() {
     private fun pill(text: String, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
         setTextColor(Color.parseColor("#f1f1f1"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (phone) 13f else 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         gravity = Gravity.CENTER
         maxLines = 1
         minWidth = px(44)
-        val side = px(if (phone) 10 else 12)
+        val side = px(12)
         setPadding(side, 0, side, 0)
         background = GradientDrawable().apply { cornerRadius = px(10).toFloat(); setColor(Color.parseColor("#1c1c1c")) }
         isClickable = true
@@ -521,6 +542,17 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 배치
     private fun applyLayout() {
+        if (phone) {
+            topBar.visibility = View.GONE
+            divider.visibility = View.GONE
+            siteArea.visibility = View.VISIBLE
+            panel.visibility = View.VISIBLE
+            panel.translationX = 0f
+            panel.layoutParams = (panel.layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f }
+            shiftSite()
+            updateDockShift()
+            return
+        }
         val full = booting || authOpen || splashOpen
         topBar.visibility = if (full) View.GONE else View.VISIBLE
         siteArea.visibility = if (full) View.GONE else View.VISIBLE
@@ -581,6 +613,7 @@ class MainActivity : Activity() {
         (root.width - root.paddingLeft - root.paddingRight).takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
 
     private fun updateDockShift() {
+        if (phone) { dockShift = "{\"dx\":0,\"dy\":0}"; return } // 패널이 처음부터 제자리
         val w = contentWidth()
         if (w <= 0) return
         dockShift = JSONObject().put("dx", ((w - panelWidth(w)) / dp).toDouble()).put("dy", (barHeight / dp).toDouble()).toString()
@@ -606,6 +639,7 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = SiteClient()
         webChromeClient = SiteChrome()
+        addSiteScript(this)
     }
 
     private fun idOf(web: WebView?): Int? = tabs.entries.firstOrNull { it.value === web }?.key
@@ -630,9 +664,10 @@ class MainActivity : Activity() {
         val err = sslFailed[current()]
         siteNotice.visibility = if (err == null) View.GONE else View.VISIBLE
         if (err == null) return
+        val device = if (phone) "핸드폰" else "태블릿"
         val dateWrong = err.hasError(SslError.SSL_EXPIRED) || err.hasError(SslError.SSL_NOTYETVALID) || err.hasError(SslError.SSL_DATE_INVALID)
-        val why = if (dateWrong) "태블릿의 날짜와 시간이 맞는지 확인해 주세요."
-            else "이 태블릿이 사이트의 보안 인증서를 확인하지 못했어요. Silo를 새 버전으로 업데이트해 보세요."
+        val why = if (dateWrong) "${device}의 날짜와 시간이 맞는지 확인해 주세요."
+            else "이 ${device}이 사이트의 보안 인증서를 확인하지 못했어요. Silo를 새 버전으로 업데이트해 보세요."
         siteNotice.text = "사이트에 안전하게 연결하지 못했어요.\n$why\n\n여기를 누르면 다시 시도해요.\n(${Uri.parse(err.url).host} · 오류 ${err.primaryError})"
         siteNotice.bringToFront()
     }
@@ -699,11 +734,17 @@ class MainActivity : Activity() {
 
     private fun current(): WebView = tabs[shownPopup ?: SITE_ID] ?: tabs[SITE_ID]!!
 
+    /** 고른 탭만 보임. 핸드폰은 교정하는 동안 책 고르기를 봐도 편집 화면이 뒤에서 계속 돌게, 가리지 않고 겹쳐만 둠 */
+    private fun layerTabs() {
+        val top = shownPopup ?: SITE_ID
+        for ((tid, w) in tabs) w.visibility = if (tid == top || (phone && keeping)) View.VISIBLE else View.INVISIBLE
+        tabs[top]?.bringToFront()
+    }
+
     private fun showTab(id: Int) {
         if (!tabs.containsKey(id)) return
         shownPopup = if (id == SITE_ID) null else id
-        for ((tid, w) in tabs) w.visibility = if (tid == id) View.VISIBLE else View.INVISIBLE
-        tabs[id]?.bringToFront()
+        layerTabs()
         updateSiteNotice()
         renderStrip()
         emitAll("activated", JSONObject().put("tabId", id).put("windowId", id).toString())
@@ -715,6 +756,7 @@ class MainActivity : Activity() {
         appViews.remove(w)
         sslFailed.remove(w)
         mainHost.remove(w)
+        siteScripts.remove(w)
         siteArea.removeView(w)
         w.destroy()
         if (shownPopup == id) showTab(tabs.keys.lastOrNull() ?: SITE_ID) else renderStrip()
@@ -731,6 +773,14 @@ class MainActivity : Activity() {
     @Deprecated("Activity.onBackPressed")
     override fun onBackPressed() {
         if (updateOverlay != null) { hideUpdateOverlay(); return } // 새 버전 안내: 뒤로 = 다음에 하기
+        if (phone && !(booting || splashOpen)) {
+            // 무엇을 닫을지는 패널이 앎: 'site' 마이픽을 뒤로, 'out' 앱을 내림, 그 밖에는 패널이 처리함
+            panel.evaluateJavascript("window.__siloBack?window.__siloBack():'out'") { v ->
+                if (v == "\"site\"" && (current().canGoBack() || shownPopup != null)) goBack()
+                else if (v == "\"site\"" || v == "\"out\"" || v == "null") moveTaskToBack(true)
+            }
+            return
+        }
         val w = current()
         if (!(booting || authOpen || splashOpen) && (w.canGoBack() || shownPopup != null)) goBack() else moveTaskToBack(true)
     }
@@ -869,6 +919,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun dockShift(): String = this@MainActivity.dockShift
         @JavascriptInterface
+        fun phone(): Boolean = this@MainActivity.phone
+        @JavascriptInterface
         fun wideReady(seq: Int) { main.post { if (owner === panel) openWide(seq) } }
         @JavascriptInterface
         fun layoutMode(json: String) {
@@ -984,6 +1036,17 @@ class MainActivity : Activity() {
                 ok("null")
             }
             "wake.launched" -> { val w = wakePending; wakePending = false; ok(if (w) "true" else "false") }
+            // 핸드폰 (app/lib/phone.js)
+            "site.place" -> if (owner !== panel) fail("권한 없음") else { placeSite(a.optJSONObject(0)); ok("null") }
+            "site.back" -> if (owner !== panel) fail("권한 없음") else { goBack(); ok("null") }
+            "site.reload" -> if (owner !== panel) fail("권한 없음") else { reloadCurrent(); ok("null") }
+            "site.script" -> if (owner !== panel) fail("권한 없음") else {
+                val src = a.optString(0, "")
+                if (src != siteScript) { siteScript = src; for (w in tabs.values) if (!appViews.containsKey(w)) addSiteScript(w) }
+                if (readyVersion.isNotEmpty()) emitAll("update", JSONObject.quote(readyVersion))
+                ok("null")
+            }
+            "update.install" -> if (owner !== panel) fail("권한 없음") else { installUpdate(); ok("null") }
             "site.eval" -> evalInSite(a.optInt(0), a.getString(1), a.optLong(2), a.optLong(3), ok, fail)
             else -> fail("모르는 기능: $method")
         }
@@ -1022,6 +1085,8 @@ class MainActivity : Activity() {
         if (on == keeping) return
         keeping = on
         SiloWebView.keepVisible = on
+        if (phone) layerTabs()
+        if (!on) root.post { fitDevice() }
         val views = tabs.values + appViews.keys
         for (w in views) {
             // 웹뷰의 화면 그리기 프로세스(렌더러)가 가려졌을 때 우선순위를 낮추지 않게 (안 그러면 시스템이 얼리거나 끔)
