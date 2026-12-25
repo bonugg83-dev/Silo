@@ -3,6 +3,7 @@ package org.silo.tablet
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RenderEffect
@@ -14,6 +15,9 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.PixelCopy
+import android.view.RoundedCorner
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.widget.ImageView
 import android.net.Uri
 import android.net.http.SslError
@@ -59,6 +63,7 @@ import org.json.JSONObject
  *   왼쪽     ─ 마이픽 사이트. 사이트가 여는 창(편집 화면 등)은 따로 뜨지 않고 왼쪽 칸에 겹쳐 열림
  *   오른쪽   ─ Silo 패널 (app/sidepanel.html, 모든 플랫폼이 같이 쓰는 앱 코드)
  *   로그인 화면·시작 모션 동안은 패널이 화면 전체
+ *   핸드폰(짧은 쪽 600dp 미만)에서는 둘레 검은 띠(시간 표시줄·제스처 막대·카메라 자리)를 없애고 위쪽 줄과 패널을 줄임
  *
  * 앱 코드는 플랫폼 창구(window.siloPlatform, res/raw/silo_platform.js)로만 부탁하고, 실제 일은 이 파일이 한다.
  * 앱 페이지는 패널과 테스트 화면(왼쪽 칸에 탭으로 열림) 두 가지이고, 둘 다 창구를 받는다. 사이트 페이지는 받지 않는다.
@@ -151,10 +156,17 @@ class MainActivity : Activity() {
     }
     private var wideOpen = false // 설정·패치노트 가운데 창이 떠 있음: 패널이 잠깐 화면 전체를 덮음 (0.5.8)
     private var panelHidden = false
+    private var wasPhone = false
     @Volatile private var dockShift = "{\"dx\":0,\"dy\":0}"
 
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
+
+    /** 핸드폰인지: 태블릿은 짧은 쪽이 600dp 이상. 접는 폰은 펴고 접을 때 바뀌므로 그때그때 봄 */
+    private val phone get() = resources.configuration.smallestScreenWidthDp < 600
+    private val barHeight get() = px(if (phone) 36 else 48)
+    private fun panelWidth(w: Int): Int =
+        if (phone) (w * 0.39f).toInt().coerceIn(px(300), px(340)) else (w * 0.34f).toInt().coerceIn(px(360), px(520))
 
     // ---------------------------------------------------------------- 화면 만들기
     @SuppressLint("SetJavaScriptEnabled")
@@ -164,6 +176,7 @@ class MainActivity : Activity() {
         vault = Vault(filesDir)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
+        wasPhone = phone
         frame = FrameLayout(this)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         topBar = buildTopBar()
@@ -174,7 +187,7 @@ class MainActivity : Activity() {
         content.addView(siteArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         content.addView(divider, LinearLayout.LayoutParams(px(1), ViewGroup.LayoutParams.MATCH_PARENT))
         content.addView(panel, LinearLayout.LayoutParams(px(400), ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(48)))
+        root.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // 맨 바깥은 겹쳐 놓는 판: 앱 화면(root) 위에 새 버전 안내를 덮을 수 있게
         frame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -236,12 +249,67 @@ class MainActivity : Activity() {
     private fun fitSystemBars() {
         if (Build.VERSION.SDK_INT < 30) return // 안드로이드 10: 시스템이 알아서 비워 줌 (adjustResize)
         window.setDecorFitsSystemWindows(false)
+        hideBarsOnPhone()
         root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val ime = insets.getInsets(WindowInsets.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            if (phone) {
+                fitPhone(insets, ime.bottom)
+            } else {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                topBar.setPadding(px(8), px(4), px(8), px(4))
+            }
             WindowInsets.CONSUMED
         }
+    }
+
+    /** 핸드폰: 시간 표시줄과 제스처 막대를 숨기고(가장자리를 쓸면 잠깐 나옴) 카메라 자리까지 그림. 태블릿은 그대로 보임 */
+    private fun hideBarsOnPhone() {
+        if (Build.VERSION.SDK_INT < 30) return
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = if (phone) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        }
+        val bars = window.decorView.windowInsetsController ?: return
+        if (phone) {
+            bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsets.Type.systemBars())
+        } else bars.show(WindowInsets.Type.systemBars())
+    }
+
+    /**
+     * 핸드폰의 안쪽 여백. 왼쪽(마이픽)은 카메라 구멍 옆까지 그리고, 오른쪽(패널)은 버튼이 구멍에 가리지 않게
+     * 구멍이 그쪽에 있을 때만 비운다. 위쪽 줄은 화면의 둥근 모서리에 버튼이 잘리지 않을 만큼 안으로.
+     */
+    private fun fitPhone(insets: WindowInsets, imeBottom: Int) {
+        val hole = insets.getInsets(WindowInsets.Type.displayCutout())
+        root.setPadding(0, hole.top, hole.right, maxOf(hole.bottom, imeBottom))
+        val corner = if (Build.VERSION.SDK_INT >= 31) {
+            maxOf(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
+                insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0)
+        } else px(24)
+        // 카메라 구멍이 위쪽 줄 높이에 걸리는 폰(구멍이 구석에 있음)은 뒤로 버튼을 구멍 옆으로
+        val holeOnBar = insets.displayCutout?.boundingRects?.any { it.left < hole.left && it.top < hole.top + barHeight } == true
+        val side = maxOf(px(8), corner / 2)
+        topBar.setPadding(if (holeOnBar) maxOf(side, hole.left) else side, px(2), if (hole.right > 0) px(8) else side, px(2))
+    }
+
+    /** 접는 폰을 펴고 접으면 핸드폰 배치와 태블릿 배치를 오감 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (phone == wasPhone) return
+        wasPhone = phone
+        // 크기가 다른 위쪽 줄을 새로 만들어 갈아 끼움
+        val update = updateBtn.text
+        val updateShown = updateBtn.visibility
+        root.removeView(topBar)
+        topBar = buildTopBar()
+        root.addView(topBar, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
+        updateBtn.text = update
+        updateBtn.visibility = updateShown
+        hideBarsOnPhone()
+        root.requestApplyInsets()
+        root.post { applyLayout() } // 새 폭을 잰 뒤에
     }
 
     /** 업데이트 뒤 처음 켰을 때 한 번 알려 줌 */
@@ -308,7 +376,7 @@ class MainActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(px(28), px(28), px(28), px(20))
+            if (phone) setPadding(px(24), px(16), px(24), px(14)) else setPadding(px(28), px(28), px(28), px(20))
             background = GradientDrawable().apply {
                 cornerRadius = px(18).toFloat(); setColor(Color.parseColor("#1c1c1c")); setStroke(px(1), Color.parseColor("#2c2c2c"))
             }
@@ -323,7 +391,8 @@ class MainActivity : Activity() {
             setLineSpacing(0f, 1.25f)
         }
         val wrap = { top: Int -> LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(top) } }
-        card.addView(text("↓", 22f, "#4f9dff", bold = true).apply {
+        // 핸드폰은 화면이 낮아 그림을 빼고 창을 넓혀, 버튼이 화면 밖으로 나가지 않게
+        if (!phone) card.addView(text("↓", 22f, "#4f9dff", bold = true).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#264f9dff")) }
         }, LinearLayout.LayoutParams(px(48), px(48)))
         card.addView(text("새 버전이 준비됐어요", 20f, "#f1f1f1", bold = true), wrap(14))
@@ -346,10 +415,10 @@ class MainActivity : Activity() {
         }
         btns.addView(later, LinearLayout.LayoutParams(0, px(48), 1f).apply { marginEnd = px(8) })
         btns.addView(ok, LinearLayout.LayoutParams(0, px(48), 1f))
-        card.addView(btns, wrap(22))
+        card.addView(btns, wrap(if (phone) 14 else 22))
         card.addView(text("다음에 하기를 누르면 위쪽 줄의 설치 버튼으로 언제든 설치할 수 있어요.", 12f, "#9a9a9a"), wrap(12))
 
-        val cardW = minOf(px(400), resources.displayMetrics.widthPixels - px(32))
+        val cardW = minOf(px(if (phone) 480 else 400), resources.displayMetrics.widthPixels - px(32))
         overlay.addView(card, FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         overlay.alpha = 0f
         frame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -385,10 +454,12 @@ class MainActivity : Activity() {
     private fun pill(text: String, onClick: () -> Unit) = TextView(this).apply {
         this.text = text
         setTextColor(Color.parseColor("#f1f1f1"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (phone) 13f else 15f)
         gravity = Gravity.CENTER
+        maxLines = 1
         minWidth = px(44)
-        setPadding(px(12), 0, px(12), 0)
+        val side = px(if (phone) 10 else 12)
+        setPadding(side, 0, side, 0)
         background = GradientDrawable().apply { cornerRadius = px(10).toFloat(); setColor(Color.parseColor("#1c1c1c")) }
         isClickable = true
         setOnClickListener { onClick() }
@@ -477,8 +548,7 @@ class MainActivity : Activity() {
         } else {
             panel.visibility = if (panelHidden) View.GONE else View.VISIBLE
             lp.weight = 0f
-            val w = contentWidth()
-            lp.width = (w * 0.34f).toInt().coerceIn(px(360), px(520))
+            lp.width = panelWidth(contentWidth())
         }
         panel.layoutParams = lp
         togglePanel.text = if (panelHidden) "패널 펴기" else "패널 접기"
@@ -511,10 +581,9 @@ class MainActivity : Activity() {
         (root.width - root.paddingLeft - root.paddingRight).takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
 
     private fun updateDockShift() {
-        val w = contentWidth().toFloat()
+        val w = contentWidth()
         if (w <= 0) return
-        val pw = (w * 0.34f).coerceIn(px(360).toFloat(), px(520).toFloat())
-        dockShift = JSONObject().put("dx", ((w - pw) / dp).toDouble()).put("dy", (px(48) / dp).toDouble()).toString()
+        dockShift = JSONObject().put("dx", ((w - panelWidth(w)) / dp).toDouble()).put("dy", (barHeight / dp).toDouble()).toString()
     }
 
     // ---------------------------------------------------------------- 마이픽 사이트와 사이트가 연 창
