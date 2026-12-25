@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 바탕이 칸을 꽉 채우고 기기가 제 모양(둥근 네모, 원)으로 자른다. 전경은 scripts/make-icons.mjs 가 만든다 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_silo_background" />
+    <foreground android:drawable="@drawable/ic_silo_foreground" />
+    <monochrome android:drawable="@drawable/ic_silo_foreground" />
+</adaptive-icon>
