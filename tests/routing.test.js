@@ -9,30 +9,31 @@ const KEYS = { claude: 'sk-ant-x', gemini: 'AIza-x' };
 
 test('예전 설정(모델 하나)을 먼저 쓸 AI + 회사별 모델로', () => {
   let s = normalizeAiSettings({ model: 'claude-sonnet-5-6' });
-  assert.deepEqual([s.priority, s.claudeModel, s.geminiModel, s.model], ['claude', 'claude-sonnet-5-6', 'gemini-helium', 'claude-sonnet-5-6']);
+  assert.deepEqual([s.priority, s.claudeModel, s.geminiModel, s.model], ['claude', 'claude-sonnet-5-6', 'gemini-3-flash-preview', 'claude-sonnet-5-6']);
   s = normalizeAiSettings({ model: 'gemini-4-carbon' });
   assert.deepEqual([s.priority, s.claudeModel, s.geminiModel, s.model], ['gemini', 'claude-opus-5-6', 'gemini-4-carbon', 'gemini-4-carbon']);
   s = normalizeAiSettings({ model: 'claude-opus-5-6', priority: 'gemini', claudeModel: 'claude-sonnet-5-6', geminiModel: 'gemini-없는모델' });
-  assert.deepEqual([s.claudeModel, s.geminiModel, s.model], ['claude-sonnet-5-6', 'gemini-helium', 'gemini-helium']);
+  assert.deepEqual([s.claudeModel, s.geminiModel, s.model], ['claude-sonnet-5-6', 'gemini-3-flash-preview', 'gemini-3-flash-preview']);
   assert.equal(normalizeAiSettings({}).priority, 'claude');
 });
 
 test('뺀 모델은 새 모델로: 5.5 → 5.6, Fable → Opus 5.6, 3.1 Pro → 4 Carbon', () => {
   const m = (s) => { const o = normalizeAiSettings(s); return [o.claudeModel, o.geminiModel, o.model]; };
-  assert.deepEqual(m({ model: 'claude-sonnet-5-5' }), ['claude-sonnet-5-6', 'gemini-helium', 'claude-sonnet-5-6']);
+  assert.deepEqual(m({ model: 'claude-sonnet-5-5' }), ['claude-sonnet-5-6', 'gemini-3-flash-preview', 'claude-sonnet-5-6']);
   assert.deepEqual(m({ priority: 'claude', claudeModel: 'claude-fable-5-2', geminiModel: 'gemini-3.1-pro-preview' }), ['claude-opus-5-6', 'gemini-4-carbon', 'claude-opus-5-6']);
   assert.deepEqual(m({ model: 'gemini-3.1-pro-preview' }), ['claude-opus-5-6', 'gemini-4-carbon', 'gemini-4-carbon']);
 });
 
-test('3 Flash는 한 번만 Helium으로 바꾸고, 다시 고르면 그대로', () => {
-  const once = migrateModels({ priority: 'gemini', model: 'gemini-3-flash-preview', geminiModel: 'gemini-3-flash-preview' });
-  assert.deepEqual([once.geminiModel, once.model, once.modelRev], ['gemini-helium', 'gemini-helium', 1]);
-  assert.equal(migrateModels({ ...once, geminiModel: 'gemini-3-flash-preview' }).geminiModel, 'gemini-3-flash-preview');
+test('테스트 앱이 Helium으로 바꿔 둔 설정은 3 Flash로 한 번만 되돌리고, 다시 고르면 그대로', () => {
+  const once = migrateModels({ priority: 'gemini', model: 'gemini-helium', geminiModel: 'gemini-helium', modelRev: 1 });
+  assert.deepEqual([once.geminiModel, once.model, once.modelRev], ['gemini-3-flash-preview', 'gemini-3-flash-preview', 2]);
+  assert.equal(migrateModels({ ...once, geminiModel: 'gemini-helium' }).geminiModel, 'gemini-helium');
+  assert.equal(migrateModels({ priority: 'gemini', geminiModel: 'gemini-3-flash-preview' }).geminiModel, 'gemini-3-flash-preview', '정식 앱 설정은 그대로');
 });
 
 test('AI 순서: 먼저 쓸 AI → 다른 AI, 키 없는 AI는 빠짐, 쉬는 AI는 뒤로', () => {
-  const s = { priority: 'gemini', claudeModel: 'claude-opus-5-6', geminiModel: 'gemini-helium' };
-  assert.deepEqual(aiOrder(s, KEYS).map((a) => a.model), ['gemini-helium', 'claude-opus-5-6']);
+  const s = { priority: 'gemini', claudeModel: 'claude-opus-5-6', geminiModel: 'gemini-3-flash-preview' };
+  assert.deepEqual(aiOrder(s, KEYS).map((a) => a.model), ['gemini-3-flash-preview', 'claude-opus-5-6']);
   assert.deepEqual(aiOrder(s, KEYS).map((a) => a.key), ['AIza-x', 'sk-ant-x']);
   assert.deepEqual(aiOrder({ ...s, priority: 'claude' }, KEYS).map((a) => a.provider), ['claude', 'gemini']);
   assert.deepEqual(aiOrder(s, { claude: 'sk-ant-x', gemini: '' }).map((a) => a.provider), ['claude'], 'Gemini 키 없으면 Claude만');
@@ -45,9 +46,9 @@ test('AI 순서: 먼저 쓸 AI → 다른 AI, 키 없는 AI는 빠짐, 쉬는 AI
 test('GPT: 1순위·2순위로 고를 수 있고, 고르지 않으면 다른 키가 있는 동안 쓰지 않음', () => {
   const keys = { ...KEYS, gpt: 'sk-x' };
   const order = (s, k = keys) => aiOrder(s, k).map((a) => a.model);
-  assert.deepEqual(order({ priority: 'gpt', second: 'gemini' }), ['gpt-6.2-sol', 'gemini-helium']);
-  assert.deepEqual(order({ priority: 'gemini', second: 'gpt', gptModel: 'gpt-6-luna' }), ['gemini-helium', 'gpt-6-luna']);
-  assert.deepEqual(order({ priority: 'gemini' }), ['gemini-helium', 'claude-opus-5-6'], '예전 설정은 그대로');
+  assert.deepEqual(order({ priority: 'gpt', second: 'gemini' }), ['gpt-6.2-sol', 'gemini-3-flash-preview']);
+  assert.deepEqual(order({ priority: 'gemini', second: 'gpt', gptModel: 'gpt-6-luna' }), ['gemini-3-flash-preview', 'gpt-6-luna']);
+  assert.deepEqual(order({ priority: 'gemini' }), ['gemini-3-flash-preview', 'claude-opus-5-6'], '예전 설정은 그대로');
   assert.deepEqual(order({ priority: 'gemini' }, { gpt: 'sk-x' }), ['gpt-6.2-sol'], '키가 GPT뿐이면 GPT로');
   assert.deepEqual(order({ priority: 'gemini', fallback: false }, { gpt: 'sk-x' }), [], '2순위 없음이면 1순위만');
   assert.equal(normalizeAiSettings({ priority: 'gpt', second: 'gpt' }).second, 'claude', '1순위와 같은 2순위는 안 됨');
@@ -90,7 +91,7 @@ test('Gemini 하루 한도(429)는 다시 시도하지 않고 바로 오류 (다
       { violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }, { retryDelay: '100s' }] } }), { status: 429 });
   };
   try {
-    await assert.rejects(callClaude({ apiKey: 'AIza-test-key-123456789', model: 'gemini-helium', userText: 'x' }),
+    await assert.rejects(callClaude({ apiKey: 'AIza-test-key-123456789', model: 'gemini-3-flash-preview', userText: 'x' }),
       (e) => e.status === 429 && e.perDay && e.retryAfterMs === 100000 && isLimitError(e));
     assert.equal(n, 1);
   } finally { globalThis.fetch = orig; }

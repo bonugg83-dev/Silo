@@ -265,10 +265,10 @@ for (const id of ['verify', 'verifyFull', 'autoVisuals', 'btnFeedback', 'monthly
 assert.ok(await panel.isChecked('#autoSubmit'), '새 계정은 끝나면 자동 제출 켜짐');
 await panel.click('label:has(#autoSubmit)');
 await panel.click('label:has(#zoom)');
-assert.equal(await panel.inputValue('#ai1'), 'gemini-helium', '새 계정 1순위 Gemini Helium');
+assert.equal(await panel.inputValue('#ai1'), 'gemini-3-flash-preview', '새 계정 1순위 Gemini 3 Flash');
 assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '새 계정 2순위 Claude');
 await panel.selectOption('#ai1', 'claude-opus-5-6'); // 이 테스트는 Claude 키로 교정하고 11번에서 Gemini 1순위를 다시 봄
-await panel.selectOption('#ai2', 'gemini-helium');
+await panel.selectOption('#ai2', 'gemini-3-flash-preview');
 await panel.click('#btnCloseSettings');
 // 자동모드를 끄면 이 쪽만 교정
 one = true;
@@ -618,15 +618,15 @@ await context.route(/generativelanguage\.googleapis\.com/, (route) => {
 await panel.click('#btnOpenSettings');
 await panel.waitForFunction(() => document.body.classList.contains('settings-open'));
 await panel.click('.set-tab[data-tab="setCheck"]');
-assert.match(await panel.textContent('#ai2'), /Gemini Helium · 무료/, 'Gemini Helium는 무료로 표시');
+assert.match(await panel.textContent('#ai2'), /Gemini 3 Flash · 무료/, 'Gemini 3 Flash는 무료로 표시');
 assert.equal(await panel.inputValue('#ai1'), 'claude-opus-5-6', '앞에서 Claude를 1순위로 바꿈');
-assert.equal(await panel.inputValue('#ai2'), 'gemini-helium', '2순위 Gemini 기본은 무료 키로 되는 Helium');
-await panel.selectOption('#ai1', 'gemini-helium');
+assert.equal(await panel.inputValue('#ai2'), 'gemini-3-flash-preview', '2순위 Gemini 기본은 무료 키로 되는 3 Flash');
+await panel.selectOption('#ai1', 'gemini-3-flash-preview');
 await panel.waitForFunction(() => /Gemini 키가 없어요/.test(document.querySelector('#settingsMsg').textContent));
 assert.equal(await panel.inputValue('#ai2'), 'claude-opus-5-6', '1순위를 Gemini로 바꾸면 2순위는 Claude');
 let st11 = await panel.evaluate(() => chrome.storage.local.get('settings'));
 assert.equal(st11.settings.priority, 'gemini');
-assert.equal(st11.settings.model, 'gemini-helium', '비용 표시는 먼저 쓸 AI 모델로');
+assert.equal(st11.settings.model, 'gemini-3-flash-preview', '비용 표시는 먼저 쓸 AI 모델로');
 await panel.evaluate(async (g) => { const { unlock } = await chrome.storage.session.get('unlock'); await chrome.storage.session.set({ unlock: { ...unlock, gkey: g } }); }, GKEY);
 await panel.waitForTimeout(300);
 await panel.click('#btnCloseSettings');
@@ -635,7 +635,7 @@ await fix();
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
 assert.equal(await panel.textContent('#error'), '', '한도는 오류로 멈추지 않음');
 assert.equal(geminiCalls.length, 1, 'Gemini 하루 한도는 다시 시도하지 않고 바로 넘김');
-assert.match(geminiCalls[0].url, /gemini-helium:generateContent/);
+assert.match(geminiCalls[0].url, /gemini-3-flash-preview:generateContent/);
 assert.equal(geminiCalls[0].key, GKEY);
 assert.ok(apiCalls.length > claudeBefore, 'Claude로 다시 교정');
 assert.equal(apiCalls[claudeBefore].call, 1, 'Claude는 1차 작성부터 처음부터');

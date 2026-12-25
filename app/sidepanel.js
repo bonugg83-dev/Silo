@@ -57,13 +57,13 @@ const TOC_VERSION = 2;
 // 끝나면 자동 제출 켬(새 계정만, NEW_ACCOUNT_AUTO_SUBMIT). 이미 쓰던 사람의 설정은 바꾸지 않는다(LEGACY_DEFAULTS).
 const DEFAULT_SETTINGS = {
   keys: [], // 예전 버전(계정 없던 때)의 평문 키. 회원가입 때 골라 쓰면 지움
-  model: 'gemini-helium',
+  model: 'gemini-3-flash-preview',
   priority: 'gemini',
-  geminiModel: 'gemini-helium',
+  geminiModel: 'gemini-3-flash-preview',
   second: 'claude',
   claudeModel: 'claude-opus-5-6',
   gptModel: 'gpt-6.2-sol',
-  modelRev: 1, // 새 Gemini 기본 모델로 바꿨음 (lib/routing.js migrateModels)
+  modelRev: 2, // Gemini 기본 모델을 3 Flash로 되돌렸음 (lib/routing.js migrateModels)
   fallback: true,
   effort: 'high',
   zoom: false, // 불확실한 글자·누락 의심·작은 글씨가 있는 쪽만 위·아래 반쪽 확대본으로 다시 확인

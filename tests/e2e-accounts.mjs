@@ -119,7 +119,7 @@ await panel.waitForTimeout(600);
 assert.ok(!(await panel.isVisible('#nameDlg')), '이름이 있는 계정은 묻지 않음');
 const again = await panel.evaluate(() => chrome.storage.local.get(null));
 assert.equal(again.profiles.length, 1);
-assert.equal(again.settings.model, 'gemini-helium', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
+assert.equal(again.settings.model, 'gemini-3-flash-preview', '설정도 따라옴 (새 계정 기본 1순위 Gemini, 0.5.22)');
 assert.equal(again.settings.verify, false, '설정도 따라옴');
 await panel.waitForFunction(() => /\$/.test(document.querySelector('#costMonth').textContent));
 await panel.click('#btnOpenSettings');
@@ -252,7 +252,7 @@ const dayNow = new Date().toLocaleDateString('sv');
 await panel.evaluate(({ id, day }) => chrome.storage.local.set({
   [`cost:${id}:${day}`]: 0.34, [`costmonth:${id}:${day.slice(0, 7)}`]: 0.34, [`costpages:${id}:${day}`]: 5,
   [`cloudpending:${id}`]: [{ usd: 0.34, pages: 5, day }],
-  usageLog: [...Array(2).fill({ at: Date.now(), pid: id, model: 'gemini-helium', usd: 0.02 }), ...Array(3).fill({ at: Date.now(), pid: id, model: 'claude-opus-5-6', usd: 0.1 })],
+  usageLog: [...Array(2).fill({ at: Date.now(), pid: id, model: 'gemini-3-flash-preview', usd: 0.02 }), ...Array(3).fill({ at: Date.now(), pid: id, model: 'claude-opus-5-6', usd: 0.1 })],
 }), { id: gp.id, day: dayNow });
 for (let i = 0; i < 2; i++) { // 두 번 켜도 한 번만 뺌
   await panel.reload();
