@@ -26,7 +26,7 @@ export function fakeFirebase(code = 'TESTCODE', saved = null) {
       if (op === 'signInWithPassword') {
         const x = users.get(body.email);
         if (!x || x.password !== body.password) return err(400, 'INVALID_LOGIN_CREDENTIALS');
-        return { status: 200, body: issue(x.uid) };
+        return { status: 200, body: { ...issue(x.uid), displayName: x.displayName } };
       }
       const uid = tokens.get(body.idToken);
       if (!uid) return err(400, 'INVALID_ID_TOKEN');

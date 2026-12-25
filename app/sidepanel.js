@@ -194,6 +194,7 @@ async function openProfile(p, apiKey, ses = null, gkey = '', mpw = '', siloPw = 
   showTodayCost();
   refreshStatus();
   if (cloudSes) syncCost();
+  if (cloudSes) keepRecovery(p, mpw, siloPw);
   // 이름 없이 가입한 예전 계정: 로그인한 뒤 한 번 물어봄 ('나중에'를 누르면 다음 로그인 때 다시)
   if (cloudSes && !p.displayName) setTimeout(() => { if (me()?.id === p.id && !me().displayName) askName(); }, 400);
   maybeShowNotes().catch(() => {});
@@ -574,9 +575,14 @@ async function linkMypick({ id, pw, siloPw }, say) {
     return e instanceof OfflineError ? NEED_NET
       : e instanceof CloudError && /PERMISSION|403/.test(e.code) ? '서버가 받아 주지 않았어요. 일반 계정은 마이픽 아이디를 바꿀 수 없어요.' : e.message;
   }
+  // 비밀번호 찾기도 새 마이픽 계정으로 (예전 것으로는 더 찾을 수 없게)
+  if (p.mypickId && unlocked.mpw && (p.mypickId !== id || unlocked.mpw !== pw)) {
+    cloud.dropRecovery({ id: p.name, mypickId: p.mypickId, mypickPw: unlocked.mpw }).catch((e) => console.warn('예전 비밀번호 찾기 기록 지우기 실패', e));
+  }
   p.mypickId = id;
   p.menc = menc;
   unlocked.mpw = pw;
+  keepRecovery(p, pw, siloPw);
   await platform.storage.local.set({ profiles });
   await platform.storage.session.set({ unlock: unlocked });
   siloPwHeld = '';
@@ -671,10 +677,13 @@ function gateStep(step) {
   $('gateLogin').classList.toggle('hidden', step !== 'login');
   $('gateSignup').classList.toggle('hidden', step !== 'signup');
   $('gate').classList.toggle('signup', step === 'signup');
-  $(step === 'login' ? 'btnLogin' : 'btnSignup').before($('gateMsg'));
+  $('gateForgot').classList.toggle('hidden', step !== 'forgot');
+  $({ login: 'btnLogin', signup: 'btnSignup', forgot: 'btnReset' }[step]).before($('gateMsg'));
   gateSay('');
   if (step === 'signup') prepSignup();
-  setTimeout(() => (step === 'login' ? ($('loginId').value ? $('loginPw') : $('loginId')) : $('newDisplayName')).focus(), 50);
+  if (step === 'forgot') $('forgotId').value = $('loginId').value.trim();
+  setTimeout(() => (step === 'login' ? ($('loginId').value ? $('loginPw') : $('loginId'))
+    : step === 'forgot' ? ($('forgotId').value ? $('forgotMypickId') : $('forgotId')) : $('newDisplayName')).focus(), 50);
 }
 function showGate(on) {
   document.body.classList.toggle('auth-open', on);
@@ -683,7 +692,6 @@ function showGate(on) {
   $('work').inert = on || document.body.classList.contains('settings-open');
   if (!on) return;
   $('loginPw').value = '';
-  $('forgotBox').classList.remove('open');
   platform.storage.local.get('lastLoginId').then((r) => { if (!$('loginId').value) $('loginId').value = r.lastLoginId || ''; });
   $('loginTitle').textContent = profiles.length ? '다시 오셨네요' : 'Silo에 로그인';
   gateStep('login');
@@ -711,6 +719,47 @@ async function unlockKeys(p, pw) {
   if (p.enc ? !key : p.genc ? !gkey : !okey) return null;
   const mpw = p.menc ? await decryptKey(p.menc, pw) : '';
   return { key: key || '', gkey: gkey || '', okey: okey || '', mpw: mpw || '' };
+}
+/** 풀린 키들을 새 비밀번호로 다시 잠금 (있는 것만) */
+async function lockKeys(ks, pw) {
+  const out = {};
+  for (const [from, to] of [['key', 'enc'], ['gkey', 'genc'], ['okey', 'oenc'], ['mpw', 'menc']]) {
+    if (ks[from]) out[to] = await encryptKey(ks[from], pw);
+  }
+  return out;
+}
+/** 비밀번호 찾기 준비 (뒤에서 조용히). 안 되면 다음 로그인 때 다시 */
+function keepRecovery(p, mypickPw, password) {
+  if (!p.uid || !p.mypickId || !mypickPw || !password) return;
+  cloud.saveRecovery({ id: p.name, mypickId: p.mypickId, mypickPw, password }).catch((e) => console.warn('비밀번호 찾기 준비 실패', e));
+}
+/** 비밀번호 찾기: 연결한 마이픽 계정이 맞으면 새 비밀번호로 바꾸고 바로 로그인 */
+async function resetPassword() {
+  const id = $('forgotId').value.trim();
+  const mypickId = $('forgotMypickId').value.trim();
+  const mypickPw = $('forgotMypickPw').value;
+  const pw = $('forgotPw').value;
+  const bad = !id ? 'Silo 아이디를 넣어 주세요.'
+    : !mypickId || !mypickPw ? '마이픽 아이디와 비밀번호를 넣어 주세요.' : checkPassword(pw, $('forgotPw2').value);
+  if (bad) { gateSay(bad); return; }
+  gateSay('확인하는 중…');
+  try {
+    const old = await cloud.findPassword({ id, mypickId, mypickPw });
+    if (!old) { gateSay('맞는 계정을 찾지 못했어요. Silo에 연결할 때 넣은 마이픽 아이디와 비밀번호인지 확인해 주세요. 그래도 안 되면 관리자에게 말해 주세요.'); return; }
+    const { session, profile } = await cloud.signIn({ id, password: old });
+    const ks = profile && await unlockKeys(profile, old);
+    if (!ks) { gateSay('계정 기록을 열지 못했어요. 관리자에게 말해 주세요.'); return; }
+    await cloud.changePassword(session, { id, password: pw, ...(await lockKeys(ks, pw)) });
+  } catch (e) {
+    gateSay(e instanceof OfflineError ? NEED_NET
+      : /LOGIN|INVALID_PASSWORD/.test(e.code) ? '비밀번호를 찾지 못했어요. 관리자에게 말해 주세요.' : e.message);
+    return;
+  }
+  // 이 기기에 저장해 둔 비밀번호도 새것으로
+  const sv = findSaved(saved, id);
+  if (sv) await storeSaved(upsertSaved(saved, { ...sv, pw })).catch(() => {});
+  for (const f of ['forgotMypickId', 'forgotMypickPw', 'forgotPw', 'forgotPw2']) $(f).value = '';
+  await login({ id, pw });
 }
 /** 처음 계정일 때: 계정이 없던 때의 책·비용 기록을 이 계정 것으로 */
 async function adoptLegacy(p) {
@@ -1301,27 +1350,20 @@ async function changePassword() {
   if (!ks) { fieldErr('changePwBox', '지금 비밀번호가 맞지 않아요.'); return; }
   const bad = checkPassword($('newPw').value, $('newPw2').value);
   if (bad) { fieldErr('changePwBox', bad); return; }
-  const encNew = ks.key ? await encryptKey(ks.key, $('newPw').value) : undefined;
-  // Gemini 키도 새 비밀번호로 다시 잠금
-  const gencNew = ks.gkey ? await encryptKey(ks.gkey, $('newPw').value) : '';
-  const oencNew = ks.okey ? await encryptKey(ks.okey, $('newPw').value) : '';
-  // 마이픽 비밀번호도
-  const mencNew = ks.mpw ? await encryptKey(ks.mpw, $('newPw').value) : '';
+  const locked = await lockKeys(ks, $('newPw').value);
   if (p.uid) {
     // 온라인 계정은 서버 비밀번호도 같이 바꿔야 함 (인터넷 필요)
     if (!online()) { fieldErr('changePwBox', '비밀번호를 바꾸려면 인터넷이 될 때 다시 로그인해 주세요.'); return; }
     try {
-      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, enc: encNew, genc: gencNew || undefined, oenc: oencNew || undefined, menc: mencNew || undefined });
+      await cloud.changePassword(online(), { id: p.name, password: $('newPw').value, ...locked });
       await keepSession();
     } catch (e) {
       fieldErr('changePwBox', e instanceof OfflineError ? NEED_NET : e.message);
       return;
     }
   }
-  if (encNew) p.enc = encNew;
-  if (gencNew) p.genc = gencNew;
-  if (oencNew) p.oenc = oencNew;
-  if (mencNew) p.menc = mencNew;
+  Object.assign(p, locked);
+  keepRecovery(p, ks.mpw, $('newPw').value);
   await saveProfiles();
   // 이 기기에 저장해 둔 비밀번호도 새것으로
   const sv = findSaved(saved, p.name);
@@ -1337,6 +1379,7 @@ async function deleteProfile() {
   if (!(await ask({ title: `“${p.name}” 계정을 지울까요?`, body: '온라인 계정과 이 컴퓨터의 키·책 진행 기록이 모두 지워져요. 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
   if (p.uid) {
     try { await cloud.deleteAccount(online()); } catch (e) { fieldErr('deleteBox', e instanceof OfflineError ? NEED_NET : e.message); return; }
+    if (p.mypickId && unlocked.mpw) await cloud.dropRecovery({ id: p.name, mypickId: p.mypickId, mypickPw: unlocked.mpw }).catch((e) => console.warn('비밀번호 찾기 기록 지우기 실패', e));
   }
   await platform.storage.local.remove(pendKey(p.id));
   await platform.storage.local.remove(profileDataKeys(await platform.storage.local.get(null), p.id));
@@ -3054,6 +3097,12 @@ $('btnDeleteProfile').addEventListener('click', deleteProfile);
 // 로그인 · 회원가입
 $('gateLogin').addEventListener('submit', (e) => { e.preventDefault(); login(); });
 $('gateSignup').addEventListener('submit', (e) => { e.preventDefault(); signup(); });
+$('gateForgot').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('btnReset').disabled) return;
+  $('btnReset').disabled = true;
+  try { await resetPassword(); } finally { $('btnReset').disabled = false; }
+});
 $('toSignup').addEventListener('click', () => gateStep('signup'));
 $('nameForm').addEventListener('submit', saveName);
 $('btnSaveNameInline').addEventListener('click', saveNameInline);
@@ -3063,7 +3112,8 @@ $('photoFile').addEventListener('change', pickPhoto);
 $('nameInline').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveNameInline(); });
 $('nameLater').addEventListener('click', () => $('nameDlg').close());
 $('toLogin').addEventListener('click', () => gateStep('login'));
-$('btnForgot').addEventListener('click', () => { toggleBox('forgotBox'); showBox('forgotBox'); });
+$('toForgot').addEventListener('click', () => gateStep('forgot'));
+$('forgotBack').addEventListener('click', () => gateStep('login'));
 $('legacyKey').addEventListener('change', () => $('newKeyFld').classList.toggle('hidden', !!$('legacyKey').value));
 // (안 쓰면 자동 로그아웃은 0.5.0에서 없앰: 이 기기에 저장한 계정 목록으로 바로 다시 들어옴)
 // 다른 창에서 로그아웃·로그인하면 이 창도 따라감 (교정 중인 창은 끝날 때까지 그대로)

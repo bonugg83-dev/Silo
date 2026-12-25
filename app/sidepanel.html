@@ -256,10 +256,24 @@
         <label class="fld hidden" id="loginCodeFld">가입 코드<input type="password" id="loginCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="이 계정을 온라인으로 옮길 때 한 번만"></label>
         <div id="gateMsg" class="note gate-msg" role="status"></div>
         <button type="submit" id="btnLogin" class="pill white block">로그인</button>
-        <div class="gate-links"><button type="button" id="toSignup" class="tb">회원가입</button><button type="button" id="btnForgot" class="tb">비밀번호를 잊었어요</button></div>
-        <div id="forgotBox" class="adv"><div class="adv-in">
-          <p class="note">비밀번호는 찾을 수 없어요. 관리자에게 계정 삭제를 부탁한 뒤 같은 아이디로 다시 가입해 주세요. API 키는 다시 넣어야 해요.</p>
-        </div></div>
+        <div class="gate-links"><button type="button" id="toSignup" class="tb">회원가입</button><button type="button" id="toForgot" class="tb">비밀번호 찾기</button></div>
+      </form>
+
+      <!-- 비밀번호 찾기: 연결해 둔 마이픽 계정으로 확인하고 새 비밀번호를 정함 -->
+      <form id="gateForgot" class="stack hidden" autocomplete="off">
+        <div class="gate-title"><h1>비밀번호 찾기</h1></div>
+        <p class="note">Silo에 연결한 마이픽 계정으로 확인한 뒤 새 비밀번호를 정해요.</p>
+        <label class="fld">Silo 아이디<input type="text" id="forgotId" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+        <div class="pair">
+          <label class="fld">마이픽 아이디<input type="text" id="forgotMypickId" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label class="fld">마이픽 비밀번호<input type="password" id="forgotMypickPw" autocomplete="off"></label>
+        </div>
+        <div class="pair part">
+          <label class="fld">새 비밀번호<input type="password" id="forgotPw" autocomplete="new-password" placeholder="4자 이상"></label>
+          <label class="fld">새 비밀번호 확인<input type="password" id="forgotPw2" autocomplete="new-password"></label>
+        </div>
+        <button type="submit" id="btnReset" class="pill white block">비밀번호 바꾸고 로그인</button>
+        <div class="gate-links"><button type="button" id="forgotBack" class="tb">로그인으로 돌아가기</button></div>
       </form>
 
       <form id="gateSignup" class="stack hidden" autocomplete="off">

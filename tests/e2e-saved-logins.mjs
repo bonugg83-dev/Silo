@@ -295,10 +295,12 @@ assert.ok(await panel.isVisible('#ai2Row'), '특별 계정은 2순위 AI');
 assert.ok((await panel.$$eval('#ai1 option', (o) => o.length)) > 2);
 assert.match(await panel.textContent('#meSub'), /특별 계정/);
 if (process.env.SHOTS) {
+  await panel.click('.set-tab[data-tab="setAcct"]');
   await panel.click('.fold[data-fold="changePwBox"]');
   await panel.setViewportSize({ width: 420, height: 1300 });
   await panel.waitForTimeout(600);
   await panel.screenshot({ path: path.join(process.env.SHOTS, 'premium-settings.png') });
+  await panel.click('.set-tab[data-tab="setCheck"]');
 }
 await panel.selectOption('#ai2', '');
 assert.equal((await panel.evaluate(() => chrome.storage.local.get('settings'))).settings.fallback, false, '2순위 없음');
@@ -330,10 +332,51 @@ await panel.waitForSelector('#mypickDlg', { state: 'hidden', timeout: 40000 });
 assert.equal(fb.docs.get(premKey).mypickId.stringValue, 'mp-prem2', '연결한 마이픽이 계정에 저장됨');
 await waitMypick('mp-prem2');
 
+// 비밀번호 찾기: 연결한 마이픽 계정으로 확인하고 새 비밀번호를 정하면 바로 로그인, API 키는 그대로
+const until = async (f, what) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(what); };
+const recoveries = () => [...fb.users].filter(([k, v]) => k.startsWith('r') && v.displayName).length;
+await until(() => recoveries() >= 2, '로그인·연결한 뒤 비밀번호 찾기가 준비됨');
+assert.ok(!JSON.stringify([...fb.users]).includes('pw12') && !JSON.stringify([...fb.users]).includes('mp-pass'), '서버에 비밀번호 글자는 없음');
+await panel.evaluate(() => chrome.storage.session.clear());
+await panel.evaluate(() => chrome.storage.local.clear()); // 처음 쓰는 기기
+await panel.evaluate(() => chrome.storage.local.set({ __testMypickCheck: true }));
+await panel.reload();
+await panel.waitForFunction(() => document.body.classList.contains('auth-open'));
+await panel.fill('#loginId', 'prem1');
+await panel.click('#toForgot');
+assert.equal(await panel.inputValue('#forgotId'), 'prem1', '넣어 둔 아이디를 그대로 가져옴');
+if (process.env.SHOTS) for (const [w, h] of [[360, 760], [1280, 820]]) {
+  await panel.setViewportSize({ width: w, height: h });
+  await panel.waitForTimeout(500);
+  await panel.screenshot({ path: path.join(process.env.SHOTS, `forgot-${w}.png`) });
+}
+const reset = async (mp, mpPw, pw, pw2 = pw) => {
+  await panel.fill('#forgotMypickId', mp); await panel.fill('#forgotMypickPw', mpPw);
+  await panel.fill('#forgotPw', pw); await panel.fill('#forgotPw2', pw2);
+  await panel.click('#btnReset');
+};
+const says = (re) => panel.waitForFunction((r) => new RegExp(r).test(document.querySelector('#gateMsg').textContent), re, { timeout: 15000 });
+await reset('mp-prem2', 'mp-pass', 'new34', 'other'); await says('서로 달라요');
+await reset('mp-prem2', 'wrong', 'new34'); await says('찾지 못했어요');
+await reset('mp-user', 'mp-pass', 'new34'); await says('찾지 못했어요'); // 다른 사람 마이픽
+await reset('MP-prem2', 'mp-pass', 'new34');
+await panel.waitForFunction(() => !document.body.classList.contains('auth-open'), null, { timeout: 15000 });
+const un = (await panel.evaluate(() => chrome.storage.session.get('unlock'))).unlock;
+assert.equal(un.key, KEY, 'API 키는 다시 안 넣어도 됨');
+assert.equal(un.mpw, 'mp-pass', '마이픽 비밀번호도 그대로 풀림');
+const { createCloud } = await import('../app/lib/cloud.js');
+const direct = createCloud({ fetch: async (url, init) => {
+  let body = init.body; try { body = JSON.parse(body); } catch { /* form */ }
+  const r = fb.handle(url, init.method, body, init.headers.Authorization);
+  return { ok: r.status < 400, status: r.status, text: async () => JSON.stringify(r.body) };
+} });
+await assert.rejects(direct.signIn({ id: 'prem1', password: 'pw12' }), /맞지 않아요/, '예전 비밀번호로는 못 들어감');
+await until(async () => (await direct.findPassword({ id: 'prem1', mypickId: 'mp-prem2', mypickPw: 'mp-pass' })) === 'new34', '다음에 또 찾을 수 있게 새 비밀번호로 준비됨');
+
 // 등급 칸이 없는 예전 계정 = 특별 계정
 const { tierOf } = await import('../app/lib/tier.js');
 assert.equal(tierOf({ name: 'old' }), 'premium');
 
 assert.deepEqual(errors, []);
-console.log('통과: A·B 가입 코드 등급, 가입 때 마이픽 확인·묶기, 일반 계정 마이픽 못 바꿈·다른 마이픽이면 교정 막음, 마이픽 없는 계정 연결 창, 이 기기에 저장, 목록 눌러 Silo·마이픽 자동 로그인, 틀린 저장 비밀번호, 목록에서 지우기');
+console.log('통과: 비밀번호 찾기, A·B 가입 코드 등급, 가입 때 마이픽 확인·묶기, 일반 계정 마이픽 못 바꿈·다른 마이픽이면 교정 막음, 마이픽 없는 계정 연결 창, 이 기기에 저장, 목록 눌러 Silo·마이픽 자동 로그인, 틀린 저장 비밀번호, 목록에서 지우기');
 await context.close();
