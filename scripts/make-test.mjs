@@ -33,5 +33,6 @@ const out = src.replace(/(APP_VERSION = ')[^']+'/, `$1${version}'`);
 if (out === src) throw new Error('app/lib/version.js 에서 APP_VERSION 을 찾지 못했어요');
 fs.writeFileSync(verFile, out);
 
-for (const to of ['app/icon128.png', 'android/app/src/main/res/drawable/ic_silo.png']) fs.copyFileSync(at('desktop/build/test/icon128.png'), at(to));
+fs.copyFileSync(at('desktop/build/test/icon128.png'), at('app/icon128.png'));
+fs.copyFileSync(at('desktop/build/test/ic_silo_foreground.xml'), at('android/app/src/main/res/drawable/ic_silo_foreground.xml'));
 console.log(version);
