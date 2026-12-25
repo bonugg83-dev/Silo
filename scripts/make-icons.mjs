@@ -14,7 +14,7 @@ const BG = '#121212', INK = '#F4F4F2', DOT = '#4F9DFF', TEST = '#FF8A00';
 const [S, I] = LOGO.word.split(/(?=M)/); // S, 점 없는 i
 const LETTERS = S + I;
 const BOX = { x: 53, y: -780, w: 938, h: 790 }; // Si 가 차지하는 자리
-const BIG_DOT = 'M726 -716a108 108 0 1 0 216 0a108 108 0 1 0 -216 0Z'; // 32px 이하: 점이 묻히지 않게 크게
+const BIG_DOT = 'M721.5 -692a112 112 0 1 0 224 0a112 112 0 1 0 -224 0Z'; // 32px 이하: 점과 줄기 사이가 붙어 보이지 않게 조금 띄움
 
 // "TEST" 를 네모 획으로 (글꼴 없이 안드로이드 벡터에서도 같은 모양). 한 글자 6x9, 사이 2
 const rect = (x, y, w, h) => `M${x} ${y}h${w}v${h}h${-w}Z`;

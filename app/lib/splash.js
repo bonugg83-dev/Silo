@@ -1,5 +1,5 @@
 // Silo 로고와 시작 모션.
-// 로고: extension/brand/silo.svg (Libre Caslon Text Bold 윤곽선), 흰 글자에 i의 점만 파란색.
+// 로고: extension/brand/silo.svg (Libre Caslon Text Bold 에서 i만 고침), 흰 글자에 i의 점만 파란색. i의 줄기가 점을 오목하게 받는다.
 // 화면의 로고(SVG)와 시작 모션(canvas)이 같은 윤곽선(brand/logo.js)을 써서 크기와 점 위치가 똑같음.
 // 시작 모션: 파란 물방울이 떨어져 i의 점이 되고, 물결 한 줄이 화면을 출렁이며 퍼짐.
 // 물결이 지나가는 글자는 Gemini 빛깔로 물들었다가 흰색으로 돌아옴. 그다음 Silo가 실제 로고 자리로 올라가며 앱이 보임.
@@ -63,7 +63,7 @@ export async function playSplash(brand, { force = false } = {}) {
   const big = Math.min(BIG, Math.min(FW, FH) * 0.12, (FW * 0.6) / em.word);
   const cx = (FW - em.word * big) / 2; const cy = FH * 0.45;
   const ix = cx + em.dx * big; const iy = cy - em.dy * big;
-  const dropR = big * 0.08;
+  const dropR = big * (LOGO.dotR / U) * 0.95; // 앉는 점보다 살짝 작게
 
   // 모션이 끝나는 자리: 로그인 화면이면 로그인 카드 로고, 앱이면 위쪽 막대 로고, 확장이면 패널 머리 로고
   function target() {

@@ -168,6 +168,6 @@ tests/
 ## 로고와 시작 모션
 
 - 이름 **Silo**는 실로암(히브리어 실로아흐, ‘보냄을 받은 것, 보내진 물’)에서 왔습니다.
-- 로고 글꼴은 Libre Caslon Text Bold(SIL Open Font License, `app/fonts/OFL.txt`)이고, i의 점만 파란색입니다.
+- 로고 글꼴은 Libre Caslon Text Bold(SIL Open Font License, `app/fonts/OFL.txt`)이고, i의 점만 파란색입니다. i만 새로 그려서, 줄기 위가 떨어지는 물방울(점)을 오목하게 받는 모양입니다.
 - 앱 아이콘은 모든 크기에서 앞 두 글자 **Si**입니다. `node scripts/make-icons.mjs` 가 로고 윤곽선에서 크롬·윈도·안드로이드·설치 페이지 아이콘(테스트 앱 포함)을 한꺼번에 만듭니다.
 - 하루 처음 패널을 열 때 시작 모션(물방울 → 물결 → 로고가 왼쪽 위로)이 약 3초 나옵니다. 화면을 누르면 건너뜁니다. 움직임 줄이기 설정이면 나오지 않습니다.
