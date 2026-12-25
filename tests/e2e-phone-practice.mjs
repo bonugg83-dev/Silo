@@ -160,7 +160,7 @@ assert.ok(await practice.evaluate(() => document.documentElement.scrollWidth <= 
 await shot('1-start');
 await practice.click('#startPages button:nth-child(3)');
 await phase('idle');
-await practice.waitForFunction(() => document.documentElement.dataset.silo === 'photo' && document.querySelector('#book_img').naturalWidth > 0);
+await practice.waitForFunction(() => document.documentElement.dataset.silo === 'both' && document.querySelector('#book_img').naturalWidth > 0);
 assert.equal(await practice.inputValue('#curr_page'), '3');
 await panel.waitForFunction(() => /1~5쪽/.test(document.querySelector('#phLine').textContent));
 await shot('2-photo');
