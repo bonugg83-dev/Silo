@@ -8,9 +8,9 @@ export const MODELS = [
   { id: 'claude-opus-5-6', label: 'Claude Opus 5.6 · 권장', inPrice: 4, outPrice: 20, cacheRead: 0.2 },
   { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6 · 저렴', inPrice: 2, outPrice: 10, cacheRead: 0.1 },
   // 구글 Gemini: 설정에서 Gemini 키를 따로 넣어야 씀 (lib/gemini.js)
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 무료 키 가능 (기본)', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
   { id: 'gemini-helium', label: 'Gemini Helium · 무료 키 가능', inPrice: 1.5, outPrice: 7.5, cacheRead: 0.075, provider: 'gemini' },
   { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon · 유료 키만', inPrice: 4, outPrice: 20, cacheRead: 0.2, provider: 'gemini' },
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash · 이전 모델, 무료 키 가능', inPrice: 0.5, outPrice: 3, cacheRead: 0.05, provider: 'gemini' },
   // OpenAI GPT: 설정에서 GPT 키를 따로 넣어야 씀 (lib/gpt.js). 값은 2026-12 공식 가격
   { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol · 기본', inPrice: 2, outPrice: 10, cacheRead: 0.1, provider: 'gpt' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna · 가장 저렴', inPrice: 0.1, outPrice: 0.5, cacheRead: 0.01, provider: 'gpt' },

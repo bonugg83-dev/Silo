@@ -7,8 +7,8 @@ import { isGpt } from './gpt.js';
 export const providerOf = (model) => (isGemini(model) ? 'gemini' : isGpt(model) ? 'gpt' : 'claude');
 export const AI_NAME = { claude: 'Claude', gemini: 'Gemini', gpt: 'GPT' };
 const PROVIDERS = Object.keys(AI_NAME);
-// Gemini 기본은 Helium: 무료 키로 쓸 수 있는 최신 모델 (4 Carbon은 유료 키만)
-export const DEFAULT_MODEL = { claude: 'claude-opus-5-6', gemini: 'gemini-helium', gpt: 'gpt-6.2-sol' };
+// Gemini 기본은 3 Flash: 무료 키로 되고 실제 쪽으로 시험해 본 모델 (사용자 결정 2026-12-25, Helium 대신)
+export const DEFAULT_MODEL = { claude: 'claude-opus-5-6', gemini: 'gemini-3-flash-preview', gpt: 'gpt-6.2-sol' };
 
 /** 목록에서 뺀 모델 → 대신 쓸 모델 (저장된 설정에 남아 있을 때) */
 const REPLACED = {
@@ -19,11 +19,11 @@ const REPLACED = {
 };
 const current = (id) => REPLACED[id] || id;
 
-/** 예전 기본이던 3 Flash를 새 기본 Helium으로 한 번만 바꿈. 그 뒤에 3 Flash를 다시 고르면 그대로 (modelRev 1이면 이미 바꿈) */
+/** 테스트 앱이 3 Flash에서 Helium으로 바꿔 둔 설정(modelRev 1)을 3 Flash로 한 번만 되돌림. 그 뒤에 Helium을 고르면 그대로 (modelRev 2면 이미 되돌림) */
 export function migrateModels(s) {
-  if ((s.modelRev || 0) >= 1) return s;
-  const up = (id) => (id === 'gemini-3-flash-preview' ? DEFAULT_MODEL.gemini : id);
-  return normalizeAiSettings({ ...s, model: up(s.model), geminiModel: up(s.geminiModel), modelRev: 1 });
+  if ((s.modelRev || 0) >= 2) return s;
+  const back = (id) => (id === 'gemini-helium' ? DEFAULT_MODEL.gemini : id);
+  return normalizeAiSettings({ ...s, model: back(s.model), geminiModel: back(s.geminiModel), modelRev: 2 });
 }
 
 const known = (provider, id) => MODELS.some((m) => m.id === id && providerOf(m.id) === provider);
