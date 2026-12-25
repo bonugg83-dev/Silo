@@ -650,7 +650,7 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
    여백과 버튼을 조금씩 줄여 교정하기·붙여넣기·검수, 로그인 버튼이 내리지 않아도 한 화면에 보이게. */
 @media (pointer: coarse) and (max-device-height: 500px) {
   :root { --h: 40px; --h-sm: 36px; }
-  .view { padding: 6px 12px 10px; gap: 8px; }
+  .view { padding: 6px 12px 8px; gap: 8px; }
   #work .hd { padding-bottom: 4px; }
   #workMain { gap: 8px; }
   .box { flex-basis: 96px; padding: 10px 12px; line-height: 1.65; }
@@ -659,7 +659,12 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
   .under, .under-r { gap: 8px; }
   .pg { width: 76px; }
   .pg input { min-height: var(--h-sm); }
+  /* 안내 글이 길어도 아래 버튼 두 줄은 늘 화면 바닥에 붙어 있고, 글이 그 뒤로 지나감 */
+  .under, .review-bar { position: sticky; bottom: 8px; z-index: 1; box-shadow: 0 0 0 8px var(--panel); }
+  .under { background: var(--panel); }
+  .under:has(~ .review-bar:not(.hidden)) { bottom: 56px; }
   .review-bar { min-height: 40px; }
+  .review-bar.sec { box-shadow: inset 0 0 0 1px var(--border), 0 0 0 8px var(--panel); }
   /* 검수 */
   .sheet { padding: 8px 12px; gap: 6px; }
   .sheet-hd { top: -8px; margin-top: -8px; padding: 6px 0 4px; min-height: 48px; }
