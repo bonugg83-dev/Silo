@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeFirebase } from './fake-firebase.mjs';
 import { createCloud, idEmail, authPassword, toFields, fromFields, pickSettings, pickProfile, monthFromDoc, OfflineError, cleanName } from '../app/lib/cloud.js';
 
 test('아이디는 대소문자 상관없이 같은 내부 이메일, 한글도 됨', async () => {
@@ -108,4 +109,31 @@ test('등급은 계정 저장 때 올리지 않음 (서버가 정한 값)', asyn
   await c.saveProfile({ uid: 'U', idToken: 'T', exp: Date.now() + 3600e3 }, { name: 'kim', tier: 'basic', monthlyLimit: 5 });
   assert.ok(calls.length && calls.every((x) => !x.url.includes('fieldPaths=tier') && !('tier' in (x.body?.fields || {}))));
   assert.equal(pickProfile({ name: 'kim', tier: 'basic' }).tier, 'basic');
+});
+
+test('비밀번호 찾기: 연결한 마이픽 계정이 맞을 때만, 바꾸면 새 비밀번호, 지우면 못 찾음', async () => {
+  const fb = fakeFirebase();
+  const c = createCloud({
+    recoverIter: 1000,
+    fetch: async (url, init) => {
+      const r = fb.handle(url, init.method, JSON.parse(init.body), init.headers.Authorization);
+      return res(r.status, r.body);
+    },
+  });
+  const mp = { id: 'Kim', mypickId: 'mp-kim', mypickPw: 'mp-pass' };
+  assert.equal(await c.findPassword(mp), null, '준비 전');
+  await c.saveRecovery({ ...mp, password: '비밀1234' });
+  assert.equal(await c.findPassword({ ...mp, id: 'kim', mypickId: 'MP-Kim' }), '비밀1234', '아이디는 대소문자 상관없음');
+  assert.equal(await c.findPassword({ ...mp, mypickPw: 'x' }), null);
+  assert.equal(await c.findPassword({ ...mp, id: 'lee' }), null);
+  const server = JSON.stringify([...fb.users]);
+  assert.ok(!server.includes('비밀1234') && !server.includes('mp-pass') && !server.includes('mp-kim'));
+  await c.saveRecovery({ ...mp, password: 'new5678' });
+  assert.equal(await c.findPassword(mp), 'new5678');
+  assert.equal(fb.users.size, 1);
+  assert.equal(await c.saveRecovery({ ...mp, password: '가'.repeat(80) }), false, '서버 칸(256자)보다 길면 두지 않음');
+  await c.saveRecovery({ ...mp, password: '가'.repeat(40) });
+  assert.ok([...fb.users.values()][0].displayName.length <= 256);
+  await c.dropRecovery(mp);
+  assert.equal(await c.findPassword(mp), null);
 });

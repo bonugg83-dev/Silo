@@ -5,7 +5,11 @@
 // - 가입 코드는 서버 규칙(config/signup)이 확인한다. 코드 값은 앱에 들어 있지 않다.
 // - 올리는 것: 계정(아이디, 이름, 잠긴 키, 키 앞뒤 일부, 색, 자동 로그아웃, 월 한도), 설정, 비용 합계.
 //   책 진행은 컴퓨터마다 따로 (올리지 않음).
+// - 비밀번호 찾기: Silo 비밀번호를 연결한 마이픽 아이디·비밀번호로 잠가 따로 둔다 (아래 recoveryKeys).
+//   마이픽 비밀번호를 아는 본인만 풀 수 있고, 서버나 관리자는 풀 수 없다.
 // 화면 없는 함수만 두어 node 테스트로 확인할 수 있게 한다. fetch는 바꿔 끼울 수 있다.
+
+import { encryptKey, decryptKey, PBKDF2_ITER } from './profiles.js';
 
 export const FIREBASE = {
   apiKey: 'AIzaSyAsWaQ_zM55ZwMA0GlodGXKR_eri3cJsSU',
@@ -35,6 +39,19 @@ export async function idEmail(id) {
 export async function authPassword(id, pw) {
   return `s1-${hex(await sha256(`silo-auth:${normId(id)}:${pw}`))}`;
 }
+
+/**
+ * 비밀번호 찾기에 쓰는 보조 로그인 계정의 주소·비밀번호와, 거기 둔 글을 푸는 열쇠.
+ * 셋 다 Silo 아이디 + 마이픽 아이디 + 마이픽 비밀번호에서 천천히(PBKDF2) 뽑는다: 주소만 보고 마이픽 비밀번호를 맞혀 보기 어렵게.
+ */
+async function recoveryKeys({ id, mypickId, mypickPw }, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(mypickPw), 'PBKDF2', false, ['deriveBits']);
+  const salt = enc.encode(JSON.stringify(['silo-recover', normId(id), normId(mypickId)]));
+  const h = hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, 768));
+  return { email: `r${h.slice(0, 40)}@silo-app.com`, password: `r1-${h.slice(64, 128)}`, lock: h.slice(128) };
+}
+const LOCK_ITER = 1000; // 열쇠(lock)가 이미 길고 무작위라 여러 번 돌릴 필요가 없음
+const NAME_MAX = 256; // 서버가 받는 표시 이름 길이
 
 const AUTH_MSG = {
   EMAIL_EXISTS: '이미 있는 아이디예요.',
@@ -83,7 +100,7 @@ export const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slic
 // autoGrab(책 자동 가져오기)은 기기마다 따로라 올리지 않는다: 같은 계정이 여러 기기에 있어도 켠 기기에서만 돎
 export const pickSettings = (s) => { const { keys, apiKey, activeKeyId, autoGrab, ...rest } = s || {}; return rest; };
 
-export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now = () => Date.now() } = {}) {
+export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now = () => Date.now(), recoverIter = PBKDF2_ITER } = {}) {
   async function call(url, init) {
     let res;
     try {
@@ -121,6 +138,19 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
     });
     Object.assign(s, { uid: r.user_id, idToken: r.id_token, refreshToken: r.refresh_token, exp: now() + (Number(r.expires_in) || 3600) * 1000 });
     return s;
+  }
+  /** 비밀번호 찾기용 보조 계정으로 로그인. 없으면 null */
+  async function openRecovery(k) {
+    try {
+      return await auth('signInWithPassword', { email: k.email, password: k.password, returnSecureToken: true });
+    } catch (e) {
+      if (e instanceof CloudError && /LOGIN|INVALID_PASSWORD|NOT_FOUND/.test(e.code)) return null;
+      throw e;
+    }
+  }
+  async function readRecovery(k, text) {
+    const [salt, iv, data] = String(text || '').split('.');
+    return data ? decryptKey({ salt, iv, data, iter: LOCK_ITER }, k.lock) : null;
   }
   const doc = (s, path = '') => `${DOCS}/users/${s.uid}${path}`;
   async function getDoc(s, path) {
@@ -210,6 +240,27 @@ export function createCloud({ fetch: f = (...a) => globalThis.fetch(...a), now =
       if (genc) await patch(s, '', { genc }).catch((e) => console.warn('Gemini 키 온라인 저장 실패', e));
       if (oenc) await patch(s, '', { oenc }).catch((e) => console.warn('GPT 키 온라인 저장 실패', e));
       if (menc) await patch(s, '', { menc }).catch((e) => console.warn('마이픽 비밀번호 온라인 저장 실패', e));
+    },
+    /** 비밀번호 찾기 준비: 지금 Silo 비밀번호를 마이픽 계정으로 잠가 둔다 (이미 같은 값이면 그대로) */
+    async saveRecovery({ id, mypickId, mypickPw, password }) {
+      const k = await recoveryKeys({ id, mypickId, mypickPw }, recoverIter);
+      const rec = await encryptKey(password, k.lock, LOCK_ITER);
+      const text = [rec.salt, rec.iv, rec.data].join('.');
+      if (text.length > NAME_MAX) return false; // 아주 긴 비밀번호는 둘 수 없음
+      const r = await openRecovery(k) || await auth('signUp', { email: k.email, password: k.password, returnSecureToken: true });
+      if (await readRecovery(k, r.displayName) === password) return true;
+      await auth('update', { idToken: r.idToken, displayName: text, returnSecureToken: false });
+      return true;
+    },
+    /** 비밀번호 찾기: 마이픽 아이디·비밀번호가 맞으면 Silo 비밀번호, 아니면 null */
+    async findPassword({ id, mypickId, mypickPw }) {
+      const k = await recoveryKeys({ id, mypickId, mypickPw }, recoverIter);
+      return readRecovery(k, (await openRecovery(k))?.displayName);
+    },
+    /** 비밀번호 찾기 기록 지우기 (마이픽 계정을 바꾸거나 계정을 지울 때) */
+    async dropRecovery({ id, mypickId, mypickPw }) {
+      const r = await openRecovery(await recoveryKeys({ id, mypickId, mypickPw }, recoverIter));
+      if (r) await auth('delete', { idToken: r.idToken });
     },
     /** 비용 더하기: 여러 컴퓨터에서 동시에 더해도 안 섞이게 서버에서 더한다 */
     async addCost(s, { usd = 0, pages = 0, gusd = 0, gpages = 0, ousd = 0, opages = 0, day }) {
