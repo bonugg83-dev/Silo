@@ -214,7 +214,7 @@ body.review-open .sheet { transform: translateY(0); visibility: visible; box-sha
 body.review-open { overflow: hidden; }
 /* 넓은 창에서도 쪽과 버튼이 가까이 */
 .sheet > * { width: 100%; max-width: 560px; margin-inline: auto; }
-.sheet-hd { position: sticky; top: -16px; margin-block: -16px 0; padding: 16px 0 10px; min-height: 60px; background: var(--panel); z-index: 1; border-radius: 16px 16px 0 0; }
+.sheet-hd { position: sticky; top: -16px; margin-block: -16px 0; padding: 16px 0 10px; min-height: 60px; background: var(--panel); z-index: 2; border-radius: 16px 16px 0 0; }
 #btnSheetBack, #btnSort { background: none; padding: 0; color: var(--fg); }
 .sort-wrap { position: relative; }
 #btnSort svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-left: 4px; transition: transform var(--fast); vertical-align: middle; color: var(--muted); }
@@ -644,3 +644,50 @@ dialog.ask input:focus, .srow.edit input:not([type=checkbox]):focus, #saveSiloPw
 .tb .rip { inset: 5px -10px; border-radius: var(--r-pill); }
 .tb .rip i { opacity: .16; }
 #moreBox > .adv-in { margin-right: -12px; padding-right: 12px; } /* 빛이 오른쪽에서 잘리지 않게 */
+
+/* ---------- 핸드폰 (가로로 눕힌 낮은 화면) ----------
+   화면 자체의 높이로 가림: 태블릿은 키보드가 올라와 칸이 낮아져도, PC는 창을 줄여도 여기에 걸리지 않음.
+   여백과 버튼을 조금씩 줄여 교정하기·붙여넣기·검수, 로그인 버튼이 내리지 않아도 한 화면에 보이게. */
+@media (pointer: coarse) and (max-device-height: 500px) {
+  :root { --h: 40px; --h-sm: 36px; }
+  .view { padding: 6px 12px 10px; gap: 8px; }
+  #work .hd { padding-bottom: 4px; }
+  #workMain { gap: 8px; }
+  .box { flex-basis: 96px; padding: 10px 12px; line-height: 1.65; }
+  .box[data-state="done"]::after { bottom: -10px; margin-bottom: -10px; }
+  .dw:not(.open) { margin-top: -8px; }
+  .under, .under-r { gap: 8px; }
+  .pg { width: 76px; }
+  .pg input { min-height: var(--h-sm); }
+  .review-bar { min-height: 40px; }
+  /* 검수 */
+  .sheet { padding: 8px 12px; gap: 6px; }
+  .sheet-hd { top: -8px; margin-top: -8px; padding: 6px 0 4px; min-height: 48px; }
+  .rv-sum { padding: 0 0 8px; }
+  .rv-row { padding-top: 8px; padding-bottom: 8px; }
+  .rv-row::before { top: 16px; }
+  /* 로그인: 로고를 줄이고, 저장된 계정은 왼쪽에 나란히 */
+  .gate, .gate.signup { padding: 16px 16px 12px; }
+  .auth-card { gap: 12px; }
+  .auth-brand { font-size: 28px; }
+  .gate .stack { gap: 8px; }
+  .gate .fld { gap: 4px; }
+  .gate .fld input { padding: 7px 12px; }
+  .pill.block { min-height: 44px; }
+  .gate-links .tb { min-height: 36px; }
+  body.has-saved .gate { flex-direction: row; align-items: flex-start; gap: 32px; }
+  body.has-saved .auth-card { display: flex; }
+  .saved-list { gap: 8px; }
+  .saved-items { max-height: calc(100vh - 100px); }
+  .saved-go { min-height: 52px; padding: 6px 12px; }
+  /* 가운데 창(설정 · 패치노트): 화면을 거의 다 씀 */
+  .set-ov { padding: 6px; }
+  .set-nav { padding: 16px 0 12px 20px; }
+  .set-body { margin-top: 48px; padding: 0 20px 16px 16px; }
+  .set-top { top: 6px; right: 10px; }
+  .notes-dlg .set-body { margin-top: 0; padding: 8px 20px 16px; }
+  /* 확인 창과 시각 고르기: 아래 버튼까지 보이게 */
+  dialog.ask { padding: 14px 20px; }
+  .wheel { height: 128px; }
+  .wheel::before, .wheel::after { height: 32px; }
+}

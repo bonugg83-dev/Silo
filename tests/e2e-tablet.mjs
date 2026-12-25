@@ -249,6 +249,37 @@ assert.ok(saves[0].content.includes('@@{151쪽 제목') && saves[1].content.incl
 assert.ok(stats.dropped >= END - FIRST, '쪽을 넘길 때마다 답을 잃는 상황을 거침');
 assert.ok(inserts.length === END - FIRST + 1 && inserts.every((s) => s < 15), '넣기 단계마다 금방 끝남');
 assert.ok(claudeCalls >= 3);
+
+// 핸드폰 (가로 780×360, 패널 304×324): 버튼이 화면 밖으로 밀리지 않는지. 태블릿(화면 높이 800)은 키보드로 낮아져도 그대로
+const cdp = await context.newCDPSession(panel);
+const phoneView = async (width, height, screenWidth, screenHeight) => {
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, screenWidth, screenHeight, deviceScaleFactor: 2, mobile: false });
+  await panel.waitForTimeout(500);
+  if (process.env.SHOTS) await panel.screenshot({ path: `${process.env.SHOTS}/${width}x${height}-${screenHeight}-${shot++}.png` });
+};
+let shot = 0;
+const inView = (sel) => panel.evaluate((q) => {
+  const r = document.querySelector(q).getBoundingClientRect();
+  return r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+}, sel);
+await phoneView(304, 324, 780, 360);
+for (const q of ['#btnOpenSettings', '#btnAnalyze', '#btnAuto', '#btnApply', '#pageNum']) assert.ok(await inView(q), `핸드폰에서 ${q} 가 화면 안에 보임`);
+assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), 304, '옆으로 넘치지 않음');
+await phoneView(780, 324, 780, 360);
+await panel.click('#btnOpenSettings');
+await panel.waitForTimeout(600);
+await phoneView(780, 324, 780, 360);
+assert.ok(await inView('#btnCloseSettings'));
+await panel.click('.set-tab[data-tab="setAcct"]');
+await panel.click('#btnLogout');
+await panel.waitForTimeout(400);
+if (await panel.evaluate(() => document.querySelector('#askDlg').open)) await panel.click('#askOk');
+await panel.waitForFunction(() => document.body.classList.contains('auth-open'), null, { timeout: 20000 });
+await phoneView(780, 360, 780, 360);
+assert.ok(await inView('#gateLogin button.block'), '핸드폰에서 로그인 버튼이 화면 안에 보임');
+await phoneView(420, 400, 1280, 800);
+assert.equal(await panel.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h').trim()), '44px', '태블릿은 키보드가 올라와도 태블릿 크기');
 assert.deepEqual(errors, []);
 console.log('\n통과: 태블릿 자동 모드가 쪽을 넘길 때 답을 잃어도 끝까지 감');
 await browser.close();
