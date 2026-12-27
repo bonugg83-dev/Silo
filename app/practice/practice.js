@@ -307,11 +307,13 @@ async function showStart() {
 
 // ---------- 도우미 패널과 연결 ----------
 const me = await platform.tabs.getCurrent();
+let setReady;
+const ready = new Promise((r) => { setReady = r; });
 platform.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.practiceCall !== true || msg.tabId !== me?.id) return undefined;
   const fn = FNS[msg.fn];
   if (!fn) { sendResponse({ ok: false, error: `알 수 없는 함수: ${msg.fn}` }); return undefined; }
-  Promise.resolve()
+  ready // 쪽을 다 읽기 전에 답하면 책 이름 자리에 처음 글('테스트 책')이 감
     .then(() => fn(...(msg.args || [])))
     .then((result) => sendResponse({ ok: true, result }), (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
   return true;
@@ -319,7 +321,7 @@ platform.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 try { const m = sessionStorage.getItem('packMsg'); if (m) { $('packMsg').textContent = m; sessionStorage.removeItem('packMsg'); } } catch {}
 tocImage = makeTocImage();
-await init();
+await init().finally(setReady);
 if (!START) {
   // 핸드폰: 진짜 편집 화면처럼 세로 폭에 맞춤 (원본과 글 가운데 하나만)
   if (platform.phone?.on) pagePhone(null);

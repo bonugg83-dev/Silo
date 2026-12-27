@@ -1,6 +1,6 @@
 // Claude Messages API 호출 (브라우저에서 직접 호출).
 // 압축 해제 확장 프로그램은 빌드 단계가 없어 SDK 대신 fetch로 REST API를 호출한다.
-import { SYSTEM_PROMPT, RESULT_SCHEMA } from './prompt.js';
+import { SYSTEM_PROMPT, RESULT_SCHEMA, GEMINI_SYSTEM_PROMPT, GEMINI_RESULT_SCHEMA } from './prompt.js';
 import { callGemini, isGemini } from './gemini.js';
 import { callGpt, isGpt } from './gpt.js';
 
@@ -50,7 +50,7 @@ function parseDataUrl(dataUrl) {
  */
 export async function callClaude(params) {
   if (isGemini(params.model)) {
-    return callGemini({ schema: RESULT_SCHEMA, system: SYSTEM_PROMPT, ...params }, ClaudeError);
+    return callGemini({ schema: GEMINI_RESULT_SCHEMA, system: GEMINI_SYSTEM_PROMPT, ...params }, ClaudeError);
   }
   if (isGpt(params.model)) {
     return callGpt({ schema: RESULT_SCHEMA, system: SYSTEM_PROMPT, ...params }, ClaudeError);

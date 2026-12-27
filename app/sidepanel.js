@@ -32,7 +32,7 @@ import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
 import {
-  parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
+  parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, box2dToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures, figureFileKey,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
 import { isGemini, isGeminiKey, verifyGeminiKey, geminiTierOf, isFreeTierError } from './lib/gemini.js';
@@ -1937,6 +1937,7 @@ async function analyze() {
       imageWidth: sent.width,
       imageHeight: sent.height,
       zoomed: false,
+      box2d: ai.provider === 'gemini', // 그림 영역을 0~1000 눈금으로 받음 (GEMINI_RESULT_SCHEMA)
     };
     const bookBlock = buildBookBlock(ctx);
     const call = (extra) => callClaude({
@@ -2098,7 +2099,7 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
     const ex = aligned && existing[i]?.src && !stale.has(i) ? existing[i] : null;
     const item = { kind: blocks[i].kind, include: true, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
       error: '' };
-    item.box = boxToFraction(v?.box, sent.width, sent.height);
+    item.box = v?.box_2d ? box2dToFraction(v.box_2d, sent.width, sent.height) : boxToFraction(v?.box, sent.width, sent.height);
     list.push(item);
   }
   stepper.reach('visual');
@@ -2318,7 +2319,7 @@ function visualThumb(i) {
     const im = document.createElement('img');
     im.src = src;
     im.alt = `그림 ${i + 1}`;
-    im.title = v.reused ? '이미 들어 있는 그림' : (current.sentImage ? '눌러서 영역 고치기' : '');
+    im.title = current.sentImage ? '눌러서 영역 고치기' : '이미 들어 있는 그림';
     span.append(im);
   } else {
     // 태블릿에는 마우스 말풍선이 없으니 이유를 바로 옆에 적는다
@@ -2327,7 +2328,7 @@ function visualThumb(i) {
     span.classList.add('missing');
     span.title = why;
   }
-  if (!v.reused && current.sentImage) span.addEventListener('click', () => openCropEditor(i));
+  if (current.sentImage) span.addEventListener('click', () => openCropEditor(i));
   return span;
 }
 
@@ -2345,6 +2346,7 @@ function updateLiveWarn() {
 let cropIndex = -1;
 let cropBoxFrac = null;
 function openCropEditor(i) {
+  if (running) return; // 교정 중에는 쪽이 바뀜
   const v = current.visuals[i];
   cropIndex = i;
   cropBoxFrac = { ...(v.box || { x: 0.1, y: 0.1, w: 0.8, h: 0.3 }) };
@@ -2397,20 +2399,63 @@ function placeCropBox() {
   window.addEventListener('resize', () => { if (cropBoxFrac && !$('cropModal').classList.contains('hidden')) placeCropBox(); });
 }());
 $('btnCropClose').addEventListener('click', () => $('cropModal').classList.add('hidden'));
-$('btnCropApply').addEventListener('click', async () => {
+$('btnCropApply').addEventListener('click', guard(async () => {
   const v = current.visuals[cropIndex];
+  $('cropModal').classList.add('hidden');
+  setProgress('');
   try {
     v.box = { ...cropBoxFrac };
     v.crop = await cropImage(v.original || current.sentImage.dataUrl, v.box, { pad: 0, trim: true });
     v.uploadedSrc = '';
+    v.reused = false; // 편집기에 있던 그림도 새로 자른 것으로 바꿈
     v.error = '';
     v.include = true;
   } catch (e) {
     v.error = e.message;
+    render();
+    return;
   }
-  $('cropModal').classList.add('hidden');
   render();
-});
+  await insertCrop(cropIndex);
+  renderOutputView();
+  pasted = true;
+  updateEmphasis();
+  phone?.onPasted();
+  setProgress('고른 영역으로 그림을 넣고 임시저장했어요.');
+}));
+
+/**
+ * 새로 자른 그림을 바로 올려 편집기에 넣고 임시저장한다 (예전: 앱 안의 작은 그림만 바뀌어서 붙여넣기를 따로 눌러야 했음).
+ * 이미 넣은 쪽이면 사용자가 편집기에서 고친 글과 다른 그림은 그대로 두고 이 그림만 바꾼다.
+ */
+async function insertCrop(i) {
+  if (!current.applied) { await save('temp'); return; }
+  const tab = await getEditorTab();
+  const info = await runInPage(tab.id, pageRead);
+  if (tab.id !== current.tabId || info.bookIdx !== current.info.bookIdx || info.currPage !== current.info.currPage) {
+    throw new Error(`편집 화면이 ${current.info.currPage}쪽이 아니라서 그림을 넣지 않았어요.`);
+  }
+  const text = editorHtmlToText(info.ocrHtml);
+  const blocks = parseVisualBlocks(text);
+  if (blocks.length !== current.visuals.length) throw new Error('편집기의 그림 자리 수가 교정 결과와 달라 넣지 않았어요. 사이트의 이미지 자르기로 넣어 주세요.');
+  const inEditor = existingFigures(info.ocrHtml);
+  const keyOf = (src) => figureFileKey(src) || src;
+  // 그림 자리마다 지금 들어 있는 그림: 수가 같으면 차례대로, 빠진 그림이 있으면 앱이 넣은 주소로 찾음
+  const figures = inEditor.length === blocks.length ? [...inEditor]
+    : current.visuals.map((v, j) => inEditor.find((f) => f.src && keyOf(f.src) === keyOf(j === i ? current.applied[i] : v.uploadedSrc || v.src)) || null);
+  if (figures.filter(Boolean).length < inEditor.length) throw new Error('편집기에 직접 넣은 그림이 있어 자리를 알 수 없어요. 사이트의 이미지 자르기로 넣어 주세요.');
+  const v = current.visuals[i];
+  await uploadVisual(tab.id, v, i + 1, info);
+  if (figures.some((f, j) => j !== i && f && keyOf(f.src) === keyOf(v.uploadedSrc))) {
+    throw new Error('사이트가 다른 그림과 같은 파일로 올려서 넣지 않았어요. 사이트의 이미지 자르기로 넣어 주세요.');
+  }
+  figures[i] = { src: v.uploadedSrc, width: v.crop.width };
+  const r = await runInPage(tab.id, pageApply, [buildEditorData(text, figures), info.pageField, info.nonePage]);
+  if (!r?.ok) throw new Error('편집기에 넣지 못했어요: ' + (r?.error || ''));
+  current.applied[i] = v.uploadedSrc;
+  const sv = await runInPage(tab.id, pageSave, ['temp']);
+  if (!sv?.ok) throw new Error('임시저장 실패: ' + (sv?.error || ''));
+}
 
 // ---------- 넣기 / 저장 ----------
 // 잘라낸 그림은 사이트의 이미지 자르기 창과 같은 곳으로 올린다. 사이트는 올린 그림의 파일 이름을 올린 시각(초 단위)으로
@@ -2483,6 +2528,7 @@ async function applyToEditor({ reviewed = true } = {}) {
   const expectTable = parseTables(text).filter((t) => t.ok).length;
   const gotTable = (String(r.data).match(/<table/gi) || []).length;
   if (gotTable < expectTable) throw new Error(`표 ${expectTable}개 중 ${gotTable}개만 편집기에 들어갔어요. 편집기를 확인해 주세요.`);
+  current.applied = figures.map((f) => f?.src || ''); // 이 쪽을 편집기에 넣음 (그림 자리마다 넣은 주소)
   renderOutputView();
 
   const book = await getBook(info.bookIdx);

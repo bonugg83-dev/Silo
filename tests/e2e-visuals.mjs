@@ -213,6 +213,62 @@ const data4 = await editor.evaluate(() => CKEDITOR.instances.content.getData());
 assert.ok(data4.includes('[그림] 가 그림<br>') && data4.includes('<figcaption>나 설명</figcaption>'), '가 그림 블록은 글자로 남음');
 assert.match(await panel.textContent('#why'), /\[그림 1\] 그림 2번과 같은 파일로 올라가 넣지 않음/);
 
+// 5. Gemini는 그림 영역을 0~1000 눈금 [ymin, xmin, ymax, xmax]로 답함: 두 그림 모두 끝까지 잘림 (예전: 픽셀로 읽어 반토막)
+naming = 'second';
+let asked = null;
+await context.route('https://generativelanguage.googleapis.com/**', (route) => {
+  if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"models":[]}' });
+  const body = JSON.parse(route.request().postData());
+  if (!body.systemInstruction) return route.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":{"message":"free_tier"}}' }); // 무료 키인지 확인
+  asked = body;
+  const visuals = [
+    { kind: '그림', title: '가 그림', box_2d: [95, 206, 238, 419] },
+    { kind: '사진', title: '나 사진', box_2d: [608, 225, 808, 775] },
+  ];
+  return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({
+    candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify({ ...RESULT, visuals }) }] } }], usageMetadata: {}, modelVersion: 'gemini-3-flash-preview' }) });
+});
+await panel.click('#btnOpenSettings');
+await panel.click('.set-tab[data-tab="setCheck"]');
+await panel.selectOption('#ai1', 'gemini-3-flash-preview');
+await panel.evaluate(async (g) => { const { unlock } = await chrome.storage.session.get('unlock'); await chrome.storage.session.set({ unlock: { ...unlock, gkey: g } }); }, 'AIzaSyTESTGEMINIKEY_abcdefghijklmnop123');
+await panel.waitForTimeout(300);
+await panel.click('#btnCloseSettings');
+await editor.evaluate((d) => { CKEDITOR.instances.content._data = d; }, editorOcr);
+await fix();
+assert.ok(asked.generationConfig.responseJsonSchema.properties.visuals.items.properties.box_2d);
+const sizes = await panel.$$eval('#outputView .vthumb img', (a) => Promise.all(a.map(async (x) => { await x.decode(); return [x.naturalWidth, x.naturalHeight]; })));
+sizes.forEach(([w, h], i) => {
+  const [W, H] = [[340, 340], [880, 480]][i]; // 원본에 그린 크기 (둘레 여백은 4px씩 남음)
+  assert.ok(Math.abs(w - W) <= 12 && Math.abs(h - H) <= 12, `그림 ${i + 1} 전체가 잘림: ${w}×${h}, 원본 ${W}×${H}`);
+});
+
+// 6. 아직 넣지 않은 쪽에서 둘째 그림의 영역을 다시 골라도 바로 올라가고, 두 그림이 제자리에 들어감. 다시 고르면 그 그림만 바뀜
+async function recrop(k) {
+  const n = uploads.length;
+  await panel.locator('#outputView .vthumb').nth(k).click();
+  await panel.waitForFunction(() => document.querySelector('#cropBox').getBoundingClientRect().width > 10);
+  const h = await panel.locator('#cropBox .se').boundingBox();
+  await panel.mouse.move(h.x + 7, h.y + 7);
+  await panel.mouse.down();
+  await panel.mouse.move(h.x - 25, h.y - 15, { steps: 4 });
+  await panel.mouse.up();
+  await panel.click('#btnCropApply');
+  await panel.waitForFunction(() => /임시저장했어요/.test(document.querySelector('#progress').textContent) || document.querySelector('#error').textContent, null, { timeout: 15000 });
+  assert.equal(await panel.textContent('#error'), '');
+  return [uploads.length - n, existingFigures(await editor.evaluate(() => CKEDITOR.instances.content.getData()))];
+}
+const [up6, figs6] = await recrop(1);
+assert.equal(up6, 2, '처음 넣을 때는 두 그림 모두 올림');
+assert.deepEqual(figs6.map((f) => fileOf(f.src)), await thumbs());
+await editor.evaluate(() => { CKEDITOR.instances.content._data = CKEDITOR.instances.content._data.replace('가운데 본문', '직접 고친 본문'); });
+const [up7, figs7] = await recrop(0);
+assert.equal(up7, 1, '이미 넣은 쪽이면 고른 그림만 올림');
+assert.equal(figs7[1].src, figs6[1].src);
+const data7 = await editor.evaluate(() => CKEDITOR.instances.content.getData());
+assert.ok(data7.includes('직접 고친 본문') && data7.includes('<td>가</td>'), '편집기에서 고친 글과 표는 그대로');
+assert.equal(fileOf(figs7[0].src), (await thumbs())[0]);
+
 assert.deepEqual(errors, []);
 await context.close();
 console.log(`통과: 그림 올리기 ${uploads.length}회, 두 그림 올린 간격 ${uploads[1].at - uploads[0].at}ms`);

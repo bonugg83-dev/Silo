@@ -40,7 +40,7 @@ await context.route('https://api.anthropic.com/**', async (route) => {
   if (/2차 검수/.test(t)) return reply({ fixes: [], flags: [] });
   const page = Number(t.match(/작업 쪽: (\d+)/)[1]);
   asked.push(page);
-  return reply({ text: `교정한 ${page}쪽 본문`, page_number: page === 5 ? '' : String(150 + page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [], footnotes_without_note: [], notes_without_marker: [],
+  return reply({ text: `교정한 ${page}쪽 본문${page === 5 ? '\n[사진] 강\n@@i\n[사진 끝]' : ''}`, page_number: page === 5 ? '' : String(150 + page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: page === 5 ? [{ kind: '사진', title: '강', box: { x: 100, y: 100, width: 400, height: 300 } }] : [], footnotes_without_note: [], notes_without_marker: [],
     flags: page === 1 ? [{ kind: 'uncertain_text', message: '글자가 흐려요', quote: '1쪽 본문', needs_review: true }] : [], notes: '' });
 });
 
@@ -191,6 +191,34 @@ await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classLi
 assert.deepEqual([...new Set(asked)], [1, 2, 3, 4, 5]);
 assert.deepEqual(Object.keys(store.local['practice:saved']), ['1', '2', '3', '4', '5']);
 assert.match(store.local['practice:saved'][4].content, /교정한 4쪽 본문/);
+
+// 사진을 눌러 영역을 다시 고르면 바로 편집기에 들어가고 저장됨
+const figSrc = () => (store.local['practice:saved'][5].content.match(/<img[^>]* src="([^"]+)"/) || [])[1];
+const oldSrc = figSrc();
+assert.ok(oldSrc);
+await panel.click('#btnAuto'); // 이 쪽만 다시 교정하면 편집기에 있던 사진이 보임
+await panel.click('#btnAnalyze');
+await panel.waitForFunction(() => document.querySelector('#askDlg').open);
+await panel.click('#askOk');
+await phase('done');
+await panel.setViewportSize({ width: 360, height: 616 });
+await panel.click('#outputView .vthumb');
+await panel.waitForFunction(() => document.querySelector('#cropBox').getBoundingClientRect().width > 20);
+const go = await panel.locator('#btnCropApply').boundingBox();
+assert.ok(go.y + go.height <= 616, '넣기 버튼이 밀지 않아도 보임');
+await shot('5a-crop');
+const se = await panel.locator('#cropBox .se').boundingBox();
+await panel.mouse.move(se.x + 7, se.y + 7);
+await panel.mouse.down();
+await panel.mouse.move(se.x + 60, se.y + 80, { steps: 4 });
+await panel.mouse.up();
+await panel.click('#btnCropApply');
+await panel.waitForFunction(() => /임시저장했어요/.test(document.querySelector('#progress').textContent) || document.querySelector('#error').textContent, null, { timeout: 15000 });
+assert.equal(await panel.textContent('#error'), '');
+assert.ok(figSrc() && figSrc() !== oldSrc, '고른 영역의 사진이 저장됨');
+await shot('5b-crop-done');
+await panel.setViewportSize({ width: 360, height: 756 });
+await panel.click('#btnAuto');
 
 // 검수: 글을 테스트 화면에서 바로 고치고 확인 → 저장
 await panel.click('.ph-tabs button:nth-child(3)');
