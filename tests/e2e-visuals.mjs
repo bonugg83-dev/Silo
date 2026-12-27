@@ -243,6 +243,32 @@ sizes.forEach(([w, h], i) => {
   assert.ok(Math.abs(w - W) <= 12 && Math.abs(h - H) <= 12, `그림 ${i + 1} 전체가 잘림: ${w}×${h}, 원본 ${W}×${H}`);
 });
 
+// 6. 아직 넣지 않은 쪽에서 둘째 그림의 영역을 다시 골라도 바로 올라가고, 두 그림이 제자리에 들어감. 다시 고르면 그 그림만 바뀜
+async function recrop(k) {
+  const n = uploads.length;
+  await panel.locator('#outputView .vthumb').nth(k).click();
+  await panel.waitForFunction(() => document.querySelector('#cropBox').getBoundingClientRect().width > 10);
+  const h = await panel.locator('#cropBox .se').boundingBox();
+  await panel.mouse.move(h.x + 7, h.y + 7);
+  await panel.mouse.down();
+  await panel.mouse.move(h.x - 25, h.y - 15, { steps: 4 });
+  await panel.mouse.up();
+  await panel.click('#btnCropApply');
+  await panel.waitForFunction(() => /임시저장했어요/.test(document.querySelector('#progress').textContent) || document.querySelector('#error').textContent, null, { timeout: 15000 });
+  assert.equal(await panel.textContent('#error'), '');
+  return [uploads.length - n, existingFigures(await editor.evaluate(() => CKEDITOR.instances.content.getData()))];
+}
+const [up6, figs6] = await recrop(1);
+assert.equal(up6, 2, '처음 넣을 때는 두 그림 모두 올림');
+assert.deepEqual(figs6.map((f) => fileOf(f.src)), await thumbs());
+await editor.evaluate(() => { CKEDITOR.instances.content._data = CKEDITOR.instances.content._data.replace('가운데 본문', '직접 고친 본문'); });
+const [up7, figs7] = await recrop(0);
+assert.equal(up7, 1, '이미 넣은 쪽이면 고른 그림만 올림');
+assert.equal(figs7[1].src, figs6[1].src);
+const data7 = await editor.evaluate(() => CKEDITOR.instances.content.getData());
+assert.ok(data7.includes('직접 고친 본문') && data7.includes('<td>가</td>'), '편집기에서 고친 글과 표는 그대로');
+assert.equal(fileOf(figs7[0].src), (await thumbs())[0]);
+
 assert.deepEqual(errors, []);
 await context.close();
 console.log(`통과: 그림 올리기 ${uploads.length}회, 두 그림 올린 간격 ${uploads[1].at - uploads[0].at}ms`);

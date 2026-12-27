@@ -307,8 +307,9 @@ input.num { width: 64px; height: var(--h-sm); padding: 0 8px; font-size: var(--f
 /* 영역 고치기 */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 10; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 10px; }
 .modal-body { background: var(--panel); border-radius: var(--r-l); padding: 12px; width: 100%; display: flex; flex-direction: column; gap: 10px; }
-.crop-stage { position: relative; user-select: none; touch-action: none; }
-.crop-stage img { width: 100%; display: block; }
+/* 쪽 전체와 넣기 버튼이 한 화면에: 사진 위에서는 손가락으로 화면을 밀 수 없어서, 버튼이 아래로 밀리면 누를 수 없음 */
+.crop-stage { align-self: center; position: relative; user-select: none; touch-action: none; }
+.crop-stage img { max-width: 100%; max-height: calc(100dvh - 160px); display: block; }
 .crop-box { position: absolute; border: 2px solid var(--danger-solid); background: rgba(204,0,41,.14); cursor: move; }
 .crop-box .h { position: absolute; width: 14px; height: 14px; background: var(--danger-solid); border-radius: var(--r-s); }
 /* 보이는 핸들은 14px 그대로, 누르는 영역만 32px */

@@ -454,10 +454,8 @@ await panel.mouse.move(hb.x - 60, hb.y - 40, { steps: 5 });
 await panel.mouse.up();
 await panel.click('#btnCropApply');
 await panel.waitForFunction((b) => document.querySelector('#outputView .vthumb img')?.naturalWidth && document.querySelector('#outputView .vthumb img').naturalWidth !== b, before);
-await panel.waitForFunction(() => !document.querySelector('#btnApply').classList.contains('full'));
-await panel.click('#btnApply');
-await panel.waitForSelector('#btnApply.full', { timeout: 20000 });
-assert.equal(uploads.length, 2, '새로 자른 그림만 올림');
+await panel.waitForFunction(() => /임시저장했어요/.test(document.querySelector('#progress').textContent), null, { timeout: 20000 });
+assert.equal(uploads.length, 2, '새로 자른 그림만, 붙여넣기를 따로 누르지 않아도 올림');
 
 // 8. 검수: 아래에서 올라오는 창. 빨간 쪽 먼저, 줄을 누르면 그 쪽이 열림 → 확인함
 await panel.click('#btnReview');
