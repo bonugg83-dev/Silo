@@ -32,7 +32,7 @@ import { tidyMessage, sortReview, reviewCounts } from './lib/issues.js';
 import { applyFixes } from './lib/fixes.js';
 import { startsInsideParen, reopenPrevEnd, pickOcr } from './lib/pagelink.js';
 import {
-  parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
+  parseVisualBlocks, buildEditorData, existingFigures, cropImage, boxToFraction, box2dToFraction, IMAGE_KINDS, sharedFileGroups, overwrittenFigures,
 } from './lib/visuals.js';
 import { staleBookKeys } from './lib/cleanup.js';
 import { isGemini, isGeminiKey, verifyGeminiKey, geminiTierOf, isFreeTierError } from './lib/gemini.js';
@@ -1937,6 +1937,7 @@ async function analyze() {
       imageWidth: sent.width,
       imageHeight: sent.height,
       zoomed: false,
+      box2d: ai.provider === 'gemini', // 그림 영역을 0~1000 눈금으로 받음 (GEMINI_RESULT_SCHEMA)
     };
     const bookBlock = buildBookBlock(ctx);
     const call = (extra) => callClaude({
@@ -2098,7 +2099,7 @@ async function prepareVisuals(tab, info, text, aiVisuals, sent) {
     const ex = aligned && existing[i]?.src && !stale.has(i) ? existing[i] : null;
     const item = { kind: blocks[i].kind, include: true, crop: null, src: ex?.src || '', width: ex?.width || 0, reused: !!ex, box: null,
       error: '' };
-    item.box = boxToFraction(v?.box, sent.width, sent.height);
+    item.box = v?.box_2d ? box2dToFraction(v.box_2d, sent.width, sent.height) : boxToFraction(v?.box, sent.width, sent.height);
     list.push(item);
   }
   stepper.reach('visual');

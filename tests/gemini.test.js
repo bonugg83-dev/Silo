@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { callClaude, ClaudeError, MODELS, estimateCostUsd } from '../app/lib/claude.js';
 import { isGemini, isGeminiKey, usageFromGemini, verifyGeminiKey, geminiTierOf } from '../app/lib/gemini.js';
-import { RESULT_SCHEMA, VERIFY_SCHEMA } from '../app/lib/prompt.js';
+import { GEMINI_RESULT_SCHEMA, GEMINI_SYSTEM_PROMPT, SYSTEM_PROMPT, VERIFY_SCHEMA, buildWriteMessage } from '../app/lib/prompt.js';
 
 const KEY = 'AIzaSyTESTKEY_abcdefghijklmnopqrstuvwx';
 const IMG = 'data:image/jpeg;base64,/9j/AAAA';
@@ -37,7 +37,7 @@ test('1차 교정: 키는 x-goog-api-key, 지시문+책 정보는 systemInstruct
   assert.match(req.url, /models\/gemini-4-carbon:generateContent$/);
   assert.equal(req.init.headers['x-goog-api-key'], KEY);
   assert.equal(req.body.systemInstruction.parts[0].text, '지침\n\n책 정보');
-  assert.deepEqual(req.body.generationConfig.responseJsonSchema, RESULT_SCHEMA);
+  assert.deepEqual(req.body.generationConfig.responseJsonSchema, GEMINI_RESULT_SCHEMA);
   assert.equal(req.body.generationConfig.thinkingConfig.thinkingLevel, 'high');
   assert.equal(req.body.contents[0].parts[0].inlineData.mimeType, 'image/jpeg');
   assert.equal(r.result.text, '고친 글');
@@ -45,6 +45,14 @@ test('1차 교정: 키는 x-goog-api-key, 지시문+책 정보는 systemInstruct
   assert.deepEqual(r.usage, { input_tokens: 2000, cache_read_input_tokens: 3000, cache_creation_input_tokens: 0, output_tokens: 2000 });
   // 비용: 2000×$4 + 3000×$0.2 + 2000×$20 (100만 토큰당)
   assert.equal(Math.round(estimateCostUsd('gemini-4-carbon', r.usage) * 1e6), 2000 * 4 + 3000 * 0.2 + 2000 * 20);
+});
+
+test('그림 영역: Gemini에는 픽셀이 아니라 0~1000 눈금 box_2d로 물어봄', () => {
+  assert.ok(SYSTEM_PROMPT.includes('픽셀 좌표 x, y, width, height'));
+  assert.ok(GEMINI_SYSTEM_PROMPT.includes('[ymin, xmin, ymax, xmax]') && !GEMINI_SYSTEM_PROMPT.includes('픽셀 좌표 x'));
+  assert.deepEqual(GEMINI_RESULT_SCHEMA.properties.visuals.items.required, ['kind', 'title', 'box_2d']);
+  assert.doesNotMatch(buildWriteMessage({ imageWidth: 1229, imageHeight: 2000, box2d: true }), /box 좌표 기준/);
+  assert.match(buildWriteMessage({ imageWidth: 1229, imageHeight: 2000 }), /visuals의 box 좌표 기준/);
 });
 
 test('2차 검증은 앞 대화에 이어서: 모델 답(생각 서명 포함)을 그대로 돌려 보냄', async () => {

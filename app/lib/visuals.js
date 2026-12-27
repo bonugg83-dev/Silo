@@ -165,6 +165,17 @@ export function boxToFraction(box, W, H) {
 }
 
 /**
+ * Gemini가 준 영역(box_2d: 0~1000 눈금의 [ymin, xmin, ymax, xmax]) → 0~1 비율 영역. 쓸 수 없으면 null.
+ * 1000을 넘는 값이 있으면 눈금이 아니라 픽셀로 답한 것이다.
+ */
+export function box2dToFraction(b, W, H) {
+  if (!Array.isArray(b) || b.length !== 4) return null;
+  const [y0, x0, y1, x1] = b.map(Number);
+  const box = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  return Math.max(y0, x0, y1, x1) > 1000 ? boxToFraction(box, W, H) : boxToFraction(box, 1000, 1000);
+}
+
+/**
  * 원본 이미지에서 영역을 잘라 PNG data URL로 만든다.
  * @param {string} dataUrl 원본 이미지
  * @param {{x:number,y:number,w:number,h:number}} box 0~1 비율

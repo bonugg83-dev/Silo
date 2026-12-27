@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseVisualBlocks, buildEditorData, existingFigureSrcs, existingFigures, figureFileKey, sharedFileGroups, overwrittenFigures, boxToFraction,
+  parseVisualBlocks, buildEditorData, existingFigureSrcs, existingFigures, figureFileKey, sharedFileGroups, overwrittenFigures, boxToFraction, box2dToFraction,
 } from '../app/lib/visuals.js';
 import { applyFixes } from '../app/lib/fixes.js';
 import { editorHtmlToText } from '../app/lib/convert.js';
@@ -69,4 +69,15 @@ test('그림 영역: 픽셀·0~1 비율·0~1000 비율을 모두 0~1 비율로, 
   assert.equal(boxToFraction({ x: 0, y: 0, width: 0, height: 0 }, 1400, 2000), null);
   assert.equal(boxToFraction({ x: 'a', y: 0, width: 10, height: 10 }, 1400, 2000), null);
   assert.equal(boxToFraction({ x: 10, y: 10, width: 5, height: 5 }, 1400, 2000), null); // 1%도 안 되는 영역
+});
+
+test('Gemini 그림 영역(0~1000 눈금): 1000px보다 큰 쪽에서도 사진 전체 (예전: 픽셀로 읽어 반토막)', () => {
+  // 1229×2000으로 보낸 쪽의 사진: 가로 20~84%, 세로 9~64%
+  const f = box2dToFraction([93, 200, 639, 835], 1229, 2000);
+  assert.deepEqual(Object.values(f).map((n) => Math.round(n * 1000)), [200, 93, 635, 546]);
+  // 1000을 넘으면 픽셀로 답한 것
+  const p = box2dToFraction([186, 246, 1278, 1026], 1229, 2000);
+  assert.deepEqual(Object.values(p).map((n) => Math.round(n * 100)), [20, 9, 63, 55]);
+  assert.equal(box2dToFraction([1, 2, 3], 1229, 2000), null);
+  assert.equal(box2dToFraction([600, 200, 100, 800], 1229, 2000), null);
 });

@@ -1,6 +1,7 @@
 // Claude에게 보내는 작업 지침과 응답 형식.
 // 시스템 프롬프트는 바뀌지 않으므로 프롬프트 캐시가 걸린다 (쪽마다 비용 절감).
 
+const BOX_PIXELS = 'box(원본 이미지에서 그 시각자료가 차지하는 영역, 픽셀 좌표 x, y, width, height). 좌표는 요청에 적힌 이미지 크기 기준의 픽셀 값이며(0~1 비율이 아님),';
 export const SYSTEM_PROMPT = `당신은 실로암시각장애인복지관 "마이픽" 전자도서 제작 봉사를 돕는 교정자입니다. 시각장애인은 화면낭독기와 데이지(DAISY) 리더로 이 전자도서를 듣습니다. 한 글자의 오타, 잘못된 부호, 빠진 문장도 그대로 읽히므로 정확성이 가장 중요합니다.
 
 ## 작업
@@ -100,7 +101,7 @@ export const SYSTEM_PROMPT = `당신은 실로암시각장애인복지관 "마�
 - 시각자료가 두 쪽 이상에 걸쳐 이어지면 처음 시각자료의 "[종류]" 줄 바로 위에 한 번만 "* 제작자 주: 42~43쪽에 이어지는 사진임."처럼 씁니다(쪽 번호와 종류는 실제대로). 이 쪽에만 있는 시각자료에는 이런 제작자 주를 쓰지 않습니다.
 - 시각자료의 설명(캡션)이 다른 쪽에 있거나, 시각자료 때문에 다음 쪽 문장을 이 쪽으로 옮겨야 할 것 같으면 원본 그대로 두고 flags(kind "layout", needs_review true)에 "설명이 다른 쪽에 있음" 또는 "시각자료 배치: 다음 쪽 문장 옮김 필요"를 남깁니다.
 - 본문과 무관한 장식 그림은 넣지 않습니다. [그림]/[그림 끝] 앞뒤에 빈 줄을 넣지 않습니다.
-- visuals: "@@i"가 있는 블록마다 하나씩, text에 나오는 순서대로 적습니다. kind(그림/사진/그래프/도표/지도), title(종류 옆에 쓴 제목, 없으면 빈 문자열), box(원본 이미지에서 그 시각자료가 차지하는 영역, 픽셀 좌표 x, y, width, height). 좌표는 요청에 적힌 이미지 크기 기준의 픽셀 값이며(0~1 비율이 아님), 그림 자체만 감싸고 본문 글자·캡션은 넣지 않습니다(그래프 축 글자처럼 그림 안의 글자는 포함).
+- visuals: "@@i"가 있는 블록마다 하나씩, text에 나오는 순서대로 적습니다. kind(그림/사진/그래프/도표/지도), title(종류 옆에 쓴 제목, 없으면 빈 문자열), ${BOX_PIXELS} 그림 자체만 감싸고 본문 글자·캡션은 넣지 않습니다(그래프 축 글자처럼 그림 안의 글자는 포함).
 - 표와 글상자는 이미지로 넣지 않으므로 visuals에 넣지 않습니다. 표 검수 표시는 프로그램이 붙이므로 flags에 따로 적지 않습니다.
 
 ## 특수한 쪽 (page_kind)
@@ -240,11 +241,38 @@ export function buildWriteMessage(ctx) {
     : '');
   t += section('page_info', `작업 쪽: ${ctx.currPage}\n편집 화면 쪽 번호 칸: ${ctx.pageField || '(비어 있음)'}${ctx.pageTotal ? `\n배정 범위: ${ctx.pageTotal}` : ''}`);
   t += section('ocr_text', ctx.ocrText || '(OCR 텍스트 없음)');
-  t += section('image_size', `원본 이미지 크기: 가로 ${ctx.imageWidth}px, 세로 ${ctx.imageHeight}px (visuals의 box 좌표 기준)`
-    + (ctx.zoomed ? '\n첫 이미지가 쪽 전체이고, 그 뒤 두 장은 같은 쪽의 위쪽 절반과 아래쪽 절반을 확대한 것입니다(작은 글씨·각주 번호·낫표 획 확인용). box 좌표는 첫 이미지 기준으로 적으세요.' : ''));
+  t += section('image_size', `원본 이미지 크기: 가로 ${ctx.imageWidth}px, 세로 ${ctx.imageHeight}px${ctx.box2d ? '' : ' (visuals의 box 좌표 기준)'}`
+    + (ctx.zoomed ? `\n첫 이미지가 쪽 전체이고, 그 뒤 두 장은 같은 쪽의 위쪽 절반과 아래쪽 절반을 확대한 것입니다(작은 글씨·각주 번호·낫표 획 확인용). ${ctx.box2d ? 'box_2d' : 'box'} 좌표는 첫 이미지 기준으로 적으세요.` : ''));
   t += '위 원본 이미지가 이 쪽의 원본입니다. 규칙에 맞게 이 쪽의 전자도서 텍스트를 작성하세요.';
   return t;
 }
+
+/**
+ * Gemini용 지침과 답 형식: 그림 영역만 다르다. Gemini는 영역을 0~1000 눈금의 [ymin, xmin, ymax, xmax]로 답하도록 배운 모델이라
+ * (ai.google.dev/gemini-api/docs/image-understanding), 픽셀로 달라고 해도 0~1000으로 답하는 일이 있다. 쪽 이미지는 1000px보다 커서
+ * 그 답을 픽셀로 읽으면 왼쪽 위로 쏠린 작은 영역이 되어 사진이 반토막 났다. 그래서 처음부터 Gemini 방식으로 받는다.
+ */
+export const GEMINI_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(BOX_PIXELS,
+  'box_2d(원본 이미지에서 그 시각자료가 차지하는 영역, [ymin, xmin, ymax, xmax] 순서). 좌표는 픽셀이 아니라 이미지 세로와 가로를 각각 0~1000으로 나눈 눈금 값이며,');
+const visualItem = RESULT_SCHEMA.properties.visuals.items;
+export const GEMINI_RESULT_SCHEMA = {
+  ...RESULT_SCHEMA,
+  properties: {
+    ...RESULT_SCHEMA.properties,
+    visuals: {
+      type: 'array',
+      items: {
+        ...visualItem,
+        required: ['kind', 'title', 'box_2d'],
+        properties: {
+          kind: visualItem.properties.kind,
+          title: visualItem.properties.title,
+          box_2d: { type: 'array', description: '[ymin, xmin, ymax, xmax], 0~1000', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+        },
+      },
+    },
+  },
+};
 
 /** 2차 검증: 고칠 곳만 답한다 */
 export const VERIFY_SCHEMA = {
