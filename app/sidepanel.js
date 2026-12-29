@@ -1,7 +1,7 @@
 import platform from './lib/platform.js';
 import { applyRules } from './lib/rules.js';
 import {
-  buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA,
+  buildWriteMessage, buildVerifyMessage, buildBookBlock, buildTocMessage, TOC_SYSTEM_PROMPT, TOC_SCHEMA, VERIFY_SCHEMA, SPACING_RETRY,
 } from './lib/prompt.js';
 import { callClaude, estimateCostUsd, MODELS } from './lib/claude.js';
 import { costSplit, settleGemini } from './lib/costs.js';
@@ -24,6 +24,7 @@ import { latestBook, isDoneTodayNotice } from './lib/mypage.js';
 import { pickMenu, CHECK } from './lib/menu.js';
 import { pressEffect } from './lib/press.js';
 import { findOmissions, suspiciousSpecial, repeatsPrevEnd } from './lib/omission.js';
+import { brokenSpacing, spreadRun, brokenPages } from './lib/spacing.js';
 import { APP_VERSION, BASE_VERSION } from './lib/version.js';
 import { PATCH_NOTES } from './lib/patchnotes.js';
 import { MAX_TIMES, wakeTimes, nextTime, timeText, timeLabel, dueWake } from './lib/waketimes.js';
@@ -1130,7 +1131,7 @@ const limitedUntil = {};
 /** 그 AI를 왜 쉬게 했는지 (메모 문구용): '한도에 걸려서' | '답이 늦어서' | '바빠서' */
 const restWhy = {};
 /** 넘긴 까닭: 한도가 아닌데 '한도'라고 하지 않게 */
-const switchWhy = (e) => (e?.status === 504 ? '답이 늦어서' : [500, 502, 503, 529].includes(e?.status) ? '바빠서' : '한도에 걸려서');
+const switchWhy = (e) => (e?.badSpacing ? '띄어쓰기가 깨진 글을 줘서' : e?.status === 504 ? '답이 늦어서' : [500, 502, 503, 529].includes(e?.status) ? '바빠서' : '한도에 걸려서');
 /** 이번에 쓸 AI 순서: 먼저 쓸 AI → 다른 AI (키 없는 AI는 빠짐, 한도로 쉬는 AI는 뒤로) */
 const aiPlan = () => aiOrder(applyTier(settings, myTier()), keysNow(), limitedUntil);
 /** 키가 하나라도 있으면 그 키 (교정을 시작할 수 있는지 볼 때) */
@@ -1900,7 +1901,8 @@ async function analyze() {
     }
     return p;
   })();
-  const ocrText = ocrPick.text;
+  // 띄어쓰기가 깨진 글(예전에 잘못 넣은 쪽 등)은 AI가 따라 쓰지 않게 빼고 이미지만 보냄
+  const ocrText = brokenSpacing(ocrPick.text) ? '' : ocrPick.text;
 
   stepper.reach('image');
   const img = await runInPage(tab.id, pageFetchImage, [info.imgSrc]);
@@ -1926,7 +1928,7 @@ async function analyze() {
       headingsSoFar: headingsSoFar(book, info.currPage),
       noteLabels: noteLabelsSoFar(book, info.currPage),
       visualTitles: visualTitlesSoFar(book, info.currPage),
-      prevTail: prev ? prev.text.slice(-600) : '',
+      prevTail: prev && !brokenSpacing(prev.text) ? prev.text.slice(-600) : '',
       currPage: info.currPage,
       pageField: info.nonePage ? '페이지번호 없음' : info.pageField,
       pageTotal: isNaN(info.minPage) ? '' : `${info.minPage}~${info.maxPage}쪽`,
@@ -1950,13 +1952,22 @@ async function analyze() {
     stepper.reach('send');
     stepper.aiFrom = Date.now();
     // 확대 확인을 같은 대화에 이어 보내므로 1차 질문(이미지 포함)을 캐시해 둔다
-    const r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!settings.zoom });
+    let r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx), cacheUser: !!settings.zoom });
+    // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
+    const addUsage = (usage) => { const c = costOf(usage); cost += c; addCost(c, ai.provider); };
+    addUsage(r1.usage);
+    // 띄어쓰기가 깨진 답이면 버리고 한 번 새로 묻는다. 쪽 전체가 또 깨졌으면 다음 AI로 넘기고, 그것도 안 되면 넣지 않고 멈춤
+    let r0usage = null;
+    const badSpacing = () => Object.assign(new Error('AI가 띄어쓰기가 깨진 글을 줘서 이 쪽을 넣지 않았어요. 다시 교정하거나 설정에서 다른 AI로 바꿔 주세요.'), { badSpacing: true });
+    if (brokenSpacing(r1.result.text) || spreadRun(r1.result.text)) {
+      status('띄어쓰기가 깨진 답이라 다시 받는 중');
+      r0usage = r1.usage;
+      r1 = await call({ images: [sent.dataUrl], userText: buildWriteMessage(ctx) + SPACING_RETRY, cacheUser: !!settings.zoom });
+      addUsage(r1.usage);
+      if (brokenSpacing(r1.result.text)) throw badSpacing();
+    }
     stepper.aiFrom = 0;
     stepper.reach('foot');
-    // 비용은 부를 때마다 바로 더한다 (뒤에서 오류가 나도 이미 쓴 돈은 기록)
-    const c1 = costOf(r1.usage);
-    cost += c1;
-    addCost(c1, ai.provider);
     const result = r1.result;
     const ruleOpts = { dashSpacing: settings.dashSpacing, unitSymbols: settings.unitSymbols, allowBlankLines: !!result.has_poem_or_quote };
     let checked = applyRules(result.text, ruleOpts);
@@ -1997,6 +2008,10 @@ async function analyze() {
         : '2차 검증: 고칠 곳 없음');
       checked = applyRules(fx.text, ruleOpts);
     }
+
+    if (brokenSpacing(checked.text)) throw badSpacing();
+    const spread = spreadRun(checked.text);
+    if (spread) extraFlags.push({ kind: 'uncertain_text', needs_review: true, quote: spread, message: '글자마다 띄어 쓴 곳' });
 
     // 제목 단계는 목차에 있는 제목이면 목차대로
     if (book.toc && !['toc', 'book_cover'].includes(result.page_kind)) {
@@ -2044,8 +2059,8 @@ async function analyze() {
       in: a.in + (u.input_tokens || 0), cw: a.cw + (u.cache_creation_input_tokens || 0),
       cr: a.cr + (u.cache_read_input_tokens || 0), out: a.out + (u.output_tokens || 0),
     }), { in: 0, cw: 0, cr: 0, out: 0 });
-    logPage({ model: ai.model, ...(tier ? { tier } : {}), usd: cost, calls: r2usage ? 2 : 1, zoom: zoomImgs.length > 0,
-      ...sumUsage(r1.usage, r2usage) });
+    logPage({ model: ai.model, ...(tier ? { tier } : {}), usd: cost, calls: 1 + (r0usage ? 1 : 0) + (r2usage ? 1 : 0), zoom: zoomImgs.length > 0,
+      ...sumUsage(r0usage, r1.usage, r2usage) });
 
     // 다른 쪽에 걸친 각주: 모델이 알려 준 것 + 결과 글에서 직접 찾은 것 (모델마다 알려 주는 정도가 달라서)
     const { missing: footMissing, orphans: footOrphans } = deriveFootnotes(checked.text,
@@ -2625,6 +2640,12 @@ async function submitAfterWait(bookIdx) {
   const head = $('progress').textContent;
   const tab = await getEditorTab();
   if (!autoRunning) return;
+  // 제출은 되돌릴 수 없으니, 띄어쓰기가 깨진 쪽(예전 버전으로 교정한 쪽 등)이 있으면 제출하지 않음
+  const broken = brokenPages((await getBook(bookIdx)).pages);
+  if (broken.length) {
+    setProgress(`${head} 띄어쓰기가 깨진 쪽이 있어 제출하지 않았어요: ${broken.join(', ')}쪽. 그 쪽을 다시 교정한 뒤 제출해 주세요.`);
+    return;
+  }
   const waitSec = pickSubmitWaitSec();
   setProgress(`${head} ${Math.round(waitSec / 60) || 1}분쯤 뒤 제출해요.`);
   // 태블릿 알림줄: "마지막 쪽 교정 중" 대신 "N분 기다리고 자동 제출할게요" (사용자 2026-12-17). 1분마다 남은 분을 바꿈
@@ -3671,11 +3692,12 @@ async function submitBook() {
   if (!Number.isFinite(info.maxPage)) throw new Error('맡은 쪽이 어디까지인지 읽지 못했어요. 마이픽 화면에서 직접 제출해 주세요.');
   let missing = 0;
   if (Number.isFinite(info.minPage)) for (let n = info.minPage; n <= info.maxPage; n++) if (!book.pages[n]) missing++;
+  const broken = brokenPages(book.pages);
   if (!(await ask({
     title: '이 책을 제출할까요?',
-    body: `${missing ? `아직 교정하지 않은 쪽이 ${missing}쪽 있어요. ` : ''}제출하면 되돌릴 수 없어요.`,
+    body: `${broken.length ? `띄어쓰기가 깨진 쪽이 있어요(${broken.join(', ')}쪽). 그대로 내면 재제작이 될 수 있어요. ` : ''}${missing ? `아직 교정하지 않은 쪽이 ${missing}쪽 있어요. ` : ''}제출하면 되돌릴 수 없어요.`,
     ok: '제출하기',
-    danger: missing > 0,
+    danger: missing > 0 || broken.length > 0,
   }))) return;
   appMoving = true;
   try { await gotoPage(tab, info.maxPage); } finally { appMoving = false; }

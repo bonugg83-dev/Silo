@@ -18,7 +18,14 @@ const originalImg = fs.readFileSync(path.join(here, 'fixtures/original.png'));
 
 const OCR151 = '오라 벌거벗은 가슴의 밤이여— 오라 매력과 자양의 밤이여!/남풍의 밤이 여- 큰 별<br>\n52<br>\n—이영걸 옮김,『19세기 美詩」, 탐구당, 1990； 윤명옥 옮김';
 
+// 13번: 글자마다 띄어 쓴 답을 spreadLeft 번 준다
+let spreadLeft = 0;
+const LONG = '비가 그친 뒤에도 고양이는 떠나지 않았고 할 수 없이 나는 문을 조금 열어 두었다. '.repeat(4).trim();
 function resultFor(page) {
+  if (spreadLeft > 0) {
+    spreadLeft--;
+    return { text: LONG.replace(/([가-힣])(?=[가-힣])/g, '$1 '), page_number: String(page), page_kind: 'body', is_blank_page: false, has_poem_or_quote: false, visuals: [], flags: [], notes: '' };
+  }
   if (page === 151) {
     return {
       // 일부러 규칙 위반을 섞어 규칙 검사기가 고치는지 본다
@@ -724,6 +731,43 @@ assert.match(await panel.textContent('#progress'), /마지막 쪽\(153쪽\)까�
 assert.equal(saves.filter((s) => s.gubun === 'complete').length, 1, '제출 한 번');
 assert.ok(apiCalls.length - callsSubmit <= 2, '제출 전에 AI를 따로 부르지 않음 (153쪽 교정만)');
 await panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 30000 });
+
+// 13. 글자마다 띄어 쓴 답 (2026-12-29 재제작): 한 번이면 다시 받아 넣고, 계속이면 다른 AI까지 해 보고 넣지도 제출하지도 않음
+const completes = () => saves.filter((s) => s.gubun === 'complete').length;
+const open153 = async () => { await editor.goto('https://www.mypickebook.org/making/make_book.html?idx=23584&book_page=153'); await panel.waitForTimeout(800); };
+const idle = () => panel.waitForFunction(() => !document.querySelector('#btnAnalyze').classList.contains('on'), null, { timeout: 90000 });
+await open153();
+spreadLeft = 1;
+let n13 = apiCalls.length;
+await fix();
+await idle();
+assert.equal(await panel.textContent('#error'), '');
+assert.match(apiCalls[n13 + 1].body.messages[0].content.at(-1).text, /띄어쓰기가 깨져 있어 버렸습니다/, '같은 쪽을 새로 물음');
+assert.match(JSON.stringify(saves.at(-2)), /본문 153/, '다시 받은 글을 저장');
+assert.equal(completes(), 2, '고쳐졌으면 제출');
+await open153();
+spreadLeft = 99;
+n13 = apiCalls.length;
+const gpt13 = gptCalls.length;
+const saves13 = saves.length;
+await fix();
+await idle();
+assert.match(await panel.textContent('#error'), /띄어쓰기가 깨진 글을 줘서 이 쪽을 넣지 않았어요/);
+assert.equal(apiCalls.length - n13, 2, 'Claude 두 번');
+assert.equal(gptCalls.length - gpt13, 2, '2순위 GPT도 두 번');
+assert.equal(saves.length, saves13, '저장도 제출도 안 함');
+// 예전 버전으로 넣은 깨진 쪽이 남아 있으면 자동 제출하지 않음
+spreadLeft = 0;
+await panel.evaluate(async (bad) => {
+  const all = await chrome.storage.local.get(null);
+  const k = Object.keys(all).find((x) => x.startsWith('book:') && all[x].pages?.[153]);
+  all[k].pages[152] = { ...all[k].pages[152], text: bad };
+  await chrome.storage.local.set({ [k]: all[k] });
+}, LONG.replace(/([가-힣])(?=[가-힣])/g, '$1 '));
+await fix();
+await idle();
+assert.match(await panel.textContent('#progress'), /띄어쓰기가 깨진 쪽이 있어 제출하지 않았어요: 152쪽/);
+assert.equal(completes(), 2);
 
 if (process.env.SHOT) { await panel.screenshot({ path: process.env.SHOT, fullPage: true }); }
 assert.deepEqual(errors, []);
