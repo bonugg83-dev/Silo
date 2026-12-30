@@ -274,6 +274,9 @@ export const GEMINI_RESULT_SCHEMA = {
   },
 };
 
+/** 1차 답의 띄어쓰기가 깨졌을 때 같은 쪽을 새로 물을 때 덧붙이는 말 */
+export const SPACING_RETRY = '\n\n주의: 방금 이 쪽을 작성한 글은 띄어쓰기가 깨져 있어 버렸습니다(글자마다 띄어 쓰거나 모두 붙여 씀). 원본 이미지의 어절 띄어쓰기를 그대로 따라 처음부터 다시 작성하세요.';
+
 /** 2차 검증: 고칠 곳만 답한다 */
 export const VERIFY_SCHEMA = {
   type: 'object',
